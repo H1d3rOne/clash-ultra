@@ -41,6 +41,7 @@ export interface EditorViewerProps {
   title?: string | ReactNode
   toolbar?: ReactNode
   sidePanel?: ReactNode
+  content?: ReactNode
   value: string
   language: EditorLanguage
   path: string
@@ -61,6 +62,7 @@ export const EditorViewer = ({
   title,
   toolbar,
   sidePanel,
+  content,
   value,
   language,
   path,
@@ -83,6 +85,7 @@ export const EditorViewer = ({
   const resolvedTitle = title ?? t('profiles.components.menu.editFile')
   const canSave = !readOnly || allowSaveWhenReadOnly
   const disableSave = loading || saveDisabled || dirty === false
+  const hasCustomContent = content != null
 
   const syncEditorValue = useCallback(() => {
     const model = editorRef.current?.getModel()
@@ -231,125 +234,142 @@ export const EditorViewer = ({
         }}
       >
         {toolbar ? <div style={{ marginBottom: 12 }}>{toolbar}</div> : null}
-        <div
-          style={{
-            display: 'flex',
-            flex: '1 1 auto',
-            minHeight: 0,
-            minWidth: 0,
-            gap: sidePanel ? 12 : 0,
-          }}
-        >
+        {hasCustomContent ? (
           <div
             style={{
-              position: 'relative',
               flex: '1 1 auto',
               minHeight: 0,
               minWidth: 0,
+              overflow: 'hidden',
             }}
           >
-            <BaseLoadingOverlay isLoading={loading} />
-            {!loading && (
-              <MonacoEditor
-                height="100%"
-                path={path}
-                value={value}
-                language={language}
-                theme={themeMode === 'light' ? 'light' : 'vs-dark'}
-                loading={null}
-                saveViewState
-                keepCurrentModel={false}
-                onMount={(editorInstance) => {
-                  editorRef.current = editorInstance
-                  syncEditorValue()
-                }}
-                onChange={(nextValue) => onChange?.(nextValue ?? '')}
-                onValidate={onValidate}
-                options={{
-                  automaticLayout: true,
-                  tabSize: 2,
-                  minimap: {
-                    enabled:
-                      typeof document !== 'undefined' &&
-                      document.documentElement.clientWidth >= 1500,
-                  },
-                  mouseWheelZoom: true,
-                  readOnly,
-                  readOnlyMessage: {
-                    value: t('profiles.modals.editor.messages.readOnly'),
-                  },
-                  renderValidationDecorations: 'on',
-                  quickSuggestions: {
-                    strings: true,
-                    comments: true,
-                    other: true,
-                  },
-                  padding: {
-                    top: 33,
-                  },
-                  fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
-                    getSystem() === 'windows' ? ', twemoji mozilla' : ''
-                  }`,
-                  fontLigatures: false,
-                  smoothScrolling: true,
-                }}
-              />
-            )}
+            {content}
           </div>
-          {sidePanel ? (
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              flex: '1 1 auto',
+              minHeight: 0,
+              minWidth: 0,
+              gap: sidePanel ? 12 : 0,
+            }}
+          >
             <div
               style={{
-                flex: '0 0 360px',
+                position: 'relative',
+                flex: '1 1 auto',
                 minHeight: 0,
-                overflow: 'auto',
+                minWidth: 0,
               }}
             >
-              {sidePanel}
+              <BaseLoadingOverlay isLoading={loading} />
+              {!loading && (
+                <MonacoEditor
+                  height="100%"
+                  path={path}
+                  value={value}
+                  language={language}
+                  theme={themeMode === 'light' ? 'light' : 'vs-dark'}
+                  loading={null}
+                  saveViewState
+                  keepCurrentModel={false}
+                  onMount={(editorInstance) => {
+                    editorRef.current = editorInstance
+                    syncEditorValue()
+                  }}
+                  onChange={(nextValue) => onChange?.(nextValue ?? '')}
+                  onValidate={onValidate}
+                  options={{
+                    automaticLayout: true,
+                    tabSize: 2,
+                    minimap: {
+                      enabled:
+                        typeof document !== 'undefined' &&
+                        document.documentElement.clientWidth >= 1500,
+                    },
+                    mouseWheelZoom: true,
+                    readOnly,
+                    readOnlyMessage: {
+                      value: t('profiles.modals.editor.messages.readOnly'),
+                    },
+                    renderValidationDecorations: 'on',
+                    quickSuggestions: {
+                      strings: true,
+                      comments: true,
+                      other: true,
+                    },
+                    padding: {
+                      top: 33,
+                    },
+                    fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
+                      getSystem() === 'windows' ? ', twemoji mozilla' : ''
+                    }`,
+                    fontLigatures: false,
+                    smoothScrolling: true,
+                  }}
+                />
+              )}
             </div>
-          ) : null}
-        </div>
+            {sidePanel ? (
+              <div
+                style={{
+                  flex: '0 0 360px',
+                  minHeight: 0,
+                  overflow: 'auto',
+                }}
+              >
+                {sidePanel}
+              </div>
+            ) : null}
+          </div>
+        )}
 
-        <ButtonGroup
-          variant="contained"
-          sx={{ position: 'absolute', left: '14px', bottom: '8px' }}
-        >
-          <IconButton
-            size="medium"
-            color="inherit"
-            sx={{ display: readOnly ? 'none' : '' }}
-            title={t('profiles.page.importForm.actions.paste')}
-            disabled={loading}
-            onClick={() => {
-              void handlePaste()
-            }}
+        {!hasCustomContent && (
+          <ButtonGroup
+            variant="contained"
+            sx={{ position: 'absolute', left: '14px', bottom: '8px' }}
           >
-            <ContentPasteRounded fontSize="inherit" />
-          </IconButton>
-          <IconButton
-            size="medium"
-            color="inherit"
-            sx={{ display: readOnly ? 'none' : '' }}
-            title={t('profiles.modals.editor.actions.format')}
-            disabled={loading}
-            onClick={() => {
-              void handleFormat()
-            }}
-          >
-            <FormatPaintRounded fontSize="inherit" />
-          </IconButton>
-          <IconButton
-            size="medium"
-            color="inherit"
-            title={t(
-              isMaximized ? 'shared.window.minimize' : 'shared.window.maximize',
-            )}
-            onClick={() => {
-              void handleToggleMaximize()
-            }}
-          >
-            {isMaximized ? <CloseFullscreenRounded /> : <OpenInFullRounded />}
-          </IconButton>
-        </ButtonGroup>
+            <IconButton
+              size="medium"
+              color="inherit"
+              sx={{ display: readOnly ? 'none' : '' }}
+              title={t('profiles.page.importForm.actions.paste')}
+              disabled={loading}
+              onClick={() => {
+                void handlePaste()
+              }}
+            >
+              <ContentPasteRounded fontSize="inherit" />
+            </IconButton>
+            <IconButton
+              size="medium"
+              color="inherit"
+              sx={{ display: readOnly ? 'none' : '' }}
+              title={t('profiles.modals.editor.actions.format')}
+              disabled={loading}
+              onClick={() => {
+                void handleFormat()
+              }}
+            >
+              <FormatPaintRounded fontSize="inherit" />
+            </IconButton>
+            <IconButton
+              size="medium"
+              color="inherit"
+              title={t(
+                isMaximized
+                  ? 'shared.window.minimize'
+                  : 'shared.window.maximize',
+              )}
+              onClick={() => {
+                void handleToggleMaximize()
+              }}
+            >
+              {isMaximized ? <CloseFullscreenRounded /> : <OpenInFullRounded />}
+            </IconButton>
+          </ButtonGroup>
+        )}
       </DialogContent>
 
       <DialogActions>

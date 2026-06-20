@@ -12,6 +12,8 @@ import {
   MenuItem,
   Select,
   Switch,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -163,10 +165,13 @@ const getExtraRuleSourceLabel = (source?: string) => {
   return source || '未知'
 }
 
+type RuleTemplateTab = 'template' | 'extra'
+
 export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
   const [open, setOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState<RuleTemplateTab>('template')
   const [value, setValue] = useState(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE)
   const [dirty, setDirty] = useState(false)
   const [hasYamlError, setHasYamlError] = useState(false)
@@ -257,6 +262,7 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
       setHasYamlError(false)
       setHasSelectedTemplate(false)
       setSelectedTemplateKey(key)
+      setActiveTab('template')
       setOpen(true)
     },
     close: () => setOpen(false),
@@ -590,6 +596,7 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
       <Box
         sx={{
           minHeight: 0,
+          flex: 1,
           overflow: 'auto',
           display: 'flex',
           flexDirection: 'column',
@@ -724,6 +731,146 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
     </Box>
   )
 
+  const tabBar = (
+    <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+      <Tabs
+        value={activeTab}
+        onChange={(_, nextTab: RuleTemplateTab) => setActiveTab(nextTab)}
+        aria-label="默认规则模板配置页签"
+      >
+        <Tab value="template" label="基础模板" />
+        <Tab
+          value="extra"
+          label={
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              用户补充规则
+              <Chip
+                size="small"
+                label={`${enabledExtraRuleCount}/${extraRules.length}`}
+              />
+            </Box>
+          }
+        />
+      </Tabs>
+    </Box>
+  )
+
+  const templateToolbar = (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 1.5,
+        flexWrap: 'wrap',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          flexWrap: 'wrap',
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          模板
+        </Typography>
+        <FormControl size="small" sx={{ minWidth: 260 }}>
+          <Select
+            value={selectedTemplateKey}
+            onChange={(event) => applyTemplate(event.target.value)}
+            MenuProps={{
+              disablePortal: false,
+              slotProps: {
+                paper: {
+                  sx: {
+                    width: 'auto !important',
+                    minWidth: 260,
+                    maxWidth: 420,
+                  },
+                },
+              },
+            }}
+          >
+            {isSavedCustomTemplate && (
+              <MenuItem value={SAVED_TEMPLATE_KEY}>当前已保存模板</MenuItem>
+            )}
+            <MenuItem disabled>内置模板（只读）</MenuItem>
+            {RULE_TEMPLATE_PRESETS.map((item) => (
+              <MenuItem
+                key={item.key}
+                value={`${BUILTIN_TEMPLATE_PREFIX}${item.key}`}
+              >
+                {item.label}
+              </MenuItem>
+            ))}
+            {customTemplates.length > 0 && (
+              <MenuItem disabled>自定义模板</MenuItem>
+            )}
+            {customTemplates.map((item) => (
+              <MenuItem key={item.id} value={getCustomTemplateKey(item.id)}>
+                {item.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <Button size="small" variant="outlined" onClick={openCreateDialog}>
+          新增模板
+        </Button>
+        <Tooltip title="更新当前选中的自定义模板内容">
+          <span>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={!isCustomTemplate}
+              onClick={() => {
+                void updateTemplate()
+              }}
+            >
+              更新模板
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip title="删除当前选中的自定义模板">
+          <span>
+            <Button
+              size="small"
+              color="error"
+              variant="outlined"
+              disabled={!isCustomTemplate}
+              onClick={() => {
+                void deleteTemplate()
+              }}
+            >
+              删除模板
+            </Button>
+          </span>
+        </Tooltip>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ flexBasis: '100%' }}
+        >
+          {selectedDescription}
+        </Typography>
+      </Box>
+
+      <Button size="small" variant="outlined" onClick={restoreSavedValue}>
+        恢复已保存
+      </Button>
+    </Box>
+  )
+
+  const toolbar = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {tabBar}
+      {activeTab === 'template' ? templateToolbar : null}
+    </Box>
+  )
+
   if (!open) return null
 
   return (
@@ -739,125 +886,9 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
             />
           </Box>
         }
-        toolbar={
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 1.5,
-              flexWrap: 'wrap',
-            }}
-          >
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 1,
-                flexWrap: 'wrap',
-                flex: 1,
-                minWidth: 0,
-              }}
-            >
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                模板
-              </Typography>
-              <FormControl size="small" sx={{ minWidth: 260 }}>
-                <Select
-                  value={selectedTemplateKey}
-                  onChange={(event) => applyTemplate(event.target.value)}
-                  MenuProps={{
-                    disablePortal: false,
-                    slotProps: {
-                      paper: {
-                        sx: {
-                          width: 'auto !important',
-                          minWidth: 260,
-                          maxWidth: 420,
-                        },
-                      },
-                    },
-                  }}
-                >
-                  {isSavedCustomTemplate && (
-                    <MenuItem value={SAVED_TEMPLATE_KEY}>
-                      当前已保存模板
-                    </MenuItem>
-                  )}
-                  <MenuItem disabled>内置模板（只读）</MenuItem>
-                  {RULE_TEMPLATE_PRESETS.map((item) => (
-                    <MenuItem
-                      key={item.key}
-                      value={`${BUILTIN_TEMPLATE_PREFIX}${item.key}`}
-                    >
-                      {item.label}
-                    </MenuItem>
-                  ))}
-                  {customTemplates.length > 0 && (
-                    <MenuItem disabled>自定义模板</MenuItem>
-                  )}
-                  {customTemplates.map((item) => (
-                    <MenuItem
-                      key={item.id}
-                      value={getCustomTemplateKey(item.id)}
-                    >
-                      {item.name}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={openCreateDialog}
-              >
-                新增模板
-              </Button>
-              <Tooltip title="更新当前选中的自定义模板内容">
-                <span>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={!isCustomTemplate}
-                    onClick={() => {
-                      void updateTemplate()
-                    }}
-                  >
-                    更新模板
-                  </Button>
-                </span>
-              </Tooltip>
-              <Tooltip title="删除当前选中的自定义模板">
-                <span>
-                  <Button
-                    size="small"
-                    color="error"
-                    variant="outlined"
-                    disabled={!isCustomTemplate}
-                    onClick={() => {
-                      void deleteTemplate()
-                    }}
-                  >
-                    删除模板
-                  </Button>
-                </span>
-              </Tooltip>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ flexBasis: '100%' }}
-              >
-                {selectedDescription}
-              </Typography>
-            </Box>
-
-            <Button size="small" variant="outlined" onClick={restoreSavedValue}>
-              恢复已保存
-            </Button>
-          </Box>
-        }
+        toolbar={toolbar}
         value={value}
-        sidePanel={extraRulePanel}
+        content={activeTab === 'extra' ? extraRulePanel : undefined}
         language="yaml"
         path="default-rule-template.yaml"
         readOnly={isBuiltinTemplate}

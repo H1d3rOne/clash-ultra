@@ -112,12 +112,6 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       />
 
       <SettingItem
-        onClick={() => defaultRuleTemplateRef.current?.open()}
-        label="用户补充规则"
-        secondary="查看、新增、启用/禁用、删除、排序；运行时自动插入基础模板 MATCH 之前"
-      />
-
-      <SettingItem
         onClick={openAppDir}
         label={t('settings.components.app.advanced.fields.openConfDir')}
         extra={
