@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "Manual de uso",
-      "telegram": "Canal de Telegram",
       "github": "Dirección del proyecto en GitHub"
     },
     "title": "Ajustes"
@@ -102,6 +101,12 @@
           "external": "Control externo",
           "webUI": "Interfaz web",
           "clashCore": "Núcleo de Clash",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "Abrir herramienta UWP",
           "updateGeoData": "Actualizar GeoData",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "Interfaz de red",
           "unifiedDelay": "Al habilitar la latencia unificada, se realizarán dos pruebas de latencia para eliminar las diferencias de latencia entre diferentes tipos de nodos causadas por el handshake de conexión, etc.",
           "logLevel": "Solo se aplica al archivo de registro del núcleo en la carpeta Service del directorio de registros.",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "A partir de Windows 8, las aplicaciones UWP (como la Tienda de Microsoft) tienen restricciones para acceder directamente a los servicios de red del host local. Use esta herramienta para evitar esta restricción."
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "Núcleo de Clash reiniciado",
         "versionUpdated": "Versión del núcleo actualizada",
         "alreadyLatestVersion": "Ya estás utilizando la versión más reciente del núcleo",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "Núcleo cambiado con éxito",
         "changeFailed": "No se pudo cambiar el núcleo",
         "geoDataUpdated": "GeoData actualizado"

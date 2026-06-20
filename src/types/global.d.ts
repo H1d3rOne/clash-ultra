@@ -1007,6 +1007,7 @@ interface IVergeConfig {
   }
   auto_close_connection?: boolean
   auto_check_update?: boolean
+  auto_check_mihomo_update?: boolean
   default_latency_test?: string
   default_latency_timeout?: number
   default_speed_test?: string

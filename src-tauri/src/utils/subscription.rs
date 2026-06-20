@@ -48,6 +48,57 @@ rules:
   - MATCH,节点选择
 ";
 
+pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - 自动选择
+      - 故障转移
+      - __ALL_PROXIES__
+    use:
+      - __ALL_PROXY_PROVIDERS__
+  - name: 自动选择
+    type: url-test
+    proxies:
+      - __ALL_PROXIES__
+    use:
+      - __ALL_PROXY_PROVIDERS__
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+    timeout: 5000
+    lazy: false
+  - name: 故障转移
+    type: fallback
+    proxies:
+      - __ALL_PROXIES__
+    use:
+      - __ALL_PROXY_PROVIDERS__
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    timeout: 5000
+    lazy: false
+  - name: 全球直连
+    type: select
+    proxies:
+      - DIRECT
+  - name: 全球拦截
+    type: select
+    proxies:
+      - REJECT
+rules:
+  - GEOSITE,private,全球直连
+  - GEOSITE,category-ads-all,全球拦截
+  - GEOSITE,apple,全球直连
+  - GEOSITE,microsoft,全球直连
+  - GEOSITE,google,节点选择
+  - GEOSITE,telegram,节点选择
+  - GEOSITE,geolocation-!cn,节点选择
+  - GEOSITE,cn,全球直连
+  - GEOIP,CN,全球直连,no-resolve
+  - MATCH,节点选择
+";
+
 /// Ensure a profile without rules still has a minimal, deterministic rule
 /// template:
 ///
@@ -79,7 +130,7 @@ pub fn ensure_default_rule_template_with_template(config: &mut Mapping, template
     let template = template
         .map(str::trim)
         .filter(|template| !template.is_empty())
-        .unwrap_or(DEFAULT_RULE_TEMPLATE);
+        .unwrap_or(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE);
 
     if apply_default_rule_template(config, template).is_ok() {
         return;

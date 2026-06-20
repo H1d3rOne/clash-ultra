@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "使用手册",
-      "telegram": "Telegram 频道",
       "github": "GitHub 项目地址"
     },
     "title": "设置"
@@ -102,6 +101,12 @@
           "external": "外部控制",
           "webUI": "网页界面",
           "clashCore": "Clash 内核",
+          "currentMihomoVersion": "当前版本",
+          "latestMihomoVersion": "最新版本",
+          "checkMihomoUpdate": "检查更新",
+          "checkingMihomoUpdate": "检测中",
+          "mihomoUpdateUnchecked": "未检测",
+          "autoCheckMihomoUpdate": "自动检测内核更新",
           "openUwpTool": "UWP 工具",
           "updateGeoData": "更新 GeoData",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "网络接口",
           "unifiedDelay": "开启统一延迟时，会进行两次延迟测试，以消除连接握手等带来的不同类型节点的延迟差异",
           "logLevel": "仅对日志目录 Service 文件夹下的内核日志文件生效",
+          "autoCheckMihomoUpdate": "开启后会自动检测 Mihomo 是否有新版本；只提示，不会自动下载或替换内核",
           "openUwpTool": "Windows 8 开始限制 UWP 应用（如微软商店）直接访问本地主机的网络服务，使用此工具可绕过该限制"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "已重启 Clash 内核",
         "versionUpdated": "内核版本已更新",
         "alreadyLatestVersion": "已经是最新内核版本",
+        "mihomoUpdateAvailable": "发现 Mihomo 新版本 {{latest}}，当前版本 {{current}}。不会自动下载，请在 Clash 内核弹窗中手动点击升级。",
+        "mihomoAlreadyLatest": "当前已是最新 Mihomo 内核（{{current}}）",
         "changeSuccess": "内核切换成功",
         "changeFailed": "无法切换内核",
         "geoDataUpdated": "已更新 GeoData"

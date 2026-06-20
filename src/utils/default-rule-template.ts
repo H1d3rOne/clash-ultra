@@ -1,23 +1,35 @@
 import yaml from 'js-yaml'
 
-export const DEFAULT_RULE_TEMPLATE = `proxy-groups:
+export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
   - name: 节点选择
     type: select
+    proxies:
+      - 自动选择
+      - 故障转移
+      - __ALL_PROXIES__
+    use:
+      - __ALL_PROXY_PROVIDERS__
+  - name: 自动选择
+    type: url-test
     proxies:
       - __ALL_PROXIES__
     use:
       - __ALL_PROXY_PROVIDERS__
-rules:
-  - MATCH,节点选择
-`
-
-export const OPEN_SOURCE_RULE_TEMPLATE = `proxy-groups:
-  - name: 节点选择
-    type: select
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+    timeout: 5000
+    lazy: false
+  - name: 故障转移
+    type: fallback
     proxies:
       - __ALL_PROXIES__
     use:
       - __ALL_PROXY_PROVIDERS__
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    timeout: 5000
+    lazy: false
   - name: 全球直连
     type: select
     proxies:
@@ -26,33 +38,16 @@ export const OPEN_SOURCE_RULE_TEMPLATE = `proxy-groups:
     type: select
     proxies:
       - REJECT
-rule-providers:
-  Reject:
-    type: http
-    behavior: domain
-    format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
-    path: ./ruleset/reject.yaml
-    interval: 86400
-  Direct:
-    type: http
-    behavior: domain
-    format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt
-    path: ./ruleset/direct.yaml
-    interval: 86400
-  Proxy:
-    type: http
-    behavior: domain
-    format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt
-    path: ./ruleset/proxy.yaml
-    interval: 86400
 rules:
-  - RULE-SET,Reject,全球拦截
-  - RULE-SET,Direct,全球直连
+  - GEOSITE,private,全球直连
+  - GEOSITE,category-ads-all,全球拦截
+  - GEOSITE,apple,全球直连
+  - GEOSITE,microsoft,全球直连
+  - GEOSITE,google,节点选择
+  - GEOSITE,telegram,节点选择
+  - GEOSITE,geolocation-!cn,节点选择
+  - GEOSITE,cn,全球直连
   - GEOIP,CN,全球直连,no-resolve
-  - RULE-SET,Proxy,节点选择
   - MATCH,节点选择
 `
 
@@ -190,16 +185,10 @@ export interface RuleTemplatePreset {
 
 export const RULE_TEMPLATE_PRESETS: RuleTemplatePreset[] = [
   {
-    key: 'basic',
-    label: '基础模板',
-    description: '轻量、兼容性最好',
-    template: DEFAULT_RULE_TEMPLATE,
-  },
-  {
-    key: 'opensource',
-    label: '开源推荐模板',
-    description: 'RULE-SET + GEOIP + MATCH',
-    template: OPEN_SOURCE_RULE_TEMPLATE,
+    key: 'universal-recommended',
+    label: '通用推荐模板',
+    description: '推荐：基于 GEOSITE / GEOIP，无额外规则集下载依赖',
+    template: UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
   },
   {
     key: 'standard-manual',
@@ -247,28 +236,6 @@ const splitRule = (rule: unknown) =>
     .map((item) => item.trim())
     .filter(Boolean)
 
-const findRuleTarget = (template: Record<string, any>) => {
-  const rules = Array.isArray(template.rules) ? template.rules : []
-
-  for (const rule of rules) {
-    const parts = splitRule(rule)
-    if (parts[0]?.toUpperCase() === 'MATCH' && parts[1]) {
-      return parts[1]
-    }
-  }
-
-  const groups = Array.isArray(template['proxy-groups'])
-    ? template['proxy-groups']
-    : []
-  for (const group of groups) {
-    if (group && typeof group === 'object' && typeof group.name === 'string') {
-      return group.name
-    }
-  }
-
-  return DEFAULT_RULE_TARGET
-}
-
 type RuleTarget = string
 
 export interface RuleTemplateStrategyOption {
@@ -276,6 +243,28 @@ export interface RuleTemplateStrategyOption {
   type: 'proxy-group'
   description: string
 }
+
+const STABLE_RULE_TARGETS: RuleTemplateStrategyOption[] = [
+  {
+    name: '节点选择',
+    type: 'proxy-group',
+    description: '代理：交给当前模板的主代理策略处理',
+  },
+  {
+    name: '全球直连',
+    type: 'proxy-group',
+    description: '直连：不经过代理',
+  },
+  {
+    name: '全球拦截',
+    type: 'proxy-group',
+    description: '拦截：拒绝连接',
+  },
+]
+
+const STABLE_RULE_TARGET_NAMES = new Set(
+  STABLE_RULE_TARGETS.map((target) => target.name),
+)
 
 const hasDomainRule = (rules: unknown[], host: string, target: RuleTarget) =>
   rules.some((rule) => {
@@ -300,7 +289,7 @@ const PROCESS_RULE_TYPES: TemplateRuleType[] = ['PROCESS-NAME', 'PROCESS-PATH']
 const getTemplateSource = (currentTemplate: string | undefined | null) =>
   currentTemplate?.trim()
     ? normalizeDefaultRuleTemplate(currentTemplate)
-    : DEFAULT_RULE_TEMPLATE
+    : UNIVERSAL_RECOMMENDED_RULE_TEMPLATE
 
 const parseDefaultRuleTemplate = (templateSource: string) => {
   const parsed = yaml.load(templateSource)
@@ -312,37 +301,30 @@ const parseDefaultRuleTemplate = (templateSource: string) => {
   return parsed as Record<string, any>
 }
 
-const getProxyGroupOptions = (
-  template: Record<string, any>,
-): RuleTemplateStrategyOption[] => {
+const getProxyGroupNames = (template: Record<string, any>) => {
   const groups = Array.isArray(template['proxy-groups'])
     ? template['proxy-groups']
     : []
-  const options: RuleTemplateStrategyOption[] = []
+  const names = new Set<string>()
 
   for (const group of groups) {
     if (!isRecord(group)) continue
 
     const name = typeof group.name === 'string' ? group.name.trim() : ''
     if (!name) continue
-
-    const groupType =
-      typeof group.type === 'string' && group.type.trim()
-        ? group.type.trim()
-        : 'proxy-group'
-
-    options.push({
-      name,
-      type: 'proxy-group',
-      description: `代理组策略：${groupType}`,
-    })
+    names.add(name)
   }
 
-  return options
+  return names
+}
+
+const getProxyGroupOptions = (template: Record<string, any>) => {
+  const groupNames = getProxyGroupNames(template)
+  return STABLE_RULE_TARGETS.filter((target) => groupNames.has(target.name))
 }
 
 const hasProxyGroup = (template: Record<string, any>, name: string) =>
-  getProxyGroupOptions(template).some((group) => group.name === name)
+  STABLE_RULE_TARGET_NAMES.has(name) && getProxyGroupNames(template).has(name)
 
 export const getDefaultRuleTemplateStrategyOptions = (
   currentTemplate: string | undefined | null,
@@ -492,7 +474,7 @@ export const addRuleToDefaultRuleTemplate = (
   const templateSource = getTemplateSource(currentTemplate)
   const template = parseDefaultRuleTemplate(templateSource)
   const rules = Array.isArray(template.rules) ? [...template.rules] : []
-  const ruleTarget = target?.trim() || findRuleTarget(template)
+  const ruleTarget = target?.trim() || DEFAULT_RULE_TARGET
   const rule = `${ruleType},${value},${ruleTarget}`
 
   if (!hasProxyGroup(template, ruleTarget)) {

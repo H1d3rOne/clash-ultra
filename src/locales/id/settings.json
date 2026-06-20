@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "Manual",
-      "telegram": "Saluran Telegram",
       "github": "Repositori Github"
     },
     "title": "Pengaturan"
@@ -102,6 +101,12 @@
           "external": "Eksternal",
           "webUI": "Antarmuka Web",
           "clashCore": "Inti Clash",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "Buka alat UWP",
           "updateGeoData": "Perbarui GeoData",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "Antarmuka Jaringan",
           "unifiedDelay": "Saat keterlambatan terpadu diaktifkan, dua tes keterlambatan akan dilakukan untuk menghilangkan perbedaan keterlambatan antara berbagai jenis node yang disebabkan oleh jabat tangan koneksi, dll.",
           "logLevel": "Ini hanya berlaku untuk file log kernel di folder layanan di direktori log.",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "Sejak Windows 8, aplikasi UWP (seperti Microsoft Store) dibatasi dari mengakses layanan jaringan host lokal secara langsung, dan alat ini dapat digunakan untuk melewati pembatasan ini"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "Core Clash Dimulai Ulang",
         "versionUpdated": "Versi Core Diperbarui",
         "alreadyLatestVersion": "Sudah menggunakan versi inti terbaru",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "Inti berhasil diubah",
         "changeFailed": "Gagal mengubah inti",
         "geoDataUpdated": "GeoData Diperbarui"

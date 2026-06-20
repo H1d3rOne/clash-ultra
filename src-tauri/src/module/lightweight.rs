@@ -115,7 +115,7 @@ pub async fn entry_lightweight_mode() -> bool {
         return false;
     }
     record_state_and_log(LightweightState::In);
-    WindowManager::destroy_main_window();
+    WindowManager::hide_main_window_for_lightweight();
     cancel_light_weight_timer();
     refresh_lightweight_tray_state().await;
     true

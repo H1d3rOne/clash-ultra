@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "マニュアル",
-      "telegram": "Telegramチャンネル",
       "github": "GitHubリポジトリ"
     },
     "title": "設定"
@@ -102,6 +101,12 @@
           "external": "外部制御",
           "webUI": "Webインターフェース",
           "clashCore": "Clashコア",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "UWPツールを開く",
           "updateGeoData": "GeoDataを更新",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "ネットワークインターフェース",
           "unifiedDelay": "統一遅延を有効にすると、2回の遅延テストが行われ、接続ハンドシェイクなどによる異なるタイプのノードの遅延差を解消します。",
           "logLevel": "ログディレクトリのServiceフォルダ内のコアログファイルにのみ適用されます。",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "Windows 8以降では、UWPアプリケーション（Microsoft Storeなど）がローカルホストのネットワークサービスに直接アクセスすることが制限されています。このツールを使用すると、この制限を回避できます。"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "Clashコアが再起動されました。",
         "versionUpdated": "コアバージョンが更新されました。",
         "alreadyLatestVersion": "すでに最新のコアバージョンを使用しています。",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "コアの切り替えに成功しました。",
         "changeFailed": "コアの切り替えに失敗しました。",
         "geoDataUpdated": "GeoDataが更新されました。"

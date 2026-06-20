@@ -20,8 +20,13 @@ import { closeAllConnections, upgradeCore } from 'tauri-plugin-mihomo-api'
 import { BaseDialog, DialogRef } from '@/components/base'
 import { useVerge } from '@/hooks/use-app-config'
 import { useClash, useClashInfo } from '@/hooks/use-clash'
+import {
+  markMihomoUpdateNoticeSeen,
+  useMihomoUpdateCheck,
+} from '@/hooks/use-mihomo-update'
 import { changeClashCore, restartCore } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { queryClient } from '@/services/query-client'
 
 const VALID_CORE = [
   {
@@ -40,7 +45,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
 
   const { verge, mutateVerge } = useVerge()
-  const { mutateVersion } = useClash()
+  const { version, mutateVersion } = useClash()
   const { invalidateClashConfig } = useClashInfo()
 
   const [open, setOpen] = useState(false)
@@ -54,6 +59,47 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }))
 
   const { clash_core = 'ultra-mihomo' } = verge ?? {}
+  const autoCheckMihomoUpdate = verge?.auto_check_mihomo_update ?? true
+  const {
+    updateInfo: mihomoUpdateInfo,
+    refetch: checkMihomoUpdate,
+    isFetching: checkingMihomoUpdate,
+  } = useMihomoUpdateCheck(autoCheckMihomoUpdate, false)
+
+  const currentMihomoVersion =
+    mihomoUpdateInfo?.currentVersion || version || '-'
+  const latestMihomoVersion = checkingMihomoUpdate
+    ? t('settings.sections.clash.form.fields.checkingMihomoUpdate')
+    : mihomoUpdateInfo?.latestVersion
+
+  const onCheckMihomoUpdate = useLockFn(async () => {
+    try {
+      const result = await checkMihomoUpdate()
+      if (result.error) {
+        showNotice.error(result.error)
+        return
+      }
+
+      const info = result.data
+      if (!info) return
+      if (info.available) {
+        markMihomoUpdateNoticeSeen(info)
+      }
+
+      showNotice.info(
+        info.available
+          ? 'settings.feedback.notifications.clash.mihomoUpdateAvailable'
+          : 'settings.feedback.notifications.clash.mihomoAlreadyLatest',
+        {
+          current: info.currentVersion,
+          latest: info.latestVersion,
+        },
+        8000,
+      )
+    } catch (err) {
+      showNotice.error(err)
+    }
+  })
 
   const onCoreChange = useLockFn(async (core: string) => {
     if (core === clash_core) return
@@ -73,6 +119,10 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       await new Promise((resolve) => setTimeout(resolve, 500))
       invalidateClashConfig()
       mutateVersion()
+      void queryClient.invalidateQueries({ queryKey: ['checkMihomoUpdate'] })
+      showNotice.success(
+        t('settings.feedback.notifications.clash.changeSuccess'),
+      )
     } catch (err) {
       showNotice.error(err)
     } finally {
@@ -100,6 +150,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       await upgradeCore()
       setUpgrading(false)
       mutateVersion()
+      void queryClient.invalidateQueries({ queryKey: ['checkMihomoUpdate'] })
       showNotice.success(
         t('settings.feedback.notifications.clash.versionUpdated'),
       )
@@ -149,7 +200,7 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       contentSx={{
         pb: 0,
         width: 400,
-        height: 180,
+        height: 240,
         overflowY: 'auto',
         userSelect: 'text',
         marginTop: '-8px',
@@ -159,6 +210,75 @@ export function ClashCoreViewer({ ref }: { ref?: Ref<DialogRef> }) {
       onClose={() => setOpen(false)}
       onCancel={() => setOpen(false)}
     >
+      <Box
+        sx={(theme) => ({
+          mx: 2,
+          mt: 1,
+          mb: 1,
+          px: 1.5,
+          py: 1.25,
+          borderRadius: 2,
+          border: `1px solid ${theme.palette.divider}`,
+          background:
+            theme.palette.mode === 'dark'
+              ? 'rgba(255,255,255,0.045)'
+              : 'rgba(18, 28, 45, 0.035)',
+        })}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
+        >
+          <Box
+            sx={{
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0.45,
+              fontSize: 12,
+              lineHeight: 1.45,
+              color: 'text.secondary',
+            }}
+          >
+            <Box component="span">
+              {t('settings.sections.clash.form.fields.currentMihomoVersion')}：
+              {currentMihomoVersion}
+            </Box>
+            {latestMihomoVersion && (
+              <Box
+                component="span"
+                sx={{
+                  color: mihomoUpdateInfo?.available
+                    ? 'warning.main'
+                    : 'success.main',
+                }}
+              >
+                {t('settings.sections.clash.form.fields.latestMihomoVersion')}：
+                {latestMihomoVersion}
+              </Box>
+            )}
+          </Box>
+          <Button
+            size="small"
+            variant="outlined"
+            loading={checkingMihomoUpdate}
+            disabled={
+              checkingMihomoUpdate ||
+              upgrading ||
+              restarting ||
+              changingCore !== null
+            }
+            onClick={onCheckMihomoUpdate}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            {t('settings.sections.clash.form.fields.checkMihomoUpdate')}
+          </Button>
+        </Box>
+      </Box>
       <List component="nav">
         {VALID_CORE.map((each) => (
           <ListItemButton

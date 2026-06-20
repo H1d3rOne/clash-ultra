@@ -8,6 +8,7 @@ import {
 } from 'tauri-plugin-mihomo-api'
 
 import { useVerge } from '@/hooks/use-app-config'
+import { useMihomoUpdateCheck } from '@/hooks/use-mihomo-update'
 import {
   calcuProxies,
   calcuProxyProviders,
@@ -55,6 +56,8 @@ export const AppDataProvider = ({
   children: React.ReactNode
 }) => {
   const { verge } = useVerge()
+  useMihomoUpdateCheck()
+
   const lightweightOptimizations =
     verge?.enable_ui_lightweight_optimizations ?? true
 

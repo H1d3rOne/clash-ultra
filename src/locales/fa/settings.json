@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "راهنما",
-      "telegram": "کانال تلگرام",
       "github": "مخزن GitHub"
     },
     "title": "تنظیمات"
@@ -102,6 +101,12 @@
           "external": "خارجی",
           "webUI": "رابط وب",
           "clashCore": "هسته Clash",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "باز کردن ابزار UWP",
           "updateGeoData": "به‌روزرسانی GeoData",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "رابط شبکه",
           "unifiedDelay": "معادلDELAY را فعال کنید تا ترافیک شبکه به سرعت رسید",
           "logLevel": "این فقط روی فایل‌های لاگ هسته تحت فایل سرویس در فهرست ورود اثر می‌گذارد.",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "از ویندوز 8 به بعد، برنامه‌های UWP (مانند Microsoft Store) از دسترسی مستقیم به خدمات شبکه محلی محدود شده‌اند و این ابزار می‌تواند برای دور زدن این محدودیت استفاده شود"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "هسته Clash مجدداً راه‌اندازی شد",
         "versionUpdated": "نسخه هسته به‌روزرسانی شد",
         "alreadyLatestVersion": "در حال حاضر از آخرین نسخه هسته استفاده می‌کنید",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "هسته با موفقیت تغییر کرد",
         "changeFailed": "تغییر هسته ناموفق بود",
         "geoDataUpdated": "GeoData به‌روزرسانی شد"

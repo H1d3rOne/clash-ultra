@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "دليل",
-      "telegram": "قناة تيليجرام",
       "github": "مستودع Github"
     },
     "title": "الإعدادات"
@@ -102,6 +101,12 @@
           "external": "خارجي",
           "webUI": "واجهة الويب",
           "clashCore": "نواة Clash",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "فتح أداة UWP",
           "updateGeoData": "تحديث البيانات الجغرافية",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "واجهة الشبكة",
           "unifiedDelay": "عند تفعيل التأخير الموحد، سيتم إجراء اختبارين للتأخير لتقليل الفروقات الناتجة عن مفاوضات الاتصال",
           "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "منذ نظام ويندوز 8، يتم تقييد تطبيقات UWP من الوصول المباشر إلى المضيف المحلي. هذه الأداة تتيح تجاوز هذا التقييد"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "تم إعادة تشغيل نواة Clash",
         "versionUpdated": "تم تحديث إصدار النواة",
         "alreadyLatestVersion": "أنت تستخدم بالفعل أحدث إصدار من النواة",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "تم تغيير النواة بنجاح",
         "changeFailed": "فشل تغيير النواة",
         "geoDataUpdated": "تم تحديث البيانات الجغرافية"

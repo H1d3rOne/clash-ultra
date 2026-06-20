@@ -23,8 +23,8 @@ import { useVerge } from '@/hooks/use-app-config'
 import { enhanceProfiles } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import {
-  DEFAULT_RULE_TEMPLATE,
   RULE_TEMPLATE_PRESETS,
+  UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
   dumpDefaultRuleTemplate,
   normalizeDefaultRuleTemplate,
 } from '@/utils/default-rule-template'
@@ -32,6 +32,7 @@ import {
 const CUSTOM_TEMPLATE_PREFIX = 'custom:'
 const BUILTIN_TEMPLATE_PREFIX = 'builtin:'
 const SAVED_TEMPLATE_KEY = 'saved:current'
+const DEFAULT_BUILTIN_TEMPLATE_KEY = `${BUILTIN_TEMPLATE_PREFIX}universal-recommended`
 
 const getCustomTemplateKey = (id: string) => `${CUSTOM_TEMPLATE_PREFIX}${id}`
 
@@ -133,22 +134,24 @@ const resolveSavedTemplateKey = (
 }
 
 const buildInitialCreateValue = (value: string) =>
-  value.trim() ? value : DEFAULT_RULE_TEMPLATE
+  value.trim() ? value : UNIVERSAL_RECOMMENDED_RULE_TEMPLATE
 
 export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
   const [open, setOpen] = useState(false)
-  const [value, setValue] = useState(DEFAULT_RULE_TEMPLATE)
+  const [value, setValue] = useState(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE)
   const [dirty, setDirty] = useState(false)
   const [hasYamlError, setHasYamlError] = useState(false)
   const [selectedTemplateKey, setSelectedTemplateKey] = useState(
-    `${BUILTIN_TEMPLATE_PREFIX}${RULE_TEMPLATE_PRESETS[0]?.key || 'basic'}`,
+    DEFAULT_BUILTIN_TEMPLATE_KEY,
   )
   const [createOpen, setCreateOpen] = useState(false)
   const [createName, setCreateName] = useState('')
   const [createDescription, setCreateDescription] = useState('')
-  const [createValue, setCreateValue] = useState(DEFAULT_RULE_TEMPLATE)
+  const [createValue, setCreateValue] = useState(
+    UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
+  )
   const [createYamlError, setCreateYamlError] = useState(false)
   const [hasSelectedTemplate, setHasSelectedTemplate] = useState(false)
 
@@ -167,7 +170,7 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
     () =>
       verge?.default_rule_template
         ? normalizeDefaultRuleTemplate(verge.default_rule_template)
-        : DEFAULT_RULE_TEMPLATE,
+        : UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
     [verge?.default_rule_template],
   )
   const currentBuiltinTemplate = useMemo(

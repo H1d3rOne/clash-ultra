@@ -4,6 +4,7 @@ import {
   Alert,
   IconButton,
   Box,
+  Portal,
   type SnackbarOrigin,
 } from '@mui/material'
 import React, { useCallback, useMemo, useSyncExternalStore } from 'react'
@@ -163,58 +164,62 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
   )
 
   return (
-    <Box
-      sx={{
-        position: 'fixed',
-        top: anchorOrigin.vertical === 'top' ? '20px' : 'auto',
-        bottom: anchorOrigin.vertical === 'bottom' ? '20px' : 'auto',
-        left: anchorOrigin.horizontal === 'left' ? '20px' : 'auto',
-        right: anchorOrigin.horizontal === 'right' ? '20px' : 'auto',
-        zIndex: 1500,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        maxWidth: '360px',
-      }}
-    >
-      {currentNotices.map((notice) => (
-        <Snackbar
-          key={notice.id}
-          open={true}
-          anchorOrigin={anchorOrigin}
-          sx={{
-            position: 'relative',
-            transform: 'none',
-            top: 'auto',
-            right: 'auto',
-            bottom: 'auto',
-            left: 'auto',
-            width: '100%',
-          }}
-        >
-          <Alert
-            severity={notice.type}
-            variant="filled"
-            sx={{ width: '100%' }}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              event.stopPropagation()
-              void handleNoticeCopy(notice)
+    <Portal>
+      <Box
+        sx={(theme) => ({
+          position: 'fixed',
+          top: anchorOrigin.vertical === 'top' ? '20px' : 'auto',
+          bottom: anchorOrigin.vertical === 'bottom' ? '20px' : 'auto',
+          left: anchorOrigin.horizontal === 'left' ? '20px' : 'auto',
+          right: anchorOrigin.horizontal === 'right' ? '20px' : 'auto',
+          zIndex: theme.zIndex.modal + 1000,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+          maxWidth: '360px',
+          pointerEvents: 'none',
+        })}
+      >
+        {currentNotices.map((notice) => (
+          <Snackbar
+            key={notice.id}
+            open={true}
+            anchorOrigin={anchorOrigin}
+            sx={{
+              position: 'relative',
+              transform: 'none',
+              top: 'auto',
+              right: 'auto',
+              bottom: 'auto',
+              left: 'auto',
+              width: '100%',
+              pointerEvents: 'auto',
             }}
-            action={
-              <IconButton
-                size="small"
-                color="inherit"
-                onClick={() => handleClose(notice.id)}
-              >
-                <CloseRounded fontSize="inherit" />
-              </IconButton>
-            }
           >
-            {resolveNoticeMessage(notice, t)}
-          </Alert>
-        </Snackbar>
-      ))}
-    </Box>
+            <Alert
+              severity={notice.type}
+              variant="filled"
+              sx={{ width: '100%' }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                void handleNoticeCopy(notice)
+              }}
+              action={
+                <IconButton
+                  size="small"
+                  color="inherit"
+                  onClick={() => handleClose(notice.id)}
+                >
+                  <CloseRounded fontSize="inherit" />
+                </IconButton>
+              }
+            >
+              {resolveNoticeMessage(notice, t)}
+            </Alert>
+          </Snackbar>
+        ))}
+      </Box>
+    </Portal>
   )
 }

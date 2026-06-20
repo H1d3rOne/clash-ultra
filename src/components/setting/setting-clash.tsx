@@ -1,5 +1,5 @@
 import { LanRounded, SettingsRounded } from '@mui/icons-material'
-import { MenuItem, Select, TextField, Typography } from '@mui/material'
+import { Box, MenuItem, Select, TextField } from '@mui/material'
 import { invoke } from '@tauri-apps/api/core'
 import { useLockFn } from 'ahooks'
 import { useRef, useState } from 'react'
@@ -46,6 +46,8 @@ const SettingClash = ({ onError }: Props) => {
   } = clash ?? {}
 
   const { verge_mixed_port } = verge ?? {}
+  const autoCheckMihomoUpdate = verge?.auto_check_mihomo_update ?? true
+  const currentMihomoVersion = version || '-'
 
   // 独立跟踪DNS设置开关状态
   const [dnsSettingsEnabled, setDnsSettingsEnabled] = useState(() => {
@@ -87,6 +89,15 @@ const SettingClash = ({ onError }: Props) => {
       setDnsSettingsEnabled(!enable)
       showNotice.error(err)
       await patchVerge({ enable_dns_settings: !enable }).catch(() => {})
+      throw err
+    }
+  })
+
+  const handleMihomoUpdateCheckToggle = useLockFn(async (enable: boolean) => {
+    try {
+      await patchVerge({ auto_check_mihomo_update: enable })
+    } catch (err: any) {
+      showNotice.error(err)
       throw err
     }
   })
@@ -255,6 +266,7 @@ const SettingClash = ({ onError }: Props) => {
       />
 
       <SettingItem
+        onClick={() => coreRef.current?.open()}
         label={t('settings.sections.clash.form.fields.clashCore')}
         extra={
           <TooltipIcon
@@ -262,8 +274,42 @@ const SettingClash = ({ onError }: Props) => {
             onClick={() => coreRef.current?.open()}
           />
         }
+        secondary={
+          <Box
+            sx={{
+              mt: 0.4,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0.35,
+              fontSize: 12,
+              lineHeight: 1.45,
+              color: 'text.secondary',
+            }}
+          >
+            <Box component="span">
+              {t('settings.sections.clash.form.fields.currentMihomoVersion')}：
+              {currentMihomoVersion}
+            </Box>
+          </Box>
+        }
+      />
+
+      <SettingItem
+        label={t('settings.sections.clash.form.fields.autoCheckMihomoUpdate')}
+        extra={
+          <TooltipIcon
+            title={t(
+              'settings.sections.clash.form.tooltips.autoCheckMihomoUpdate',
+            )}
+            sx={{ opacity: '0.7' }}
+          />
+        }
       >
-        <Typography sx={{ py: '7px', pr: 1 }}>{version}</Typography>
+        <Switch
+          edge="end"
+          checked={autoCheckMihomoUpdate}
+          onChange={(_, checked) => handleMihomoUpdateCheckToggle(checked)}
+        />
       </SettingItem>
 
       {isWIN && (

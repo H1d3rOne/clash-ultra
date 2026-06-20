@@ -2,7 +2,6 @@
   "page": {
     "actions": {
       "manual": "Документация",
-      "telegram": "Telegram каналы",
       "github": "GitHub репозиториясе"
     },
     "title": "Көйләүләр"
@@ -102,6 +101,12 @@
           "external": "Тышкы",
           "webUI": "Веб-интерфейс",
           "clashCore": "Clash ядросы",
+          "currentMihomoVersion": "Current version",
+          "latestMihomoVersion": "Latest version",
+          "checkMihomoUpdate": "Check update",
+          "checkingMihomoUpdate": "Checking",
+          "mihomoUpdateUnchecked": "Not checked",
+          "autoCheckMihomoUpdate": "Auto check core updates",
           "openUwpTool": "UWP инструментын ачу",
           "updateGeoData": "GeoData яңарту",
           "tunnels": {
@@ -133,6 +138,7 @@
           "networkInterface": "Челтәр интерфейсы",
           "unifiedDelay": "Бердәм задержка актив булганда, төрле типтагы узеллар өчен икеләтә тест башкарыла, TCP установканы раслау аермаларын тигезләү максатында",
           "logLevel": "Бу фәкать сервис режимында эшләгән вакытта системалы журнал файлларына кагыла",
+          "autoCheckMihomoUpdate": "When enabled, Clash Ultra checks whether Mihomo has a newer version and only shows a prompt. It will not download or replace the core automatically.",
           "openUwpTool": "Windows 8'дән башлап UWP кушымталары (Microsoft Store кебек) локаль хосттагы челтәр хезмәтләренә турыдан-туры тоташа алмый. Бу инструмент әлеге чикләүне әйләнеп узарга ярдәм итә"
         },
         "options": {
@@ -647,6 +653,8 @@
         "restartSuccess": "Clash ядросы яңадан башланды",
         "versionUpdated": "Ядро версиясе яңартылды",
         "alreadyLatestVersion": "Сез инде ядроның соңгы версиясен кулланасыз",
+        "mihomoUpdateAvailable": "Mihomo {{latest}} is available. Current version: {{current}}. It will not be downloaded automatically; open the Clash Core dialog and click Upgrade manually.",
+        "mihomoAlreadyLatest": "Mihomo core is already up to date ({{current}}).",
         "changeSuccess": "Ядро уңышлы алыштырылды",
         "changeFailed": "Ядро алыштыру уңышсыз булды",
         "geoDataUpdated": "GeoData яңартылды"

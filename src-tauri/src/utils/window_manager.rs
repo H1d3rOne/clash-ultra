@@ -203,6 +203,37 @@ impl WindowManager {
         }
     }
 
+    /// 轻量模式隐藏主窗口。
+    ///
+    /// 不销毁 WebView，避免 macOS/Tauri 在反复进入/退出轻量模式时重复创建
+    /// `tauri://localhost` WebContent 进程；同时切换为 accessory policy，
+    /// 保持原来的轻量模式 Dock 行为。
+    pub fn hide_main_window_for_lightweight() -> WindowOperationResult {
+        let Some(window) = Self::get_main_window() else {
+            logging!(debug, Type::Window, "轻量模式隐藏窗口：主窗口不存在");
+            #[cfg(target_os = "macos")]
+            {
+                handle::Handle::global().set_activation_policy_accessory();
+            }
+            return WindowOperationResult::NoAction;
+        };
+
+        let result = if window.is_visible().unwrap_or(false) {
+            Self::hide_main_window(Some(&window))
+        } else {
+            logging!(info, Type::Window, "轻量模式隐藏窗口：主窗口已隐藏");
+            WindowOperationResult::Hidden
+        };
+
+        #[cfg(target_os = "macos")]
+        {
+            logging!(info, Type::Window, "应用 macOS 轻量模式激活策略");
+            handle::Handle::global().set_activation_policy_accessory();
+        }
+
+        result
+    }
+
     // 激活已存在的主窗口
     fn activate_existing_main_window(window: Option<&WebviewWindow<Wry>>) -> WindowOperationResult {
         logging!(info, Type::Window, "窗口存在但被隐藏或最小化，将激活窗口");

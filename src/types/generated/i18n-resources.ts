@@ -698,6 +698,8 @@ export interface TranslationResources {
             changeFailed: string
             changeSuccess: string
             geoDataUpdated: string
+            mihomoAlreadyLatest: string
+            mihomoUpdateAvailable: string
             restartSuccess: string
             versionUpdated: string
           }
@@ -1086,7 +1088,6 @@ export interface TranslationResources {
         actions: {
           github: string
           manual: string
-          telegram: string
         }
         title: string
       }
@@ -1100,11 +1101,17 @@ export interface TranslationResources {
           form: {
             fields: {
               allowLan: string
+              autoCheckMihomoUpdate: string
+              checkingMihomoUpdate: string
+              checkMihomoUpdate: string
               clashCore: string
+              currentMihomoVersion: string
               dnsOverwrite: string
               external: string
               ipv6: string
+              latestMihomoVersion: string
               logLevel: string
+              mihomoUpdateUnchecked: string
               openUwpTool: string
               portConfig: string
               tunnels: {
@@ -1145,6 +1152,7 @@ export interface TranslationResources {
               }
             }
             tooltips: {
+              autoCheckMihomoUpdate: string
               logLevel: string
               networkInterface: string
               openUwpTool: string

@@ -69,8 +69,6 @@ pub fn embed_server() {
         logging!(info, Type::Window, "检测到从单例模式恢复应用窗口");
         if !lightweight::exit_lightweight_mode().await {
             WindowManager::show_main_window().await;
-        } else {
-            logging!(error, Type::Window, "轻量模式退出失败，无法恢复应用窗口");
         };
         Ok::<_, warp::Rejection>(warp::reply::with_status::<std::string::String>(
             "ok".to_string(),

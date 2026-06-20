@@ -1,4 +1,4 @@
-import { GitHub, HelpOutlineRounded, Telegram } from '@mui/icons-material'
+import { GitHub, HelpOutlineRounded } from '@mui/icons-material'
 import { Box, ButtonGroup, IconButton, Grid } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useTranslation } from 'react-i18next'
@@ -27,10 +27,6 @@ const SettingPage = () => {
     return openWebUrl('https://clash-ultra.github.io/clash-ultra/index.html')
   })
 
-  const toTelegramChannel = useLockFn(() => {
-    return openWebUrl('https://t.me/clash_ultra_app')
-  })
-
   const mode = useThemeMode()
   const isDark = mode === 'light' ? false : true
 
@@ -47,15 +43,6 @@ const SettingPage = () => {
           >
             <HelpOutlineRounded fontSize="inherit" />
           </IconButton>
-          <IconButton
-            size="medium"
-            color="inherit"
-            title={t('settings.page.actions.telegram')}
-            onClick={toTelegramChannel}
-          >
-            <Telegram fontSize="inherit" />
-          </IconButton>
-
           <IconButton
             size="medium"
             color="inherit"
