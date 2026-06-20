@@ -15,7 +15,7 @@ use self::{
 };
 use crate::utils::{dirs, subscription::ensure_default_rule_template_with_template};
 use crate::{config::Config, utils::tmpl};
-use crate::{config::IVerge, constants};
+use crate::{config::IRuleTemplateExtraRule, config::IVerge, constants};
 use anyhow::{Context as _, Result};
 use clash_ultra_logging::{Type, logging};
 use serde_yaml_ng::{Mapping, Value};
@@ -34,6 +34,7 @@ struct ConfigValues {
     http_enabled: bool,
     enable_dns_settings: bool,
     default_rule_template: Option<String>,
+    default_rule_template_extra_rules: Option<Vec<IRuleTemplateExtraRule>>,
     #[cfg(not(target_os = "windows"))]
     redir_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -107,6 +108,7 @@ async fn get_config_values() -> ConfigValues {
         ref verge_http_enabled,
         ref enable_dns_settings,
         ref default_rule_template,
+        ref default_rule_template_extra_rules,
         ..
     } = **verge_arc;
 
@@ -118,6 +120,7 @@ async fn get_config_values() -> ConfigValues {
         http_enabled,
         enable_dns_settings,
         default_rule_template,
+        default_rule_template_extra_rules,
     ) = (
         Some(verge_arc.get_valid_clash_core()),
         enable_tun_mode.unwrap_or(false),
@@ -126,6 +129,7 @@ async fn get_config_values() -> ConfigValues {
         verge_http_enabled.unwrap_or(false),
         enable_dns_settings.unwrap_or(false),
         default_rule_template.clone(),
+        default_rule_template_extra_rules.clone(),
     );
 
     #[cfg(not(target_os = "windows"))]
@@ -146,6 +150,7 @@ async fn get_config_values() -> ConfigValues {
         http_enabled,
         enable_dns_settings,
         default_rule_template,
+        default_rule_template_extra_rules,
         #[cfg(not(target_os = "windows"))]
         redir_enabled,
         #[cfg(target_os = "linux")]
@@ -603,6 +608,7 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
         http_enabled,
         enable_dns_settings,
         default_rule_template,
+        default_rule_template_extra_rules,
         #[cfg(not(target_os = "windows"))]
         redir_enabled,
         #[cfg(target_os = "linux")]
@@ -639,7 +645,11 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
     )
     .await;
 
-    ensure_default_rule_template_with_template(&mut config, default_rule_template.as_deref());
+    ensure_default_rule_template_with_template(
+        &mut config,
+        default_rule_template.as_deref(),
+        default_rule_template_extra_rules.as_deref(),
+    );
 
     // merge default clash config
     let config = merge_default_config(

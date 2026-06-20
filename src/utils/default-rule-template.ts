@@ -266,25 +266,22 @@ const STABLE_RULE_TARGET_NAMES = new Set(
   STABLE_RULE_TARGETS.map((target) => target.name),
 )
 
-const hasDomainRule = (rules: unknown[], host: string, target: RuleTarget) =>
-  rules.some((rule) => {
-    const parts = splitRule(rule)
+export const COMMON_RULE_TARGET_NAMES = STABLE_RULE_TARGETS.map(
+  (target) => target.name,
+)
 
-    return (
-      parts[0]?.toUpperCase() === 'DOMAIN' &&
-      parts[1]?.toLowerCase() === host.toLowerCase() &&
-      parts[2] === target
-    )
-  })
-
-type TemplateRuleType =
+export type TemplateRuleType =
   | 'DOMAIN'
+  | 'DOMAIN-SUFFIX'
+  | 'DOMAIN-KEYWORD'
+  | 'DOMAIN-REGEX'
   | 'IP-CIDR'
   | 'IP-CIDR6'
+  | 'GEOIP'
+  | 'GEOSITE'
   | 'PROCESS-NAME'
   | 'PROCESS-PATH'
-
-const PROCESS_RULE_TYPES: TemplateRuleType[] = ['PROCESS-NAME', 'PROCESS-PATH']
+  | 'RULE-SET'
 
 const getTemplateSource = (currentTemplate: string | undefined | null) =>
   currentTemplate?.trim()
@@ -350,50 +347,241 @@ const hasTypedRule = (
     )
   })
 
-const insertRuleBeforeMatch = (rules: unknown[], rule: string) => {
-  const nextRules = [...rules]
-  const matchIndex = nextRules.findIndex((item) => {
-    const parts = splitRule(item)
-    return parts[0]?.toUpperCase() === 'MATCH'
-  })
+const normalizeRuleForCompare = (rule: unknown) =>
+  getRuleText(rule)
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(',')
 
-  if (matchIndex >= 0) {
-    nextRules.splice(matchIndex, 0, rule)
-  } else {
-    nextRules.push(rule)
+const isSameRule = (left: unknown, right: unknown) =>
+  normalizeRuleForCompare(left) === normalizeRuleForCompare(right)
+
+const generateExtraRuleId = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `rule-extra-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+
+const getExtraRuleTargetIndex = (ruleType: string) => {
+  switch (ruleType.trim().toUpperCase()) {
+    case 'MATCH':
+      return 1
+    case 'IP-CIDR':
+    case 'IP-CIDR6':
+    case 'IP-ASN':
+    case 'GEOIP':
+    case 'GEOSITE':
+    case 'DOMAIN':
+    case 'DOMAIN-SUFFIX':
+    case 'DOMAIN-KEYWORD':
+    case 'DOMAIN-REGEX':
+    case 'PROCESS-NAME':
+    case 'PROCESS-PATH':
+    case 'PROCESS-PATH-REGEX':
+    case 'SRC-IP-CIDR':
+    case 'DST-PORT':
+    case 'SRC-PORT':
+    case 'IN-PORT':
+    case 'IN-TYPE':
+    case 'IN-NAME':
+    case 'NETWORK':
+    case 'UID':
+    case 'GID':
+    case 'RULE-SET':
+    case 'SCRIPT':
+    case 'AND':
+    case 'OR':
+    case 'NOT':
+      return 2
+    default:
+      return -1
+  }
+}
+
+export const getDefaultRuleTemplateExtraRuleTarget = (rule: string) => {
+  const parts = splitRule(rule)
+  const ruleType = parts[0]
+  if (!ruleType) return ''
+
+  const targetIndex = getExtraRuleTargetIndex(ruleType)
+  if (targetIndex < 0) return ''
+
+  return parts[targetIndex] || ''
+}
+
+export const getDefaultRuleTemplateExtraRuleStatus = (
+  currentTemplate: string | undefined | null,
+  rule: string,
+) => {
+  const ruleText = getRuleText(rule)
+  if (!ruleText) {
+    return { valid: false, message: '规则为空' }
   }
 
-  return nextRules
-}
+  const target = getDefaultRuleTemplateExtraRuleTarget(ruleText)
+  if (!target) {
+    return { valid: false, message: '无法识别规则目标策略' }
+  }
 
-const insertProcessRuleAtTop = (
-  rules: unknown[],
-  rule: string,
-  ruleType: TemplateRuleType,
-) => {
-  const nextRules = [...rules]
-  let lastSameTypeIndex = -1
-
-  nextRules.forEach((item, index) => {
-    const parts = splitRule(item)
-    if (parts[0]?.toUpperCase() === ruleType) {
-      lastSameTypeIndex = index
+  if (!STABLE_RULE_TARGET_NAMES.has(target)) {
+    return {
+      valid: false,
+      target,
+      message: `补充规则只能引用通用策略：${COMMON_RULE_TARGET_NAMES.join(' / ')}`,
     }
-  })
+  }
 
-  nextRules.splice(lastSameTypeIndex + 1, 0, rule)
+  try {
+    const template = parseDefaultRuleTemplate(
+      getTemplateSource(currentTemplate),
+    )
+    if (!hasProxyGroup(template, target)) {
+      return {
+        valid: false,
+        target,
+        message: `当前基础模板中不存在策略：${target}`,
+      }
+    }
+  } catch (error) {
+    return {
+      valid: false,
+      target,
+      message: error instanceof Error ? error.message : '基础模板无效',
+    }
+  }
 
-  return nextRules
+  return { valid: true, target, message: '有效' }
 }
 
-const insertTypedRule = (
-  rules: unknown[],
-  rule: string,
+export const buildDefaultRuleTemplateExtraRuleText = (
   ruleType: TemplateRuleType,
+  payload: string,
+  target: RuleTarget = DEFAULT_RULE_TARGET,
+) => {
+  const value = payload.trim()
+  const ruleTarget = target.trim() || DEFAULT_RULE_TARGET
+
+  if (!value) {
+    throw new Error('规则内容不能为空')
+  }
+
+  if (value.includes(',')) {
+    throw new Error('规则内容不能包含英文逗号')
+  }
+
+  return `${ruleType},${value},${ruleTarget}`
+}
+
+export const createDefaultRuleTemplateExtraRule = (
+  rule: string,
+  source: IRuleTemplateExtraRule['source'] = 'manual',
+): IRuleTemplateExtraRule => {
+  const now = new Date().toISOString()
+
+  return {
+    id: generateExtraRuleId(),
+    rule: rule.trim(),
+    enabled: true,
+    source,
+    created_at: now,
+    updated_at: now,
+  }
+}
+
+export const addRuleToDefaultRuleTemplateExtraRules = (
+  currentTemplate: string | undefined | null,
+  currentExtraRules: IRuleTemplateExtraRule[] | undefined | null,
+  ruleType: TemplateRuleType,
+  payload: string,
+  target?: RuleTarget,
+  source: IRuleTemplateExtraRule['source'] = 'manual',
+) => {
+  const value = payload.trim()
+  const ruleTarget = target?.trim() || DEFAULT_RULE_TARGET
+  const templateSource = getTemplateSource(currentTemplate)
+  const template = parseDefaultRuleTemplate(templateSource)
+  const rules = Array.isArray(template.rules) ? [...template.rules] : []
+  const rule = buildDefaultRuleTemplateExtraRuleText(
+    ruleType,
+    value,
+    ruleTarget,
+  )
+
+  if (!STABLE_RULE_TARGET_NAMES.has(ruleTarget)) {
+    throw new Error(
+      `补充规则只能引用通用策略：${COMMON_RULE_TARGET_NAMES.join(' / ')}`,
+    )
+  }
+
+  if (!hasProxyGroup(template, ruleTarget)) {
+    throw new Error(`当前基础模板中不存在通用策略 ${ruleTarget}`)
+  }
+
+  if (hasTypedRule(rules, ruleType, value, ruleTarget)) {
+    return {
+      added: false,
+      duplicateSource: 'template' as const,
+      extraRules: currentExtraRules ?? [],
+      rule,
+      target: ruleTarget,
+    }
+  }
+
+  const nextRules = [...(currentExtraRules ?? [])]
+  const existingIndex = nextRules.findIndex((item) =>
+    isSameRule(item.rule, rule),
+  )
+  if (existingIndex >= 0) {
+    const existing = nextRules[existingIndex]
+    if (existing.enabled === false) {
+      nextRules[existingIndex] = {
+        ...existing,
+        enabled: true,
+        updated_at: new Date().toISOString(),
+      }
+
+      return {
+        added: true,
+        reenabled: true,
+        extraRules: nextRules,
+        rule,
+        target: ruleTarget,
+      }
+    }
+
+    return {
+      added: false,
+      duplicateSource: 'extra' as const,
+      extraRules: nextRules,
+      rule,
+      target: ruleTarget,
+    }
+  }
+
+  nextRules.push(createDefaultRuleTemplateExtraRule(rule, source))
+
+  return {
+    added: true,
+    extraRules: nextRules,
+    rule,
+    target: ruleTarget,
+  }
+}
+
+export const addHostToDefaultRuleTemplateExtraRules = (
+  currentTemplate: string | undefined | null,
+  currentExtraRules: IRuleTemplateExtraRule[] | undefined | null,
+  host: string,
+  target: RuleTarget = DEFAULT_RULE_TARGET,
+  source: IRuleTemplateExtraRule['source'] = 'manual',
 ) =>
-  PROCESS_RULE_TYPES.includes(ruleType)
-    ? insertProcessRuleAtTop(rules, rule, ruleType)
-    : insertRuleBeforeMatch(rules, rule)
+  addRuleToDefaultRuleTemplateExtraRules(
+    currentTemplate,
+    currentExtraRules,
+    'DOMAIN',
+    host,
+    target,
+    source,
+  )
 
 export const dumpDefaultRuleTemplate = (template: Record<string, any>) =>
   yaml.dump(template, {
@@ -452,83 +640,5 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
     return changed ? dumpDefaultRuleTemplate(parsed) : templateSource
   } catch {
     return templateSource
-  }
-}
-
-export const addRuleToDefaultRuleTemplate = (
-  currentTemplate: string | undefined | null,
-  ruleType: TemplateRuleType,
-  payload: string,
-  target?: RuleTarget,
-) => {
-  const value = payload.trim()
-
-  if (!value) {
-    throw new Error('规则内容不能为空')
-  }
-
-  if (value.includes(',')) {
-    throw new Error('规则内容不能包含英文逗号')
-  }
-
-  const templateSource = getTemplateSource(currentTemplate)
-  const template = parseDefaultRuleTemplate(templateSource)
-  const rules = Array.isArray(template.rules) ? [...template.rules] : []
-  const ruleTarget = target?.trim() || DEFAULT_RULE_TARGET
-  const rule = `${ruleType},${value},${ruleTarget}`
-
-  if (!hasProxyGroup(template, ruleTarget)) {
-    throw new Error(`当前规则模板中不存在策略 ${ruleTarget}`)
-  }
-
-  if (hasTypedRule(rules, ruleType, value, ruleTarget)) {
-    return {
-      added: false,
-      template: templateSource,
-      rule,
-      target: ruleTarget,
-    }
-  }
-
-  template.rules = insertTypedRule(rules, rule, ruleType)
-
-  return {
-    added: true,
-    template: dumpDefaultRuleTemplate(template),
-    rule,
-    target: ruleTarget,
-  }
-}
-
-export const addHostToDefaultRuleTemplate = (
-  currentTemplate: string | undefined | null,
-  host: string,
-  target: RuleTarget = '节点选择',
-) => {
-  const templateSource = getTemplateSource(currentTemplate)
-  const template = parseDefaultRuleTemplate(templateSource)
-  const rules = Array.isArray(template.rules) ? [...template.rules] : []
-  const rule = `DOMAIN,${host},${target}`
-
-  if (!hasProxyGroup(template, target)) {
-    throw new Error(`当前规则模板中不存在策略 ${target}`)
-  }
-
-  if (hasDomainRule(rules, host, target)) {
-    return {
-      added: false,
-      template: templateSource,
-      rule,
-      target,
-    }
-  }
-
-  template.rules = insertRuleBeforeMatch(rules, rule)
-
-  return {
-    added: true,
-    template: dumpDefaultRuleTemplate(template),
-    rule,
-    target,
   }
 }

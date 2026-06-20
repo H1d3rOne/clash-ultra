@@ -1,3 +1,4 @@
+use crate::config::IRuleTemplateExtraRule;
 use anyhow::{Context as _, Result, bail};
 use base64::{Engine as _, engine::general_purpose};
 use regex::Regex;
@@ -9,15 +10,19 @@ use tauri::Url;
 type JsonMap = Map<String, Value>;
 
 pub fn normalize_remote_profile_data(data: &str) -> Result<String> {
-    normalize_remote_profile_data_with_template(data, None)
+    normalize_remote_profile_data_with_template(data, None, None)
 }
 
-pub fn normalize_remote_profile_data_with_template(data: &str, template: Option<&str>) -> Result<String> {
+pub fn normalize_remote_profile_data_with_template(
+    data: &str,
+    template: Option<&str>,
+    extra_rules: Option<&[IRuleTemplateExtraRule]>,
+) -> Result<String> {
     let data = data.trim_start_matches('\u{feff}').trim();
     if let Ok(mut yaml) = serde_yaml_ng::from_str::<Mapping>(data)
         && is_clash_yaml_mapping(&yaml)
     {
-        ensure_default_rule_template_with_template(&mut yaml, template);
+        ensure_default_rule_template_with_template(&mut yaml, template, extra_rules);
         return serde_yaml_ng::to_string(&yaml).context("failed to serialize normalized Clash/Mihomo YAML");
     }
 
@@ -26,7 +31,7 @@ pub fn normalize_remote_profile_data_with_template(data: &str, template: Option<
         bail!("profile data is neither Clash/Mihomo YAML nor supported node subscription");
     }
 
-    build_clash_yaml_with_template(proxies, template)
+    build_clash_yaml_with_template(proxies, template, extra_rules)
 }
 
 fn is_clash_yaml_mapping(yaml: &Mapping) -> bool {
@@ -110,10 +115,14 @@ rules:
 /// so system proxy, TUN, port listeners and other entries all get a valid rule
 /// path instead of direct node binding.
 pub fn ensure_default_rule_template(config: &mut Mapping) {
-    ensure_default_rule_template_with_template(config, None);
+    ensure_default_rule_template_with_template(config, None, None);
 }
 
-pub fn ensure_default_rule_template_with_template(config: &mut Mapping, template: Option<&str>) {
+pub fn ensure_default_rule_template_with_template(
+    config: &mut Mapping,
+    template: Option<&str>,
+    extra_rules: Option<&[IRuleTemplateExtraRule]>,
+) {
     let has_rules = config
         .get("rules")
         .and_then(YamlValue::as_sequence)
@@ -132,7 +141,7 @@ pub fn ensure_default_rule_template_with_template(config: &mut Mapping, template
         .filter(|template| !template.is_empty())
         .unwrap_or(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE);
 
-    if apply_default_rule_template(config, template).is_ok() {
+    if apply_default_rule_template(config, template, extra_rules).is_ok() {
         return;
     }
 
@@ -146,9 +155,14 @@ fn apply_builtin_default_rule_template(config: &mut Mapping) {
     config.insert(YamlValue::String("rules".into()), YamlValue::Sequence(rules));
 }
 
-fn apply_default_rule_template(config: &mut Mapping, template: &str) -> Result<()> {
+fn apply_default_rule_template(
+    config: &mut Mapping,
+    template: &str,
+    extra_rules: Option<&[IRuleTemplateExtraRule]>,
+) -> Result<()> {
     let mut template = serde_yaml_ng::from_str::<Mapping>(template).context("default rule template is invalid yaml")?;
     normalize_default_rule_template_mapping(&mut template);
+    apply_extra_rules_to_default_rule_template(&mut template, extra_rules);
     expand_default_rule_template(config, &mut template);
     merge_default_rule_template(config, template);
     Ok(())
@@ -237,6 +251,114 @@ fn expand_default_rule_template(config: &Mapping, template: &mut Mapping) {
             );
         }
     }
+}
+
+fn collect_template_proxy_group_names(template: &Mapping) -> HashSet<String> {
+    template
+        .get("proxy-groups")
+        .and_then(YamlValue::as_sequence)
+        .map(|groups| {
+            groups
+                .iter()
+                .filter_map(|group| {
+                    group
+                        .as_mapping()
+                        .and_then(|group| group.get("name"))
+                        .and_then(YamlValue::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_common_extra_rule_target(target: &str) -> bool {
+    matches!(target, "节点选择" | "全球直连" | "全球拦截")
+}
+
+fn extra_rule_target_index(rule_type: &str) -> Option<usize> {
+    let rule_type = rule_type.trim().to_ascii_uppercase();
+    match rule_type.as_str() {
+        "MATCH" => Some(1),
+        "IP-CIDR" | "IP-CIDR6" | "IP-ASN" | "GEOIP" | "GEOSITE" | "DOMAIN" | "DOMAIN-SUFFIX" | "DOMAIN-KEYWORD"
+        | "DOMAIN-REGEX" | "PROCESS-NAME" | "PROCESS-PATH" | "PROCESS-PATH-REGEX" | "SRC-IP-CIDR" | "DST-PORT"
+        | "SRC-PORT" | "IN-PORT" | "IN-TYPE" | "IN-NAME" | "NETWORK" | "UID" | "GID" | "RULE-SET" | "SCRIPT"
+        | "AND" | "OR" | "NOT" => Some(2),
+        _ => None,
+    }
+}
+
+fn extra_rule_target(rule: &str) -> Option<&str> {
+    let parts = rule
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    let rule_type = parts.first()?;
+    let target_index = extra_rule_target_index(rule_type)?;
+    parts.get(target_index).copied().filter(|target| !target.is_empty())
+}
+
+fn is_match_rule(rule: &YamlValue) -> bool {
+    rule.as_str()
+        .and_then(|rule| rule.split(',').next())
+        .is_some_and(|rule_type| rule_type.trim().eq_ignore_ascii_case("MATCH"))
+}
+
+fn apply_extra_rules_to_default_rule_template(template: &mut Mapping, extra_rules: Option<&[IRuleTemplateExtraRule]>) {
+    let Some(extra_rules) = extra_rules.filter(|rules| !rules.is_empty()) else {
+        return;
+    };
+
+    let proxy_group_names = collect_template_proxy_group_names(template);
+    if proxy_group_names.is_empty() {
+        return;
+    }
+
+    let rules_key = YamlValue::String("rules".into());
+    let mut rules = template
+        .remove(&rules_key)
+        .and_then(|rules| rules.as_sequence().cloned())
+        .unwrap_or_default();
+
+    let mut seen_rules = rules
+        .iter()
+        .filter_map(YamlValue::as_str)
+        .map(|rule| rule.trim().to_owned())
+        .filter(|rule| !rule.is_empty())
+        .collect::<HashSet<_>>();
+
+    let mut inserting_rules = Sequence::new();
+    for item in extra_rules {
+        if item.enabled == Some(false) {
+            continue;
+        }
+
+        let Some(rule) = item.rule.as_deref().map(str::trim).filter(|rule| !rule.is_empty()) else {
+            continue;
+        };
+
+        let Some(target) = extra_rule_target(rule) else {
+            continue;
+        };
+
+        if !is_common_extra_rule_target(target) || !proxy_group_names.contains(target) {
+            continue;
+        }
+
+        if seen_rules.insert(rule.to_owned()) {
+            inserting_rules.push(YamlValue::String(rule.into()));
+        }
+    }
+
+    if !inserting_rules.is_empty() {
+        let match_index = rules.iter().position(is_match_rule).unwrap_or(rules.len());
+        for (offset, rule) in inserting_rules.into_iter().enumerate() {
+            rules.insert(match_index + offset, rule);
+        }
+    }
+
+    template.insert(rules_key, YamlValue::Sequence(rules));
 }
 
 fn expand_template_string_sequence(mapping: &mut Mapping, key: &str, placeholder: &str, values: &[String]) {
@@ -434,7 +556,11 @@ fn collect_yaml_mapping_keys(config: &Mapping, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn build_clash_yaml_with_template(proxies: Vec<JsonMap>, template: Option<&str>) -> Result<String> {
+fn build_clash_yaml_with_template(
+    proxies: Vec<JsonMap>,
+    template: Option<&str>,
+    extra_rules: Option<&[IRuleTemplateExtraRule]>,
+) -> Result<String> {
     let profile = json!({
         "proxies": proxies,
         "proxy-groups": [],
@@ -446,7 +572,7 @@ fn build_clash_yaml_with_template(proxies: Vec<JsonMap>, template: Option<&str>)
         .as_mapping()
         .cloned()
         .unwrap_or_default();
-    ensure_default_rule_template_with_template(&mut profile, template);
+    ensure_default_rule_template_with_template(&mut profile, template, extra_rules);
 
     serde_yaml_ng::to_string(&profile).context("failed to serialize converted subscription")
 }

@@ -50,8 +50,8 @@ import { useVisibility } from '@/hooks/use-visibility'
 import { enhanceProfiles } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import {
-  addHostToDefaultRuleTemplate,
-  addRuleToDefaultRuleTemplate,
+  addHostToDefaultRuleTemplateExtraRules,
+  addRuleToDefaultRuleTemplateExtraRules,
   getDefaultRuleTemplateStrategyOptions,
 } from '@/utils/default-rule-template'
 import parseTraffic from '@/utils/parse-traffic'
@@ -272,43 +272,45 @@ const ConnectionsPage = () => {
     }
   }, [verge?.default_rule_template])
 
-  const addConnectionHostToDefaultRuleTemplate = useLockFn(
-    async (target: string) => {
-      const host = getConnectionHostName(contextMenu?.connection)
-      closeContextMenu()
+  const addConnectionHostToExtraRules = useLockFn(async (target: string) => {
+    const host = getConnectionHostName(contextMenu?.connection)
+    closeContextMenu()
 
-      if (!host) {
-        showNotice.error('该连接没有可添加的主机名')
+    if (!host) {
+      showNotice.error('该连接没有可添加的主机名')
+      return
+    }
+
+    try {
+      const result = addHostToDefaultRuleTemplateExtraRules(
+        verge?.default_rule_template,
+        verge?.default_rule_template_extra_rules,
+        host,
+        target,
+        'connection',
+      )
+
+      if (!result.added) {
+        showNotice.info(`基础模板或用户补充规则中已存在 ${host} → ${target}`)
         return
       }
 
-      try {
-        const result = addHostToDefaultRuleTemplate(
-          verge?.default_rule_template,
-          host,
-          target,
-        )
+      await patchVerge({ default_rule_template_extra_rules: result.extraRules })
+      mutateVerge((prev) =>
+        prev
+          ? { ...prev, default_rule_template_extra_rules: result.extraRules }
+          : prev,
+      )
 
-        if (!result.added) {
-          showNotice.info(`默认规则模板中已存在 ${host} → ${target}`)
-          return
-        }
-
-        await patchVerge({ default_rule_template: result.template })
-        mutateVerge((prev) =>
-          prev ? { ...prev, default_rule_template: result.template } : prev,
-        )
-
-        if (await enhanceProfiles()) {
-          showNotice.success(`已将 ${host} 添加到默认规则模板 → ${target}`)
-        } else {
-          showNotice.info(`已添加 ${host}，但重新应用运行配置校验未通过`)
-        }
-      } catch (err) {
-        showNotice.error('添加到默认规则模板失败', err)
+      if (await enhanceProfiles()) {
+        showNotice.success(`已将 ${host} 添加到用户补充规则 → ${target}`)
+      } else {
+        showNotice.info(`已添加 ${host}，但重新应用运行配置校验未通过`)
       }
-    },
-  )
+    } catch (err) {
+      showNotice.error('添加到用户补充规则失败', err)
+    }
+  })
 
   const openRuleTargetMenu = (
     event: MouseEvent<HTMLElement>,
@@ -325,7 +327,7 @@ const ConnectionsPage = () => {
     })
   }
 
-  const addConnectionDestinationIpToDefaultRuleTemplate = useLockFn(
+  const addConnectionDestinationIpToExtraRules = useLockFn(
     async (target: string) => {
       const destinationIp = getConnectionDestinationIp(contextMenu?.connection)
       closeContextMenu()
@@ -337,28 +339,34 @@ const ConnectionsPage = () => {
 
       try {
         const ruleType = getIpRuleType(destinationIp)
-        const result = addRuleToDefaultRuleTemplate(
+        const result = addRuleToDefaultRuleTemplateExtraRules(
           verge?.default_rule_template,
+          verge?.default_rule_template_extra_rules,
           ruleType,
           getIpRulePayload(destinationIp),
           target,
+          'connection',
         )
 
         if (!result.added) {
           showNotice.info(
-            `默认规则模板中已存在目标 IP ${destinationIp} → ${target}`,
+            `基础模板或用户补充规则中已存在目标 IP ${destinationIp} → ${target}`,
           )
           return
         }
 
-        await patchVerge({ default_rule_template: result.template })
+        await patchVerge({
+          default_rule_template_extra_rules: result.extraRules,
+        })
         mutateVerge((prev) =>
-          prev ? { ...prev, default_rule_template: result.template } : prev,
+          prev
+            ? { ...prev, default_rule_template_extra_rules: result.extraRules }
+            : prev,
         )
 
         if (await enhanceProfiles()) {
           showNotice.success(
-            `已将目标 IP ${destinationIp} 添加到默认规则模板 → ${target}`,
+            `已将目标 IP ${destinationIp} 添加到用户补充规则 → ${target}`,
           )
         } else {
           showNotice.info(
@@ -366,12 +374,12 @@ const ConnectionsPage = () => {
           )
         }
       } catch (err) {
-        showNotice.error('添加目标 IP 到默认规则模板失败', err)
+        showNotice.error('添加目标 IP 到用户补充规则失败', err)
       }
     },
   )
 
-  const addConnectionProcessNameToDefaultRuleTemplate = useLockFn(
+  const addConnectionProcessNameToExtraRules = useLockFn(
     async (target: string) => {
       const processName = getConnectionProcessName(contextMenu?.connection)
       closeContextMenu()
@@ -382,28 +390,34 @@ const ConnectionsPage = () => {
       }
 
       try {
-        const result = addRuleToDefaultRuleTemplate(
+        const result = addRuleToDefaultRuleTemplateExtraRules(
           verge?.default_rule_template,
+          verge?.default_rule_template_extra_rules,
           'PROCESS-NAME',
           processName,
           target,
+          'connection',
         )
 
         if (!result.added) {
           showNotice.info(
-            `默认规则模板中已存在进程名称 ${processName} → ${target}`,
+            `基础模板或用户补充规则中已存在进程名称 ${processName} → ${target}`,
           )
           return
         }
 
-        await patchVerge({ default_rule_template: result.template })
+        await patchVerge({
+          default_rule_template_extra_rules: result.extraRules,
+        })
         mutateVerge((prev) =>
-          prev ? { ...prev, default_rule_template: result.template } : prev,
+          prev
+            ? { ...prev, default_rule_template_extra_rules: result.extraRules }
+            : prev,
         )
 
         if (await enhanceProfiles()) {
           showNotice.success(
-            `已将进程名称 ${processName} 添加到默认规则模板 → ${target}`,
+            `已将进程名称 ${processName} 添加到用户补充规则 → ${target}`,
           )
         } else {
           showNotice.info(
@@ -411,12 +425,12 @@ const ConnectionsPage = () => {
           )
         }
       } catch (err) {
-        showNotice.error('添加进程名称到默认规则模板失败', err)
+        showNotice.error('添加进程名称到用户补充规则失败', err)
       }
     },
   )
 
-  const addConnectionProcessPathToDefaultRuleTemplate = useLockFn(
+  const addConnectionProcessPathToExtraRules = useLockFn(
     async (target: string) => {
       const processPath = getConnectionProcessPath(contextMenu?.connection)
       closeContextMenu()
@@ -427,34 +441,40 @@ const ConnectionsPage = () => {
       }
 
       try {
-        const result = addRuleToDefaultRuleTemplate(
+        const result = addRuleToDefaultRuleTemplateExtraRules(
           verge?.default_rule_template,
+          verge?.default_rule_template_extra_rules,
           'PROCESS-PATH',
           processPath,
           target,
+          'connection',
         )
 
         if (!result.added) {
           showNotice.info(
-            `默认规则模板中已存在进程路径 ${processPath} → ${target}`,
+            `基础模板或用户补充规则中已存在进程路径 ${processPath} → ${target}`,
           )
           return
         }
 
-        await patchVerge({ default_rule_template: result.template })
+        await patchVerge({
+          default_rule_template_extra_rules: result.extraRules,
+        })
         mutateVerge((prev) =>
-          prev ? { ...prev, default_rule_template: result.template } : prev,
+          prev
+            ? { ...prev, default_rule_template_extra_rules: result.extraRules }
+            : prev,
         )
 
         if (await enhanceProfiles()) {
-          showNotice.success(`已将进程路径添加到默认规则模板 → ${target}`)
+          showNotice.success(`已将进程路径添加到用户补充规则 → ${target}`)
         } else {
           showNotice.info(
             `已添加进程路径 → ${target}，但重新应用运行配置校验未通过`,
           )
         }
       } catch (err) {
-        showNotice.error('添加进程路径到默认规则模板失败', err)
+        showNotice.error('添加进程路径到用户补充规则失败', err)
       }
     },
   )
@@ -671,7 +691,7 @@ const ConnectionsPage = () => {
             <PlaylistAddRounded fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="添加主机名到默认规则模板"
+            primary="添加主机名到用户补充规则"
             secondary={contextMenuHost || '无可用主机名'}
           />
           <KeyboardArrowRightRounded fontSize="small" />
@@ -687,7 +707,7 @@ const ConnectionsPage = () => {
             <PlaylistAddRounded fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="添加目标 IP 到默认规则模板"
+            primary="添加目标 IP 到用户补充规则"
             secondary={contextMenuDestinationIp || '无可用目标 IP'}
           />
           <KeyboardArrowRightRounded fontSize="small" />
@@ -703,7 +723,7 @@ const ConnectionsPage = () => {
             <PlaylistAddRounded fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="添加进程名称到默认规则模板"
+            primary="添加进程名称到用户补充规则"
             secondary={contextMenuProcessName || '无可用进程名称'}
           />
           <KeyboardArrowRightRounded fontSize="small" />
@@ -719,7 +739,7 @@ const ConnectionsPage = () => {
             <PlaylistAddRounded fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="添加进程路径到默认规则模板"
+            primary="添加进程路径到用户补充规则"
             secondary={contextMenuProcessPath || '无可用进程路径'}
             slotProps={{
               secondary: {
@@ -747,15 +767,13 @@ const ConnectionsPage = () => {
             key={`${option.type}:${option.name}`}
             onClick={() => {
               if (ruleTargetMenu?.type === 'host') {
-                void addConnectionHostToDefaultRuleTemplate(option.name)
+                void addConnectionHostToExtraRules(option.name)
               } else if (ruleTargetMenu?.type === 'destination-ip') {
-                void addConnectionDestinationIpToDefaultRuleTemplate(
-                  option.name,
-                )
+                void addConnectionDestinationIpToExtraRules(option.name)
               } else if (ruleTargetMenu?.type === 'process-name') {
-                void addConnectionProcessNameToDefaultRuleTemplate(option.name)
+                void addConnectionProcessNameToExtraRules(option.name)
               } else if (ruleTargetMenu?.type === 'process-path') {
-                void addConnectionProcessPathToDefaultRuleTemplate(option.name)
+                void addConnectionProcessPathToExtraRules(option.name)
               }
             }}
           >

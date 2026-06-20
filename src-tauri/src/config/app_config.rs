@@ -18,6 +18,16 @@ pub struct IRuleTemplateItem {
     pub updated_at: Option<String>,
 }
 
+#[derive(Default, Debug, Clone, Deserialize, Serialize)]
+pub struct IRuleTemplateExtraRule {
+    pub id: Option<String>,
+    pub rule: Option<String>,
+    pub enabled: Option<bool>,
+    pub source: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
 /// ### `ultra.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct IVerge {
@@ -211,6 +221,9 @@ pub struct IVerge {
 
     /// 当前选中的默认规则模板 key。用于区分内容相同的内置/自定义模板
     pub default_rule_template_key: Option<String>,
+
+    /// 默认规则模板的用户补充规则层。运行时插入到基础模板 MATCH 之前
+    pub default_rule_template_extra_rules: Option<Vec<IRuleTemplateExtraRule>>,
 
     /// 用户自定义规则模板列表
     pub rule_template_items: Option<Vec<IRuleTemplateItem>>,
@@ -558,6 +571,7 @@ impl IVerge {
             enable_external_controller: Some(false),
             default_rule_template: Some(crate::utils::subscription::UNIVERSAL_RECOMMENDED_RULE_TEMPLATE.into()),
             default_rule_template_key: Some("builtin:universal-recommended".into()),
+            default_rule_template_extra_rules: Some(Vec::new()),
             ..Self::default()
         }
     }
@@ -660,6 +674,7 @@ impl IVerge {
         patch!(tun_proxy_profile_uid);
         patch!(default_rule_template);
         patch!(default_rule_template_key);
+        patch!(default_rule_template_extra_rules);
         patch!(rule_template_items);
         patch!(auto_log_clean);
         patch!(enable_auto_backup_schedule);

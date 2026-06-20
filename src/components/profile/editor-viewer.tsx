@@ -40,6 +40,7 @@ export interface EditorViewerProps {
   open: boolean
   title?: string | ReactNode
   toolbar?: ReactNode
+  sidePanel?: ReactNode
   value: string
   language: EditorLanguage
   path: string
@@ -59,6 +60,7 @@ export const EditorViewer = ({
   open,
   title,
   toolbar,
+  sidePanel,
   value,
   language,
   path,
@@ -229,54 +231,82 @@ export const EditorViewer = ({
         }}
       >
         {toolbar ? <div style={{ marginBottom: 12 }}>{toolbar}</div> : null}
-        <div style={{ position: 'relative', flex: '1 1 auto', minHeight: 0 }}>
-          <BaseLoadingOverlay isLoading={loading} />
-          {!loading && (
-            <MonacoEditor
-              height="100%"
-              path={path}
-              value={value}
-              language={language}
-              theme={themeMode === 'light' ? 'light' : 'vs-dark'}
-              loading={null}
-              saveViewState
-              keepCurrentModel={false}
-              onMount={(editorInstance) => {
-                editorRef.current = editorInstance
-                syncEditorValue()
+        <div
+          style={{
+            display: 'flex',
+            flex: '1 1 auto',
+            minHeight: 0,
+            minWidth: 0,
+            gap: sidePanel ? 12 : 0,
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              flex: '1 1 auto',
+              minHeight: 0,
+              minWidth: 0,
+            }}
+          >
+            <BaseLoadingOverlay isLoading={loading} />
+            {!loading && (
+              <MonacoEditor
+                height="100%"
+                path={path}
+                value={value}
+                language={language}
+                theme={themeMode === 'light' ? 'light' : 'vs-dark'}
+                loading={null}
+                saveViewState
+                keepCurrentModel={false}
+                onMount={(editorInstance) => {
+                  editorRef.current = editorInstance
+                  syncEditorValue()
+                }}
+                onChange={(nextValue) => onChange?.(nextValue ?? '')}
+                onValidate={onValidate}
+                options={{
+                  automaticLayout: true,
+                  tabSize: 2,
+                  minimap: {
+                    enabled:
+                      typeof document !== 'undefined' &&
+                      document.documentElement.clientWidth >= 1500,
+                  },
+                  mouseWheelZoom: true,
+                  readOnly,
+                  readOnlyMessage: {
+                    value: t('profiles.modals.editor.messages.readOnly'),
+                  },
+                  renderValidationDecorations: 'on',
+                  quickSuggestions: {
+                    strings: true,
+                    comments: true,
+                    other: true,
+                  },
+                  padding: {
+                    top: 33,
+                  },
+                  fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
+                    getSystem() === 'windows' ? ', twemoji mozilla' : ''
+                  }`,
+                  fontLigatures: false,
+                  smoothScrolling: true,
+                }}
+              />
+            )}
+          </div>
+          {sidePanel ? (
+            <div
+              style={{
+                flex: '0 0 360px',
+                minHeight: 0,
+                overflow: 'auto',
               }}
-              onChange={(nextValue) => onChange?.(nextValue ?? '')}
-              onValidate={onValidate}
-              options={{
-                automaticLayout: true,
-                tabSize: 2,
-                minimap: {
-                  enabled:
-                    typeof document !== 'undefined' &&
-                    document.documentElement.clientWidth >= 1500,
-                },
-                mouseWheelZoom: true,
-                readOnly,
-                readOnlyMessage: {
-                  value: t('profiles.modals.editor.messages.readOnly'),
-                },
-                renderValidationDecorations: 'on',
-                quickSuggestions: {
-                  strings: true,
-                  comments: true,
-                  other: true,
-                },
-                padding: {
-                  top: 33,
-                },
-                fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
-                  getSystem() === 'windows' ? ', twemoji mozilla' : ''
-                }`,
-                fontLigatures: false,
-                smoothScrolling: true,
-              }}
-            />
-          )}
+            >
+              {sidePanel}
+            </div>
+          ) : null}
         </div>
 
         <ButtonGroup

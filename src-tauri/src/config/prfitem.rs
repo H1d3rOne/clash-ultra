@@ -381,14 +381,18 @@ impl PrfItem {
             .unwrap_or_else(|| filename.map(|s| s.into()).unwrap_or_else(|| "Remote File".into()));
         let data = resp.text_with_charset()?;
 
+        let app_config = crate::config::Config::app_config().await;
+        let app_config_arc = app_config.latest_arc();
+        let default_rule_template = app_config_arc.default_rule_template.clone();
+        let default_rule_template_extra_rules = app_config_arc.default_rule_template_extra_rules.clone();
+        drop(app_config_arc);
+        drop(app_config);
+
         // process the charset "UTF-8 with BOM"
         let data = crate::utils::subscription::normalize_remote_profile_data_with_template(
             data,
-            crate::config::Config::app_config()
-                .await
-                .latest_arc()
-                .default_rule_template
-                .as_deref(),
+            default_rule_template.as_deref(),
+            default_rule_template_extra_rules.as_deref(),
         )?;
 
         // check the data whether the valid yaml format

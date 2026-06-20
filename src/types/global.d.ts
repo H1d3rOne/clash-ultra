@@ -1033,6 +1033,8 @@ interface IVergeConfig {
   default_rule_template?: string
   /** 当前选中的默认规则模板 key，用于区分内容相同的内置/自定义模板 */
   default_rule_template_key?: string
+  /** 默认规则模板的用户补充规则层；运行时插入到基础模板 MATCH 前 */
+  default_rule_template_extra_rules?: IRuleTemplateExtraRule[]
   webdav_url?: string
   webdav_username?: string
   webdav_password?: string
@@ -1047,6 +1049,15 @@ interface IRuleTemplateItem {
   name: string
   description?: string
   template: string
+  updated_at?: string
+}
+
+interface IRuleTemplateExtraRule {
+  id: string
+  rule: string
+  enabled?: boolean
+  source?: 'connection' | 'unlock' | 'manual' | string
+  created_at?: string
   updated_at?: string
 }
 

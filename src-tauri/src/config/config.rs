@@ -851,7 +851,13 @@ fn rule_target_index(rule_type: &str) -> Option<usize> {
 }
 
 async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) -> Result<PortProxyProfileConfigMap> {
-    let default_rule_template = Config::app_config().await.latest_arc().default_rule_template.clone();
+    let app_config = Config::app_config().await;
+    let app_config_arc = app_config.latest_arc();
+    let default_rule_template = app_config_arc.default_rule_template.clone();
+    let default_rule_template_extra_rules = app_config_arc.default_rule_template_extra_rules.clone();
+    drop(app_config_arc);
+    drop(app_config);
+
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let current_profile_uid = profiles_arc.get_current().map(String::as_str);
@@ -876,7 +882,11 @@ async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) 
         let mut mapping = read_profile_mapping(item)
             .await
             .with_context(|| format!("failed to read port proxy subscription profile {uid}"))?;
-        ensure_default_rule_template_with_template(&mut mapping, default_rule_template.as_deref());
+        ensure_default_rule_template_with_template(
+            &mut mapping,
+            default_rule_template.as_deref(),
+            default_rule_template_extra_rules.as_deref(),
+        );
         profile_config_map.insert(uid.into(), mapping);
     }
 

@@ -326,7 +326,60 @@ rules:
 - 内置模板只读。
 - 支持新增、编辑、删除自定义模板。
 - 选择模板后需要保存才会写入配置并生效。
-- 连接页、测试页可以把域名/IP/进程规则添加到当前启用的规则模板中，并选择加入哪个代理组策略。
+- 规则模板采用分层模型：
+  - **基础模板层**：当前选择的内置模板或自定义模板。内置模板始终只读，只作为稳定基础。
+  - **用户补充规则层**：用户从连接页、测试页或设置页新增的规则，单独保存，不直接修改基础模板。
+  - **最终生效模板**：运行时将启用的用户补充规则插入到基础模板 `MATCH` 规则之前。
+- 连接页、测试页可以把域名/IP/进程规则添加到“用户补充规则层”，并选择加入哪个通用代理组策略。
+
+### 用户补充规则层
+
+补充规则不再写回 `default_rule_template`，而是保存到独立字段：
+
+```rust
+pub default_rule_template_extra_rules: Option<Vec<IRuleTemplateExtraRule>>;
+```
+
+建议 YAML 结构：
+
+```yaml
+default_rule_template_extra_rules:
+  - id: rule_xxx
+    enabled: true
+    rule: DOMAIN,example.com,节点选择
+    source: connection
+    created_at: "2026-06-20T00:00:00.000Z"
+    updated_at: "2026-06-20T00:00:00.000Z"
+```
+
+字段约定：
+
+- `id`：稳定 ID，用于删除、排序、启用/禁用。
+- `enabled`：是否参与运行时合并。
+- `rule`：完整 Mihomo 规则字符串。
+- `source`：来源，当前可为 `connection` / `unlock` / `manual`。
+- `created_at` / `updated_at`：用户侧管理辅助信息。
+
+补充规则层只允许引用通用代理组：
+
+- `节点选择`：走当前基础模板的主代理策略。
+- `全球直连`：直连。
+- `全球拦截`：拒绝连接。
+
+所有内置模板必须包含这些通用代理组，才能保证补充规则在不同基础模板之间可复用。自定义模板如果缺少某个通用代理组，引用该组的补充规则应在 UI 中标记为不可用，运行时也应跳过，避免生成无效配置。
+
+运行时合并规则：
+
+1. 读取当前基础模板 `default_rule_template`。
+2. 读取 `default_rule_template_extra_rules` 中 `enabled = true` 的规则。
+3. 校验规则目标策略是否存在于基础模板 `proxy-groups`。
+4. 将有效补充规则按数组顺序插入到基础模板 `rules` 的第一条 `MATCH` 之前；如果没有 `MATCH`，追加到末尾。
+5. 展开 `__ALL_PROXIES__` / `__ALL_PROXY_PROVIDERS__` 占位符并生成最终配置。
+
+设置页默认规则模板弹窗应包含两个区域：
+
+- 基础模板：选择内置模板或自定义模板；内置模板只读。
+- 用户补充规则：查看、新增、启用/禁用、删除、排序补充规则。
 
 相关文件：
 
@@ -510,7 +563,7 @@ rules:
 
 ### 规则模板联动
 
-测试项右键菜单支持把域名加入默认规则模板，并选择目标代理组策略。
+测试项右键菜单支持把域名加入默认规则模板的“用户补充规则层”，并选择目标通用代理组策略。
 
 ### 测试项视觉状态
 
@@ -529,14 +582,14 @@ rules:
 
 ## 12. 连接页增强
 
-连接页右键菜单新增把连接信息加入默认规则模板：
+连接页右键菜单新增把连接信息加入默认规则模板的“用户补充规则层”：
 
 - 主机名：`DOMAIN`
 - 目标 IP：`IP-CIDR` / `IP-CIDR6`
 - 进程名：`PROCESS-NAME`
 - 进程路径：`PROCESS-PATH`
 
-添加时需要选择加入哪个代理组策略。
+添加时需要选择加入哪个通用代理组策略，规则不会直接修改基础模板。
 
 相关文件：
 
@@ -722,6 +775,7 @@ pub system_proxy_profile_uid: Option<String>;
 pub tun_proxy_profile_uid: Option<String>;
 pub default_rule_template: Option<String>;
 pub default_rule_template_key: Option<String>;
+pub default_rule_template_extra_rules: Option<Vec<IRuleTemplateExtraRule>>;
 pub rule_template_items: Option<Vec<IRuleTemplateItem>>;
 pub enable_auto_light_weight_mode: Option<bool>;
 pub auto_light_weight_minutes: Option<u64>;

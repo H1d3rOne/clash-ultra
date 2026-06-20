@@ -6,9 +6,12 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControl,
+  IconButton,
   MenuItem,
   Select,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -25,8 +28,12 @@ import { showNotice } from '@/services/notice-service'
 import {
   RULE_TEMPLATE_PRESETS,
   UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
+  addRuleToDefaultRuleTemplateExtraRules,
   dumpDefaultRuleTemplate,
+  getDefaultRuleTemplateExtraRuleStatus,
+  getDefaultRuleTemplateStrategyOptions,
   normalizeDefaultRuleTemplate,
+  type TemplateRuleType,
 } from '@/utils/default-rule-template'
 
 const CUSTOM_TEMPLATE_PREFIX = 'custom:'
@@ -136,6 +143,26 @@ const resolveSavedTemplateKey = (
 const buildInitialCreateValue = (value: string) =>
   value.trim() ? value : UNIVERSAL_RECOMMENDED_RULE_TEMPLATE
 
+const EXTRA_RULE_TYPE_OPTIONS: { value: TemplateRuleType; label: string }[] = [
+  { value: 'DOMAIN', label: 'DOMAIN - 精确域名' },
+  { value: 'DOMAIN-SUFFIX', label: 'DOMAIN-SUFFIX - 域名后缀' },
+  { value: 'DOMAIN-KEYWORD', label: 'DOMAIN-KEYWORD - 域名关键字' },
+  { value: 'IP-CIDR', label: 'IP-CIDR - IPv4 网段' },
+  { value: 'IP-CIDR6', label: 'IP-CIDR6 - IPv6 网段' },
+  { value: 'PROCESS-NAME', label: 'PROCESS-NAME - 进程名称' },
+  { value: 'PROCESS-PATH', label: 'PROCESS-PATH - 进程路径' },
+  { value: 'GEOSITE', label: 'GEOSITE - geosite 分类' },
+  { value: 'GEOIP', label: 'GEOIP - geoip 分类' },
+  { value: 'RULE-SET', label: 'RULE-SET - 规则集名称' },
+]
+
+const getExtraRuleSourceLabel = (source?: string) => {
+  if (source === 'connection') return '连接页'
+  if (source === 'unlock') return '测试页'
+  if (source === 'manual') return '手动'
+  return source || '未知'
+}
+
 export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
@@ -154,6 +181,10 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
   )
   const [createYamlError, setCreateYamlError] = useState(false)
   const [hasSelectedTemplate, setHasSelectedTemplate] = useState(false)
+  const [extraRuleOpen, setExtraRuleOpen] = useState(false)
+  const [extraRuleType, setExtraRuleType] = useState<TemplateRuleType>('DOMAIN')
+  const [extraRulePayload, setExtraRulePayload] = useState('')
+  const [extraRuleTarget, setExtraRuleTarget] = useState('节点选择')
 
   const customTemplates = useMemo(
     () =>
@@ -172,6 +203,28 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
         ? normalizeDefaultRuleTemplate(verge.default_rule_template)
         : UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
     [verge?.default_rule_template],
+  )
+  const extraRules = useMemo(
+    () => verge?.default_rule_template_extra_rules ?? [],
+    [verge?.default_rule_template_extra_rules],
+  )
+  const extraRuleTargetOptions = useMemo(() => {
+    try {
+      return getDefaultRuleTemplateStrategyOptions(value)
+    } catch {
+      return []
+    }
+  }, [value])
+  const resolvedExtraRuleTarget = useMemo(() => {
+    if (extraRuleTargetOptions.some((item) => item.name === extraRuleTarget)) {
+      return extraRuleTarget
+    }
+
+    return extraRuleTargetOptions[0]?.name || ''
+  }, [extraRuleTarget, extraRuleTargetOptions])
+  const enabledExtraRuleCount = useMemo(
+    () => extraRules.filter((item) => item.enabled !== false).length,
+    [extraRules],
   )
   const currentBuiltinTemplate = useMemo(
     () => getBuiltinTemplateByKey(selectedTemplateKey),
@@ -301,6 +354,105 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
     showNotice.success(message)
   }
 
+  const patchExtraRules = async (
+    nextRules: IRuleTemplateExtraRule[],
+    message: string,
+  ) => {
+    await patchVerge({ default_rule_template_extra_rules: nextRules })
+    mutateVerge((prev) =>
+      prev ? { ...prev, default_rule_template_extra_rules: nextRules } : prev,
+    )
+
+    const applied = await enhanceProfiles().catch((error) => {
+      showNotice.error('用户补充规则已保存，但重新应用运行配置失败', error)
+      return false
+    })
+
+    if (applied) {
+      showNotice.success(message)
+    } else {
+      showNotice.info(`${message}，但重新应用运行配置未通过`)
+    }
+  }
+
+  const openExtraRuleDialog = () => {
+    setExtraRuleType('DOMAIN')
+    setExtraRulePayload('')
+    setExtraRuleTarget(extraRuleTargetOptions[0]?.name || '节点选择')
+    setExtraRuleOpen(true)
+  }
+
+  const createExtraRule = async () => {
+    try {
+      const result = addRuleToDefaultRuleTemplateExtraRules(
+        value,
+        extraRules,
+        extraRuleType,
+        extraRulePayload,
+        resolvedExtraRuleTarget,
+        'manual',
+      )
+
+      if (!result.added) {
+        showNotice.info(
+          result.duplicateSource === 'template'
+            ? `基础模板中已存在规则：${result.rule}`
+            : `用户补充规则中已存在规则：${result.rule}`,
+        )
+        return
+      }
+
+      await patchExtraRules(
+        result.extraRules,
+        result.reenabled
+          ? `已重新启用补充规则：${result.rule}`
+          : `已新增补充规则：${result.rule}`,
+      )
+      setExtraRuleOpen(false)
+    } catch (error) {
+      showNotice.error(error)
+    }
+  }
+
+  const toggleExtraRule = async (index: number, enabled: boolean) => {
+    const nextRules = extraRules.map((item, itemIndex) =>
+      itemIndex === index
+        ? {
+            ...item,
+            enabled,
+            updated_at: new Date().toISOString(),
+          }
+        : item,
+    )
+    await patchExtraRules(
+      nextRules,
+      enabled ? '已启用补充规则' : '已禁用补充规则',
+    )
+  }
+
+  const deleteExtraRule = async (index: number) => {
+    const item = extraRules[index]
+    if (!item) return
+
+    if (!window.confirm(`确定删除补充规则「${item.rule}」吗？`)) {
+      return
+    }
+
+    const nextRules = extraRules.filter((_, itemIndex) => itemIndex !== index)
+    await patchExtraRules(nextRules, '已删除补充规则')
+  }
+
+  const moveExtraRule = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction
+    if (targetIndex < 0 || targetIndex >= extraRules.length) return
+
+    const nextRules = [...extraRules]
+    const current = nextRules[index]
+    nextRules[index] = nextRules[targetIndex]
+    nextRules[targetIndex] = current
+    await patchExtraRules(nextRules, '已更新补充规则排序')
+  }
+
   const openCreateDialog = () => {
     setCreateName('')
     setCreateDescription('')
@@ -389,6 +541,188 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
     setHasYamlError(false)
     setHasSelectedTemplate(false)
   }
+
+  const extraRulePanel = (
+    <Box
+      sx={{
+        height: '100%',
+        border: 1,
+        borderColor: 'divider',
+        borderRadius: 2,
+        p: 1.25,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        bgcolor: 'background.paper',
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+            用户补充规则
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            保存为独立层，运行时插入基础模板 MATCH 之前
+          </Typography>
+        </Box>
+        <Chip
+          size="small"
+          label={`${enabledExtraRuleCount}/${extraRules.length} 启用`}
+        />
+      </Box>
+
+      <Typography variant="caption" color="text.secondary">
+        仅允许引用通用策略：节点选择 / 全球直连 /
+        全球拦截。若当前基础模板缺少对应代理组，规则会被运行时跳过。
+      </Typography>
+
+      <Button
+        size="small"
+        variant="outlined"
+        disabled={!extraRuleTargetOptions.length}
+        onClick={openExtraRuleDialog}
+      >
+        新增补充规则
+      </Button>
+
+      <Divider />
+
+      <Box
+        sx={{
+          minHeight: 0,
+          overflow: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1,
+        }}
+      >
+        {extraRules.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            暂无用户补充规则。连接页、测试页添加规则后会出现在这里。
+          </Typography>
+        ) : (
+          extraRules.map((item, index) => {
+            const status = getDefaultRuleTemplateExtraRuleStatus(
+              value,
+              item.rule,
+            )
+            const enabled = item.enabled !== false
+
+            return (
+              <Box
+                key={item.id || `${item.rule}-${index}`}
+                sx={{
+                  border: 1,
+                  borderColor: status.valid ? 'divider' : 'warning.main',
+                  borderRadius: 1.5,
+                  p: 1,
+                  bgcolor: enabled ? 'background.default' : 'action.hover',
+                }}
+              >
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    mb: 0.5,
+                  }}
+                >
+                  <Switch
+                    size="small"
+                    checked={enabled}
+                    onChange={(_, checked) => {
+                      void toggleExtraRule(index, checked)
+                    }}
+                  />
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={getExtraRuleSourceLabel(item.source)}
+                  />
+                  <Chip
+                    size="small"
+                    color={status.valid ? 'success' : 'warning'}
+                    variant={status.valid ? 'outlined' : 'filled'}
+                    label={status.valid ? status.target : '无效'}
+                  />
+                </Box>
+
+                <Typography
+                  component="pre"
+                  sx={{
+                    m: 0,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    fontSize: 12,
+                    fontFamily:
+                      'Fira Code, JetBrains Mono, Consolas, Menlo, Monaco, monospace',
+                  }}
+                >
+                  {item.rule || '(空规则)'}
+                </Typography>
+
+                {!status.valid && (
+                  <Typography
+                    variant="caption"
+                    color="warning.main"
+                    sx={{ display: 'block', mt: 0.5 }}
+                  >
+                    {status.message}
+                  </Typography>
+                )}
+
+                <Box
+                  sx={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    alignItems: 'center',
+                    gap: 0.25,
+                    mt: 0.75,
+                  }}
+                >
+                  <Tooltip title="上移">
+                    <span>
+                      <IconButton
+                        size="small"
+                        disabled={index === 0}
+                        onClick={() => {
+                          void moveExtraRule(index, -1)
+                        }}
+                      >
+                        ↑
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="下移">
+                    <span>
+                      <IconButton
+                        size="small"
+                        disabled={index === extraRules.length - 1}
+                        onClick={() => {
+                          void moveExtraRule(index, 1)
+                        }}
+                      >
+                        ↓
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => {
+                      void deleteExtraRule(index)
+                    }}
+                  >
+                    删除
+                  </Button>
+                </Box>
+              </Box>
+            )
+          })
+        )}
+      </Box>
+    </Box>
+  )
 
   if (!open) return null
 
@@ -523,6 +857,7 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
           </Box>
         }
         value={value}
+        sidePanel={extraRulePanel}
         language="yaml"
         path="default-rule-template.yaml"
         readOnly={isBuiltinTemplate}
@@ -609,6 +944,88 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
             disabled={createYamlError || !createName.trim()}
             onClick={() => {
               void createTemplate()
+            }}
+          >
+            新增
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={extraRuleOpen}
+        onClose={() => setExtraRuleOpen(false)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>新增用户补充规则</DialogTitle>
+        <DialogContent
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1.5,
+            pt: 1,
+          }}
+        >
+          <Box>
+            <Typography variant="caption" color="text.secondary">
+              规则类型
+            </Typography>
+            <FormControl size="small" fullWidth>
+              <Select
+                value={extraRuleType}
+                onChange={(event) =>
+                  setExtraRuleType(event.target.value as TemplateRuleType)
+                }
+              >
+                {EXTRA_RULE_TYPE_OPTIONS.map((item) => (
+                  <MenuItem key={item.value} value={item.value}>
+                    {item.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
+
+          <TextField
+            autoFocus
+            size="small"
+            label="规则内容"
+            value={extraRulePayload}
+            onChange={(event) => setExtraRulePayload(event.target.value)}
+            helperText="例如 example.com、example、192.168.1.0/24、Telegram"
+          />
+
+          <Box>
+            <Typography variant="caption" color="text.secondary">
+              目标策略
+            </Typography>
+            <FormControl size="small" fullWidth>
+              <Select
+                value={resolvedExtraRuleTarget}
+                onChange={(event) => setExtraRuleTarget(event.target.value)}
+              >
+                {extraRuleTargetOptions.map((item) => (
+                  <MenuItem key={item.name} value={item.name}>
+                    {item.name} · {item.description}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
+
+          <Typography variant="caption" color="text.secondary">
+            补充规则会保存到
+            default_rule_template_extra_rules，不会修改内置基础模板。
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setExtraRuleOpen(false)} variant="outlined">
+            取消
+          </Button>
+          <Button
+            variant="contained"
+            disabled={!extraRulePayload.trim() || !resolvedExtraRuleTarget}
+            onClick={() => {
+              void createExtraRule()
             }}
           >
             新增

@@ -47,7 +47,7 @@ import { useVisibility } from '@/hooks/use-visibility'
 import { enhanceProfiles } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import {
-  addHostToDefaultRuleTemplate,
+  addHostToDefaultRuleTemplateExtraRules,
   getDefaultRuleTemplateStrategyOptions,
 } from '@/utils/default-rule-template'
 
@@ -1143,43 +1143,45 @@ const UnlockPage = () => {
     [canAddContextMenuRuleHost, contextMenu?.item, ruleStrategyOptions.length],
   )
 
-  const addUnlockHostToDefaultRuleTemplate = useLockFn(
-    async (target: string) => {
-      const host = getUnlockItemRuleHost(contextMenu?.item)
-      closeContextMenu()
+  const addUnlockHostToExtraRules = useLockFn(async (target: string) => {
+    const host = getUnlockItemRuleHost(contextMenu?.item)
+    closeContextMenu()
 
-      if (!host || isRuleHostIpLike(host)) {
-        showNotice.error('该测试项没有可添加的域名')
+    if (!host || isRuleHostIpLike(host)) {
+      showNotice.error('该测试项没有可添加的域名')
+      return
+    }
+
+    try {
+      const result = addHostToDefaultRuleTemplateExtraRules(
+        verge?.default_rule_template,
+        verge?.default_rule_template_extra_rules,
+        host,
+        target,
+        'unlock',
+      )
+
+      if (!result.added) {
+        showNotice.info(`基础模板或用户补充规则中已存在 ${host} → ${target}`)
         return
       }
 
-      try {
-        const result = addHostToDefaultRuleTemplate(
-          verge?.default_rule_template,
-          host,
-          target,
-        )
+      await patchVerge({ default_rule_template_extra_rules: result.extraRules })
+      mutateVerge((prev) =>
+        prev
+          ? { ...prev, default_rule_template_extra_rules: result.extraRules }
+          : prev,
+      )
 
-        if (!result.added) {
-          showNotice.info(`默认规则模板中已存在 ${host} → ${target}`)
-          return
-        }
-
-        await patchVerge({ default_rule_template: result.template })
-        mutateVerge((prev) =>
-          prev ? { ...prev, default_rule_template: result.template } : prev,
-        )
-
-        if (await enhanceProfiles()) {
-          showNotice.success(`已将 ${host} 添加到默认规则模板 → ${target}`)
-        } else {
-          showNotice.info(`已添加 ${host}，但重新应用运行配置校验未通过`)
-        }
-      } catch (err) {
-        showNotice.error('添加域名到默认规则模板失败', err)
+      if (await enhanceProfiles()) {
+        showNotice.success(`已将 ${host} 添加到用户补充规则 → ${target}`)
+      } else {
+        showNotice.info(`已添加 ${host}，但重新应用运行配置校验未通过`)
       }
-    },
-  )
+    } catch (err) {
+      showNotice.error('添加域名到用户补充规则失败', err)
+    }
+  })
 
   const openEditCustomItem = useCallback(() => {
     if (!contextMenu?.item) return
@@ -1873,7 +1875,7 @@ const UnlockPage = () => {
             <PlaylistAddRounded fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="添加域名到默认规则模板"
+            primary="添加域名到用户补充规则"
             secondary={contextMenuRuleHost || '无可用域名'}
           />
           <KeyboardArrowRightRounded fontSize="small" />
@@ -1902,7 +1904,7 @@ const UnlockPage = () => {
           <MenuItem
             key={`${option.type}:${option.name}`}
             onClick={() => {
-              void addUnlockHostToDefaultRuleTemplate(option.name)
+              void addUnlockHostToExtraRules(option.name)
             }}
           >
             <ListItemText
