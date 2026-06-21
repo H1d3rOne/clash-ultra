@@ -114,6 +114,29 @@ export async function updateProxyChainConfigInRuntime(proxyChainConfig: any) {
   })
 }
 
+export interface BuiltinRuleSetStatus {
+  name: string
+  target: string
+  file: string
+  url: string
+  path: string
+  exists: boolean
+  ruleCount: number
+  updatedAt?: number | null
+  error?: string | null
+}
+
+export async function getBuiltinRuleSets() {
+  return invoke<BuiltinRuleSetStatus[]>('get_builtin_rule_sets')
+}
+
+export async function updateBuiltinRuleSets(names?: string[]) {
+  return invoke<BuiltinRuleSetStatus[]>(
+    'update_builtin_rule_sets',
+    names ? { names } : {},
+  )
+}
+
 export async function patchClashConfig(payload: Partial<IConfigData>) {
   return invoke<void>('patch_clash_config', { payload })
 }

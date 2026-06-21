@@ -22,13 +22,16 @@ import {
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import dayjs from 'dayjs'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getRuleProviders, updateRuleProvider } from 'tauri-plugin-mihomo-api'
-import type { RuleProvider } from 'tauri-plugin-mihomo-api'
+import { updateRuleProvider } from 'tauri-plugin-mihomo-api'
 
 import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
-import { enhanceProfiles } from '@/services/cmds'
+import {
+  getBuiltinRuleSets,
+  updateBuiltinRuleSets,
+  type BuiltinRuleSetStatus,
+} from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 
 const BUILTIN_RULE_PROVIDER_ITEMS = [
@@ -59,32 +62,6 @@ const isBuiltinRuleProviderName = (name: string, providerName: string) =>
 const getBuiltinUpdateKey = (providerName: string) =>
   `${BUILTIN_UPDATE_KEY}:${providerName}`
 
-const getBuiltinRuleProviderNames = (
-  providers: Record<string, unknown>,
-  providerName?: string,
-) => {
-  const names = Object.keys(providers || {})
-  const targetNames = providerName
-    ? [providerName]
-    : BUILTIN_RULE_PROVIDER_NAMES
-  const builtinNames = targetNames.flatMap((name) =>
-    names.filter((provider) => isBuiltinRuleProviderName(provider, name)),
-  )
-
-  return [...new Set(builtinNames)]
-}
-
-const getRuleProviderRecord = (value: unknown): Record<string, unknown> => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-
-  const providers = (value as { providers?: unknown }).providers
-  if (!providers || typeof providers !== 'object' || Array.isArray(providers)) {
-    return {}
-  }
-
-  return providers as Record<string, unknown>
-}
-
 const isBuiltinRuleProvider = (name: string) =>
   BUILTIN_RULE_PROVIDER_NAMES.some((providerName) =>
     isBuiltinRuleProviderName(name, providerName),
@@ -109,6 +86,11 @@ export const ProviderButton = () => {
   const { ruleProviders } = useRulesData()
   const { refreshRules, refreshRuleProviders } = useAppRefreshers()
   const [updating, setUpdating] = useState<Record<string, boolean>>({})
+  const [builtinRuleSets, setBuiltinRuleSets] = useState<
+    BuiltinRuleSetStatus[]
+  >([])
+  const [isLoadingBuiltinRuleSets, setIsLoadingBuiltinRuleSets] =
+    useState(false)
 
   // 检查是否有提供者
   const hasProviders = Object.keys(ruleProviders || {}).length > 0
@@ -117,36 +99,26 @@ export const ProviderButton = () => {
     ([name]) => !isBuiltinRuleProvider(name),
   )
 
-  const loadBuiltinProviderNames = async (providerName?: string) => {
-    let builtinProviders = getBuiltinRuleProviderNames(
-      ruleProviders || {},
-      providerName,
-    )
+  useEffect(() => {
+    if (!open) return
 
-    if (builtinProviders.length > 0) return builtinProviders
+    let cancelled = false
 
-    const applied = await enhanceProfiles().catch((error) => {
-      showNotice.error('重新应用运行配置失败，无法加载内置规则集', error)
-      return false
-    })
+    getBuiltinRuleSets()
+      .then((items) => {
+        if (!cancelled) setBuiltinRuleSets(items)
+      })
+      .catch((error) => {
+        if (!cancelled) showNotice.error('读取本地内置规则集失败', error)
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingBuiltinRuleSets(false)
+      })
 
-    if (!applied) {
-      showNotice.info(
-        '已尝试重新应用运行配置，但校验未通过。请先在“默认规则模板”选择通用推荐模板或内置规则集模板并保存应用。',
-      )
-      return []
+    return () => {
+      cancelled = true
     }
-
-    await Promise.all([refreshRules(), refreshRuleProviders()])
-
-    const latestProviders = await getRuleProviders().catch(() => null)
-    builtinProviders = getBuiltinRuleProviderNames(
-      getRuleProviderRecord(latestProviders),
-      providerName,
-    )
-
-    return builtinProviders
-  }
+  }, [open])
 
   // 更新单个规则提供者
   const updateProvider = useLockFn(async (name: string) => {
@@ -180,8 +152,8 @@ export const ProviderButton = () => {
   // 更新所有规则提供者
   const updateAllProviders = useLockFn(async () => {
     try {
-      // 获取所有provider的名称
-      const allProviders = Object.keys(ruleProviders || {})
+      // 获取所有非内置 provider 的名称；内置规则集走本地缓存更新入口。
+      const allProviders = otherRuleProviders.map(([name]) => name)
       if (allProviders.length === 0) {
         showNotice.info('rules.feedback.notifications.provider.none')
         return
@@ -224,138 +196,62 @@ export const ProviderButton = () => {
     }
   })
 
-  // 明确更新内置 Loyalsoldier 规则集；如果运行配置尚未加载 provider，先重新应用配置。
+  // 明确更新内置 Loyalsoldier 规则集：直接下载并写入本地缓存，不依赖当前运行配置是否已加载 provider。
   const updateBuiltinProviders = useLockFn(async () => {
-    let builtinProviders: string[] = []
-
     try {
       setUpdating((prev) => ({ ...prev, [BUILTIN_UPDATE_KEY]: true }))
 
-      builtinProviders = getBuiltinRuleProviderNames(ruleProviders || {})
+      const items = await updateBuiltinRuleSets()
+      setBuiltinRuleSets(items)
+      await Promise.all([refreshRules(), refreshRuleProviders()]).catch(
+        () => {},
+      )
 
-      if (builtinProviders.length === 0) {
-        const applied = await enhanceProfiles().catch((error) => {
-          showNotice.error('重新应用运行配置失败，无法加载内置规则集', error)
-          return false
-        })
-
-        if (!applied) {
-          showNotice.info(
-            '已尝试重新应用运行配置，但校验未通过。请先在“默认规则模板”选择通用推荐模板或内置规则集模板并保存应用。',
-          )
-          return
-        }
-
-        await Promise.all([refreshRules(), refreshRuleProviders()])
-
-        const latestProviders = await getRuleProviders().catch(() => null)
-        builtinProviders = getBuiltinRuleProviderNames(
-          getRuleProviderRecord(latestProviders),
-        )
-      }
-
-      if (builtinProviders.length === 0) {
-        showNotice.info(
-          '当前运行配置中没有 Reject / Direct / Proxy 内置规则集。请先在“默认规则模板”选择通用推荐模板或内置规则集模板并保存应用。',
-        )
-        return
-      }
-
-      setUpdating((prev) => ({
-        ...prev,
-        ...Object.fromEntries(builtinProviders.map((name) => [name, true])),
-      }))
-
-      const failed: string[] = []
-      for (const name of builtinProviders) {
-        try {
-          await updateRuleProvider(name)
-        } catch (error) {
-          console.error(`更新内置规则集 ${name} 失败`, error)
-          failed.push(`${name}: ${String(error)}`)
-        } finally {
-          setUpdating((prev) => ({ ...prev, [name]: false }))
-        }
-      }
-
-      await Promise.all([refreshRules(), refreshRuleProviders()])
-
-      if (failed.length > 0) {
-        showNotice.error(`内置规则集部分更新失败：${failed.join('；')}`)
-      } else {
-        showNotice.success('内置规则集已更新')
-      }
+      showNotice.success('内置规则集已更新到本地缓存')
     } catch (err) {
       showNotice.error('更新内置规则集失败', err)
     } finally {
       setUpdating((prev) => {
         const next = { ...prev }
         delete next[BUILTIN_UPDATE_KEY]
-        for (const name of builtinProviders) {
-          delete next[name]
-        }
         return next
       })
     }
   })
 
-  // 更新单个内置规则集；如果当前运行配置尚未加载该 provider，先重新应用配置。
+  // 更新单个内置规则集：直接下载并写入本地缓存，不依赖当前运行配置是否已加载 provider。
   const updateBuiltinProvider = useLockFn(async (providerName: string) => {
     const rowUpdateKey = getBuiltinUpdateKey(providerName)
-    let builtinProviders: string[] = []
 
     try {
       setUpdating((prev) => ({ ...prev, [rowUpdateKey]: true }))
 
-      builtinProviders = await loadBuiltinProviderNames(providerName)
+      const items = await updateBuiltinRuleSets([providerName])
+      setBuiltinRuleSets(items)
+      await Promise.all([refreshRules(), refreshRuleProviders()]).catch(
+        () => {},
+      )
 
-      if (builtinProviders.length === 0) {
-        showNotice.info(
-          `当前运行配置中没有 ${providerName} 内置规则集。请先在“默认规则模板”选择通用推荐模板或内置规则集模板并保存应用。`,
-        )
-        return
-      }
-
-      setUpdating((prev) => ({
-        ...prev,
-        ...Object.fromEntries(builtinProviders.map((name) => [name, true])),
-      }))
-
-      const failed: string[] = []
-      for (const name of builtinProviders) {
-        try {
-          await updateRuleProvider(name)
-        } catch (error) {
-          console.error(`更新内置规则集 ${name} 失败`, error)
-          failed.push(`${name}: ${String(error)}`)
-        } finally {
-          setUpdating((prev) => ({ ...prev, [name]: false }))
-        }
-      }
-
-      await Promise.all([refreshRules(), refreshRuleProviders()])
-
-      if (failed.length > 0) {
-        showNotice.error(`${providerName} 规则集更新失败：${failed.join('；')}`)
-      } else {
-        showNotice.success(`${providerName} 规则集已更新`)
-      }
+      showNotice.success(`${providerName} 本地规则集已更新`)
     } catch (err) {
-      showNotice.error(`${providerName} 规则集更新失败`, err)
+      showNotice.error(`${providerName} 本地规则集更新失败`, err)
     } finally {
       setUpdating((prev) => {
         const next = { ...prev }
         delete next[rowUpdateKey]
-        for (const name of builtinProviders) {
-          delete next[name]
-        }
         return next
       })
     }
   })
 
+  const handleOpen = () => {
+    setIsLoadingBuiltinRuleSets(true)
+    setOpen(true)
+  }
+
   const handleClose = () => {
     setOpen(false)
+    setIsLoadingBuiltinRuleSets(false)
   }
 
   return (
@@ -364,7 +260,7 @@ export const ProviderButton = () => {
         variant="outlined"
         size="small"
         startIcon={<StorageOutlined />}
-        onClick={() => setOpen(true)}
+        onClick={handleOpen}
       >
         {t('rules.page.provider.trigger')}
       </Button>
@@ -391,7 +287,7 @@ export const ProviderButton = () => {
               >
                 {isUpdatingBuiltin ? '更新中...' : '更新内置规则集'}
               </Button>
-              {hasProviders && (
+              {otherRuleProviders.length > 0 && (
                 <Button
                   variant="contained"
                   size="small"
@@ -412,24 +308,15 @@ export const ProviderButton = () => {
               </Typography>
               <List sx={{ py: 0 }}>
                 {BUILTIN_RULE_PROVIDER_ITEMS.map((item) => {
-                  const providerNames = getBuiltinRuleProviderNames(
-                    ruleProviders || {},
-                    item.name,
+                  const status = builtinRuleSets.find(
+                    (ruleSet) => ruleSet.name === item.name,
                   )
-                  const providers = providerNames
-                    .map((name) => ruleProviders?.[name])
-                    .filter(Boolean) as RuleProvider[]
-                  const primaryProvider = providers[0]
-                  const ruleCount = providers.reduce(
-                    (sum, provider) => sum + (provider.ruleCount || 0),
-                    0,
-                  )
-                  const time = primaryProvider
-                    ? dayjs(primaryProvider.updatedAt)
+                  const time = status?.updatedAt
+                    ? dayjs(status.updatedAt)
                     : null
                   const isUpdating =
                     Boolean(updating[getBuiltinUpdateKey(item.name)]) ||
-                    providerNames.some((name) => updating[name])
+                    isUpdatingBuiltin
 
                   return (
                     <ListItem
@@ -483,10 +370,14 @@ export const ProviderButton = () => {
                               </span>
                               <TypeBox component="span">{item.target}</TypeBox>
                               <TypeBox component="span">{item.file}</TypeBox>
-                              {primaryProvider ? (
-                                <TypeBox component="span">{ruleCount}</TypeBox>
+                              {isLoadingBuiltinRuleSets ? (
+                                <TypeBox component="span">读取中</TypeBox>
+                              ) : status?.exists ? (
+                                <TypeBox component="span">
+                                  {status.ruleCount}
+                                </TypeBox>
                               ) : (
-                                <TypeBox component="span">未加载</TypeBox>
+                                <TypeBox component="span">未下载</TypeBox>
                               )}
                             </Typography>
 
@@ -503,28 +394,39 @@ export const ProviderButton = () => {
                           </Box>
                         }
                         secondary={
-                          <Box sx={{ display: 'flex' }}>
-                            {primaryProvider ? (
-                              <>
-                                <TypeBox component="span">
-                                  {primaryProvider.vehicleType}
-                                </TypeBox>
-                                <TypeBox component="span">
-                                  {primaryProvider.behavior}
-                                </TypeBox>
-                                {providerNames.map((name) => (
-                                  <TypeBox component="span" key={name}>
-                                    {name}
-                                  </TypeBox>
-                                ))}
-                              </>
-                            ) : (
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 0.5,
+                              minWidth: 0,
+                            }}
+                          >
+                            <TypeBox component="span">本地缓存</TypeBox>
+                            {status?.error ? (
                               <Typography
                                 variant="caption"
-                                color="text.secondary"
+                                color="error"
+                                noWrap
+                                title={status.error}
                               >
-                                当前运行配置尚未加载该规则集，点击右侧按钮会先尝试加载再更新。
+                                {status.error}
                               </Typography>
+                            ) : (
+                              <>
+                                <TypeBox component="span">
+                                  {status?.exists ? '已保存' : '等待下载'}
+                                </TypeBox>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  noWrap
+                                  title={status?.path || status?.url || ''}
+                                  sx={{ minWidth: 0 }}
+                                >
+                                  {status?.path || status?.url || ''}
+                                </Typography>
+                              </>
                             )}
                           </Box>
                         }
@@ -542,7 +444,7 @@ export const ProviderButton = () => {
                           size="small"
                           color="primary"
                           onClick={() => updateBuiltinProvider(item.name)}
-                          disabled={isUpdating || isUpdatingBuiltin}
+                          disabled={isUpdating}
                           aria-label={`${item.name} ${t(
                             'rules.page.provider.actions.update',
                           )}`}
@@ -570,7 +472,8 @@ export const ProviderButton = () => {
 
             {!hasProviders && (
               <Alert severity="info" sx={{ width: '100%' }}>
-                当前运行配置还没有加载规则集合。可点击上方内置规则集右侧的更新按钮，先重新应用运行配置，再更新对应规则集。
+                下方内置规则集更新的是本地缓存文件，不依赖当前运行配置；运行配置加载这些
+                provider 后会使用该缓存。
               </Alert>
             )}
 
@@ -705,7 +608,8 @@ export const ProviderButton = () => {
 
             {hasProviders && otherRuleProviders.length === 0 && (
               <Alert severity="info" sx={{ width: '100%' }}>
-                当前运行配置只加载了上方内置规则集。
+                没有其他可通过 Mihomo API
+                更新的规则集合；内置规则集请使用上方本地缓存更新。
               </Alert>
             )}
           </Box>

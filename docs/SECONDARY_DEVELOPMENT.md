@@ -386,7 +386,7 @@ default_rule_template_extra_rules:
 
 ### 内置 Loyalsoldier 规则集快照
 
-通用推荐模板和 `内置规则集` 系列模板都使用“内置快照 + 在线更新”模式：打包时内置一份规则集到本地路径，模板中仍使用 `http` rule-provider，Mihomo 可按 `interval` 或规则页更新动作在线刷新同一路径。
+通用推荐模板和 `内置规则集` 系列模板都使用“内置快照 + 在线更新”模式：打包时内置一份规则集到本地路径，模板中仍使用 `http` rule-provider，Mihomo 可按 `interval` 在线刷新同一路径；规则页“规则集合”弹窗的内置规则集更新按钮则由应用后端直接下载远程文件并写入本地缓存。
 
 ```yaml
 rule-providers:
@@ -419,7 +419,12 @@ rule-providers:
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/direct.yaml`
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/proxy.yaml`
 
-应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径优先加载；在线更新会继续写回这个目录。规则页的“规则集合”弹窗会列出 `Reject` / `Direct` / `Proxy` 三个内置 provider，每一栏都有独立更新按钮，也保留“更新内置规则集”批量入口；如果当前运行配置还没有加载这些 provider，会先尝试重新应用运行配置。旧配置中保存的 Loyalsoldier 远程 `http` provider 或上一版纯本地 `file` provider，会在前端和 Rust 运行时归一化为上述“内置路径 + 在线更新 URL”的 `http` provider，保留兼容性。
+应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径优先加载；在线更新会继续写回这个目录。规则页的“规则集合”弹窗会列出 `Reject` / `Direct` / `Proxy` 三个内置规则集，每一栏都有独立更新按钮，也保留“更新内置规则集”批量入口。这里更新的是本地缓存文件，不依赖当前 Mihomo 运行配置是否已经加载对应 provider，也不会因为运行配置缺少 `Reject` / `Direct` / `Proxy` 而拦截更新。运行配置后续加载这些 provider 时，会直接使用该目录中的缓存文件。旧配置中保存的 Loyalsoldier 远程 `http` provider 或上一版纯本地 `file` provider，会在前端和 Rust 运行时归一化为上述“内置路径 + 在线更新 URL”的 `http` provider，保留兼容性。
+
+内置规则集更新命令：
+
+- `get_builtin_rule_sets`：读取本地缓存状态，返回每个规则集的本地路径、是否存在、规则数量、更新时间和校验错误。
+- `update_builtin_rule_sets`：按名称更新指定内置规则集，未传名称时更新全部；下载后校验 YAML `payload`，再用临时文件替换本地缓存，并保留 `.bak` 备份用于失败恢复。
 
 私有/局域网地址直连规则会固定前置到所有内置模板的规则列表顶部，覆盖：
 
