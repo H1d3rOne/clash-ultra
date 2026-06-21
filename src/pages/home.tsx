@@ -404,7 +404,10 @@ const HomePage = () => {
         </Box>
       }
     >
-      <Box sx={{ position: 'relative', minHeight: '100%' }}>
+      <Box
+        className="home-page-content"
+        sx={{ position: 'relative', minHeight: '100%' }}
+      >
         <FluxStage />
         <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
           {criticalCards}

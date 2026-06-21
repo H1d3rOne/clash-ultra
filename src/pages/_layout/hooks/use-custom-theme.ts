@@ -2887,6 +2887,28 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
     transform: translateY(-50%);
     pointer-events: none;
   }
+
+  html[data-ultra-theme-preset="glass"] .base-content > .home-page-content.MuiBox-root.MuiBox-root:not(.MuiMenu-paper):not(.MuiPopover-paper):not(.MuiTooltip-tooltip) {
+    overflow: visible !important;
+    isolation: auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  html[data-ultra-theme-preset="glass"] .base-content > .home-page-content.MuiBox-root.MuiBox-root:not(.MuiMenu-paper):not(.MuiPopover-paper):not(.MuiTooltip-tooltip)::before,
+  html[data-ultra-theme-preset="glass"] .base-content > .home-page-content.MuiBox-root.MuiBox-root:not(.MuiMenu-paper):not(.MuiPopover-paper):not(.MuiTooltip-tooltip)::after {
+    content: none !important;
+    display: none !important;
+  }
+
+  html[data-ultra-theme-preset="glass"] .base-content > .home-page-content.MuiBox-root.MuiBox-root:not(.MuiMenu-paper):not(.MuiPopover-paper):not(.MuiTooltip-tooltip):hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
 `
 
 const DEFAULT_FRESH_MINT_PERSONALITY_CSS = `
