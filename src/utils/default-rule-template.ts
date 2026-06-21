@@ -25,6 +25,35 @@ const PRIVATE_DIRECT_RULES = PRIVATE_DIRECT_RULE_LINES.map(
   (rule) => `  - ${rule}`,
 ).join('\n')
 
+const BUILTIN_RULE_SET_RULE_LINES = [
+  'RULE-SET,Reject,全球拦截',
+  'RULE-SET,Direct,全球直连',
+  'RULE-SET,Proxy,节点选择',
+]
+
+const STANDARD_RULE_PROVIDERS = `rule-providers:
+  Reject:
+    type: http
+    behavior: domain
+    format: yaml
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/reject.txt
+    path: ${BUILTIN_RULESET_BASE_PATH}/reject.yaml
+    interval: 86400
+  Direct:
+    type: http
+    behavior: domain
+    format: yaml
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/direct.txt
+    path: ${BUILTIN_RULESET_BASE_PATH}/direct.yaml
+    interval: 86400
+  Proxy:
+    type: http
+    behavior: domain
+    format: yaml
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/proxy.txt
+    path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml
+    interval: 86400`
+
 export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
   - name: 节点选择
     type: select
@@ -63,9 +92,12 @@ export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
     type: select
     proxies:
       - REJECT
+${STANDARD_RULE_PROVIDERS}
 rules:
 ${PRIVATE_DIRECT_RULES}
+  - RULE-SET,Reject,全球拦截
   - GEOSITE,category-ads-all,全球拦截
+  - RULE-SET,Direct,全球直连
   - GEOSITE,apple,全球直连
   - GEOSITE,microsoft,全球直连
   - GEOSITE,google,节点选择
@@ -73,31 +105,9 @@ ${PRIVATE_DIRECT_RULES}
   - GEOSITE,geolocation-!cn,节点选择
   - GEOSITE,cn,全球直连
   - GEOIP,CN,全球直连,no-resolve
+  - RULE-SET,Proxy,节点选择
   - MATCH,节点选择
 `
-
-const STANDARD_RULE_PROVIDERS = `rule-providers:
-  Reject:
-    type: http
-    behavior: domain
-    format: yaml
-    url: ${LOYALSOLDIER_RULESET_BASE_URL}/reject.txt
-    path: ${BUILTIN_RULESET_BASE_PATH}/reject.yaml
-    interval: 86400
-  Direct:
-    type: http
-    behavior: domain
-    format: yaml
-    url: ${LOYALSOLDIER_RULESET_BASE_URL}/direct.txt
-    path: ${BUILTIN_RULESET_BASE_PATH}/direct.yaml
-    interval: 86400
-  Proxy:
-    type: http
-    behavior: domain
-    format: yaml
-    url: ${LOYALSOLDIER_RULESET_BASE_URL}/proxy.txt
-    path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml
-    interval: 86400`
 
 const STANDARD_SPLIT_RULES = `rules:
 ${PRIVATE_DIRECT_RULES}
@@ -213,7 +223,7 @@ export const RULE_TEMPLATE_PRESETS: RuleTemplatePreset[] = [
   {
     key: 'universal-recommended',
     label: '通用推荐模板',
-    description: '推荐：基于 GEOSITE / GEOIP，无额外规则集下载依赖',
+    description: '推荐：GEOSITE / GEOIP + 内置规则集快照兜底，支持在线更新',
     template: UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
   },
   {
@@ -300,6 +310,12 @@ const BUILTIN_LOYALSOLDIER_PROVIDER_PATHS: Record<string, string> = {
   reject: `${BUILTIN_RULESET_BASE_PATH}/reject.yaml`,
   direct: `${BUILTIN_RULESET_BASE_PATH}/direct.yaml`,
   proxy: `${BUILTIN_RULESET_BASE_PATH}/proxy.yaml`,
+}
+
+const BUILTIN_LOYALSOLDIER_PROVIDER_URLS: Record<string, string> = {
+  reject: `${LOYALSOLDIER_RULESET_BASE_URL}/reject.txt`,
+  direct: `${LOYALSOLDIER_RULESET_BASE_URL}/direct.txt`,
+  proxy: `${LOYALSOLDIER_RULESET_BASE_URL}/proxy.txt`,
 }
 
 export const COMMON_RULE_TARGET_NAMES = STABLE_RULE_TARGETS.map(
@@ -619,6 +635,137 @@ export const addHostToDefaultRuleTemplateExtraRules = (
     source,
   )
 
+const getBuiltinLoyalsoldierProviderName = (
+  providerName: string,
+  url: string,
+  providerPath: string,
+) =>
+  Object.keys(BUILTIN_LOYALSOLDIER_PROVIDER_PATHS).find(
+    (key) =>
+      providerName === key ||
+      url.endsWith(`/${key}.txt`) ||
+      url.endsWith(`/${key}.yaml`) ||
+      providerPath.endsWith(`/${key}.yaml`),
+  )
+
+const isBuiltinLoyalsoldierProvider = (url: string, providerPath: string) =>
+  url.includes('loyalsoldier/clash-rules') ||
+  providerPath.includes(BUILTIN_RULESET_BASE_PATH)
+
+const createBuiltinLoyalsoldierRuleProvider = (name: string) => ({
+  type: 'http',
+  behavior: 'domain',
+  format: 'yaml',
+  url: BUILTIN_LOYALSOLDIER_PROVIDER_URLS[name],
+  path: BUILTIN_LOYALSOLDIER_PROVIDER_PATHS[name],
+  interval: 86400,
+})
+
+const shouldEnsureBuiltinRuleSets = (template: Record<string, any>) => {
+  if (
+    !hasProxyGroup(template, '节点选择') ||
+    !hasProxyGroup(template, '全球直连') ||
+    !hasProxyGroup(template, '全球拦截')
+  ) {
+    return false
+  }
+
+  const rules = Array.isArray(template.rules) ? template.rules : []
+  const normalizedRules = new Set(rules.map(normalizeRuleForCompare))
+  const hasUniversalMarkers =
+    normalizedRules.has('GEOSITE,category-ads-all,全球拦截') &&
+    normalizedRules.has('GEOSITE,geolocation-!cn,节点选择')
+
+  const providers = isRecord(template['rule-providers'])
+    ? template['rule-providers']
+    : {}
+  const hasBuiltinProvider = Object.entries(providers).some(
+    ([name, provider]) => {
+      if (!isRecord(provider)) return false
+
+      const url = String(provider.url || '').toLowerCase()
+      const providerPath = String(provider.path || '').toLowerCase()
+      const providerName = name.toLowerCase()
+
+      return Boolean(
+        isBuiltinLoyalsoldierProvider(url, providerPath) &&
+          getBuiltinLoyalsoldierProviderName(providerName, url, providerPath),
+      )
+    },
+  )
+
+  return hasUniversalMarkers || hasBuiltinProvider
+}
+
+const ensureBuiltinLoyalsoldierRuleProviders = (
+  template: Record<string, any>,
+) => {
+  if (!isRecord(template['rule-providers'])) {
+    template['rule-providers'] = {}
+  }
+
+  const providers = template['rule-providers'] as Record<string, any>
+
+  ;(
+    [
+      ['Reject', 'reject'],
+      ['Direct', 'direct'],
+      ['Proxy', 'proxy'],
+    ] as const
+  ).forEach(([displayName, name]) => {
+    if (!isRecord(providers[displayName])) {
+      providers[displayName] = createBuiltinLoyalsoldierRuleProvider(name)
+    }
+  })
+}
+
+const findRuleIndex = (rules: unknown[], comparingRules: string[]) => {
+  const comparingRuleSet = new Set(comparingRules.map(normalizeRuleForCompare))
+  return rules.findIndex((rule) =>
+    comparingRuleSet.has(normalizeRuleForCompare(rule)),
+  )
+}
+
+const findMatchRuleIndex = (rules: unknown[]) =>
+  rules.findIndex((rule) => splitRule(rule)[0]?.toUpperCase() === 'MATCH')
+
+const insertMissingRuleBeforeAnchor = (
+  rules: unknown[],
+  rule: string,
+  anchorRules: string[] = [],
+) => {
+  const ruleTexts = new Set(rules.map(normalizeRuleForCompare))
+  if (ruleTexts.has(normalizeRuleForCompare(rule))) return false
+
+  const anchorIndex = findRuleIndex(rules, anchorRules)
+  const matchIndex = findMatchRuleIndex(rules)
+  const insertIndex =
+    anchorIndex >= 0 ? anchorIndex : matchIndex >= 0 ? matchIndex : rules.length
+  rules.splice(insertIndex, 0, rule)
+  return true
+}
+
+const insertMissingBuiltinRuleSetRules = (rules: unknown[]) => {
+  let changed = false
+  const [rejectRule, directRule, proxyRule] = BUILTIN_RULE_SET_RULE_LINES
+
+  changed =
+    insertMissingRuleBeforeAnchor(rules, rejectRule, [
+      'GEOSITE,category-ads-all,全球拦截',
+    ]) || changed
+  changed =
+    insertMissingRuleBeforeAnchor(rules, directRule, [
+      'GEOSITE,apple,全球直连',
+      'GEOSITE,microsoft,全球直连',
+      'GEOSITE,google,节点选择',
+      'GEOSITE,telegram,节点选择',
+      'GEOSITE,geolocation-!cn,节点选择',
+    ]) || changed
+  changed = insertMissingRuleBeforeAnchor(rules, proxyRule) || changed
+
+  return changed
+}
+
 export const dumpDefaultRuleTemplate = (template: Record<string, any>) =>
   yaml.dump(template, {
     lineWidth: -1,
@@ -646,6 +793,13 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
       }
     })
 
+    const shouldEnsureBuiltinRuleSetsForTemplate =
+      shouldEnsureBuiltinRuleSets(parsed)
+    if (shouldEnsureBuiltinRuleSetsForTemplate) {
+      ensureBuiltinLoyalsoldierRuleProviders(parsed)
+      changed = true
+    }
+
     const providers = isRecord(parsed['rule-providers'])
       ? parsed['rule-providers']
       : {}
@@ -657,23 +811,19 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
       const providerPath = String(provider.path || '').toLowerCase()
       const format = String(provider.format || '').toLowerCase()
       const providerName = name.toLowerCase()
-      const builtinProviderName = Object.keys(
-        BUILTIN_LOYALSOLDIER_PROVIDER_PATHS,
-      ).find(
-        (key) =>
-          providerName === key ||
-          url.endsWith(`/${key}.txt`) ||
-          url.endsWith(`/${key}.yaml`) ||
-          providerPath.endsWith(`/${key}.yaml`),
+      const builtinProviderName = getBuiltinLoyalsoldierProviderName(
+        providerName,
+        url,
+        providerPath,
       )
-      const isBuiltinLoyalsoldierProvider =
-        url.includes('loyalsoldier/clash-rules') ||
-        providerPath.includes(BUILTIN_RULESET_BASE_PATH)
 
-      if (isBuiltinLoyalsoldierProvider && builtinProviderName) {
+      if (
+        isBuiltinLoyalsoldierProvider(url, providerPath) &&
+        builtinProviderName
+      ) {
         provider.type = 'http'
         provider.format = 'yaml'
-        provider.url = `${LOYALSOLDIER_RULESET_BASE_URL}/${builtinProviderName}.txt`
+        provider.url = BUILTIN_LOYALSOLDIER_PROVIDER_URLS[builtinProviderName]
         provider.path = BUILTIN_LOYALSOLDIER_PROVIDER_PATHS[builtinProviderName]
         provider.interval = 86400
         changed = true
@@ -698,6 +848,10 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
     if (missingPrivateDirectRules.length > 0) {
       rules.unshift(...missingPrivateDirectRules)
       changed = true
+    }
+
+    if (shouldEnsureBuiltinRuleSetsForTemplate) {
+      changed = insertMissingBuiltinRuleSetRules(rules) || changed
     }
 
     parsed.rules = rules.map((rule) => {

@@ -43,6 +43,11 @@ pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXIES: &str = "__ALL_PROXIES__";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXY_PROVIDERS: &str = "__ALL_PROXY_PROVIDERS__";
 const BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH: &str = "./ruleset/builtin/loyalsoldier";
 const LOYALSOLDIER_RULESET_BASE_URL: &str = "https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release";
+const BUILTIN_RULE_SET_RULES: &[&str] = &[
+    "RULE-SET,Reject,全球拦截",
+    "RULE-SET,Direct,全球直连",
+    "RULE-SET,Proxy,节点选择",
+];
 const PRIVATE_DIRECT_RULES: &[&str] = &[
     "GEOSITE,private,全球直连",
     "DOMAIN-SUFFIX,local,全球直连",
@@ -109,6 +114,28 @@ pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"proxy-groups:
     type: select
     proxies:
       - REJECT
+rule-providers:
+  Reject:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
+    path: ./ruleset/builtin/loyalsoldier/reject.yaml
+    interval: 86400
+  Direct:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt
+    path: ./ruleset/builtin/loyalsoldier/direct.yaml
+    interval: 86400
+  Proxy:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt
+    path: ./ruleset/builtin/loyalsoldier/proxy.yaml
+    interval: 86400
 rules:
   - GEOSITE,private,全球直连
   - DOMAIN-SUFFIX,local,全球直连
@@ -124,7 +151,9 @@ rules:
   - IP-CIDR6,::1/128,全球直连,no-resolve
   - IP-CIDR6,fc00::/7,全球直连,no-resolve
   - IP-CIDR6,fe80::/10,全球直连,no-resolve
+  - RULE-SET,Reject,全球拦截
   - GEOSITE,category-ads-all,全球拦截
+  - RULE-SET,Direct,全球直连
   - GEOSITE,apple,全球直连
   - GEOSITE,microsoft,全球直连
   - GEOSITE,google,节点选择
@@ -132,6 +161,7 @@ rules:
   - GEOSITE,geolocation-!cn,节点选择
   - GEOSITE,cn,全球直连
   - GEOIP,CN,全球直连,no-resolve
+  - RULE-SET,Proxy,节点选择
   - MATCH,节点选择
 ";
 
@@ -216,6 +246,11 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
         }
     }
 
+    let should_ensure_builtin_rule_sets = should_ensure_builtin_rule_sets(template);
+    if should_ensure_builtin_rule_sets {
+        ensure_builtin_loyalsoldier_rule_providers(template);
+    }
+
     if let Some(providers) = template.get_mut("rule-providers").and_then(YamlValue::as_mapping_mut) {
         for (name, provider) in providers.iter_mut() {
             let Some(provider) = provider.as_mapping_mut() else {
@@ -262,6 +297,9 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
     let template_snapshot = template.clone();
     if let Some(rules) = template.get_mut("rules").and_then(YamlValue::as_sequence_mut) {
         prepend_missing_private_direct_rules(&template_snapshot, rules);
+        if should_ensure_builtin_rule_sets {
+            insert_missing_builtin_rule_set_rules(rules);
+        }
 
         for rule in rules {
             let Some(rule_text) = rule.as_str() else {
@@ -283,6 +321,102 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
     }
 }
 
+fn should_ensure_builtin_rule_sets(template: &Mapping) -> bool {
+    let proxy_group_names = collect_template_proxy_group_names(template);
+    if !["节点选择", "全球直连", "全球拦截"]
+        .iter()
+        .all(|name| proxy_group_names.contains(*name))
+    {
+        return false;
+    }
+
+    let normalized_rules = template
+        .get("rules")
+        .and_then(YamlValue::as_sequence)
+        .map(|rules| {
+            rules
+                .iter()
+                .filter_map(YamlValue::as_str)
+                .map(normalize_rule_for_compare)
+                .collect::<HashSet<_>>()
+        })
+        .unwrap_or_default();
+    let has_universal_markers = normalized_rules.contains("GEOSITE,category-ads-all,全球拦截")
+        && normalized_rules.contains("GEOSITE,geolocation-!cn,节点选择");
+
+    let has_builtin_provider = template
+        .get("rule-providers")
+        .and_then(YamlValue::as_mapping)
+        .is_some_and(|providers| {
+            providers.iter().any(|(name, provider)| {
+                let Some(provider) = provider.as_mapping() else {
+                    return false;
+                };
+                let provider_name = name.as_str().unwrap_or_default();
+                let url = provider
+                    .get("url")
+                    .and_then(YamlValue::as_str)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let path = provider
+                    .get("path")
+                    .and_then(YamlValue::as_str)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+
+                builtin_loyalsoldier_rule_provider_name(provider_name, &url, &path).is_some()
+            })
+        });
+
+    has_universal_markers || has_builtin_provider
+}
+
+fn ensure_builtin_loyalsoldier_rule_providers(template: &mut Mapping) {
+    let providers_key = YamlValue::String("rule-providers".into());
+    if !template
+        .get(&providers_key)
+        .is_some_and(|providers| providers.as_mapping().is_some())
+    {
+        template.insert(providers_key.clone(), YamlValue::Mapping(Mapping::new()));
+    }
+
+    let Some(providers) = template.get_mut(&providers_key).and_then(YamlValue::as_mapping_mut) else {
+        return;
+    };
+
+    for (display_name, provider_name) in [("Reject", "reject"), ("Direct", "direct"), ("Proxy", "proxy")] {
+        let provider_key = YamlValue::String(display_name.into());
+        if providers
+            .get(&provider_key)
+            .is_some_and(|provider| provider.as_mapping().is_some())
+        {
+            continue;
+        }
+
+        providers.insert(
+            provider_key,
+            YamlValue::Mapping(create_builtin_loyalsoldier_rule_provider(provider_name)),
+        );
+    }
+}
+
+fn create_builtin_loyalsoldier_rule_provider(name: &str) -> Mapping {
+    let mut provider = Mapping::new();
+    provider.insert(YamlValue::String("type".into()), YamlValue::String("http".into()));
+    provider.insert(YamlValue::String("behavior".into()), YamlValue::String("domain".into()));
+    provider.insert(YamlValue::String("format".into()), YamlValue::String("yaml".into()));
+    provider.insert(
+        YamlValue::String("url".into()),
+        YamlValue::String(format!("{LOYALSOLDIER_RULESET_BASE_URL}/{name}.txt")),
+    );
+    provider.insert(
+        YamlValue::String("path".into()),
+        YamlValue::String(format!("{BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH}/{name}.yaml")),
+    );
+    provider.insert(YamlValue::String("interval".into()), YamlValue::Number(86400.into()));
+    provider
+}
+
 fn builtin_loyalsoldier_rule_provider_name(provider_name: &str, url: &str, path: &str) -> Option<&'static str> {
     let is_loyalsoldier_provider =
         url.contains("loyalsoldier/clash-rules") || path.contains(BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH);
@@ -297,6 +431,50 @@ fn builtin_loyalsoldier_rule_provider_name(provider_name: &str, url: &str, path:
             || url.ends_with(&format!("/{name}.yaml"))
             || path.ends_with(&format!("/{name}.yaml"))
     })
+}
+
+fn find_rule_index(rules: &Sequence, comparing_rules: &[&str]) -> Option<usize> {
+    let comparing_rules = comparing_rules
+        .iter()
+        .map(|rule| normalize_rule_for_compare(rule))
+        .collect::<HashSet<_>>();
+    rules.iter().position(|rule| {
+        rule.as_str()
+            .is_some_and(|rule| comparing_rules.contains(&normalize_rule_for_compare(rule)))
+    })
+}
+
+fn insert_missing_rule_before_anchor(rules: &mut Sequence, rule: &str, anchor_rules: &[&str]) -> bool {
+    let existing_rules = rules
+        .iter()
+        .filter_map(YamlValue::as_str)
+        .map(normalize_rule_for_compare)
+        .collect::<HashSet<_>>();
+    if existing_rules.contains(&normalize_rule_for_compare(rule)) {
+        return false;
+    }
+
+    let anchor_index = find_rule_index(rules, anchor_rules);
+    let match_index = rules.iter().position(is_match_rule);
+    let insert_index = anchor_index.or(match_index).unwrap_or(rules.len());
+    rules.insert(insert_index, YamlValue::String(rule.to_owned()));
+    true
+}
+
+fn insert_missing_builtin_rule_set_rules(rules: &mut Sequence) {
+    insert_missing_rule_before_anchor(rules, BUILTIN_RULE_SET_RULES[0], &["GEOSITE,category-ads-all,全球拦截"]);
+    insert_missing_rule_before_anchor(
+        rules,
+        BUILTIN_RULE_SET_RULES[1],
+        &[
+            "GEOSITE,apple,全球直连",
+            "GEOSITE,microsoft,全球直连",
+            "GEOSITE,google,节点选择",
+            "GEOSITE,telegram,节点选择",
+            "GEOSITE,geolocation-!cn,节点选择",
+        ],
+    );
+    insert_missing_rule_before_anchor(rules, BUILTIN_RULE_SET_RULES[2], &[]);
 }
 
 fn normalize_rule_for_compare(rule: &str) -> String {
@@ -1814,6 +1992,66 @@ mod tests {
         assert!(normalized.contains("type: http"));
         assert!(normalized.contains("url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"));
         assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/reject.yaml"));
+        Ok(())
+    }
+
+    #[test]
+    fn universal_recommended_template_contains_builtin_rule_sets() -> Result<(), Box<dyn std::error::Error>> {
+        let template = serde_yaml_ng::from_str::<Mapping>(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE)?;
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(normalized.contains("rule-providers:"));
+        assert!(normalized.contains("url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/direct.yaml"));
+        assert!(normalized.contains("RULE-SET,Reject,全球拦截"));
+        assert!(normalized.contains("RULE-SET,Direct,全球直连"));
+        assert!(normalized.contains("RULE-SET,Proxy,节点选择"));
+        Ok(())
+    }
+
+    #[test]
+    fn normalizes_universal_template_to_include_builtin_rule_sets() -> Result<(), Box<dyn std::error::Error>> {
+        let mut template = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - 自动选择
+      - __ALL_PROXIES__
+  - name: 全球直连
+    type: select
+    proxies:
+      - DIRECT
+  - name: 全球拦截
+    type: select
+    proxies:
+      - REJECT
+rules:
+  - GEOSITE,category-ads-all,全球拦截
+  - GEOSITE,apple,全球直连
+  - GEOSITE,geolocation-!cn,节点选择
+  - GEOSITE,cn,全球直连
+  - GEOIP,CN,全球直连
+  - MATCH,节点选择
+"#,
+        )?;
+
+        normalize_default_rule_template_mapping(&mut template);
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(normalized.contains("rule-providers:"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/reject.yaml"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/direct.yaml"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/proxy.yaml"));
+        assert!(
+            normalized.find("RULE-SET,Reject,全球拦截").unwrap()
+                < normalized.find("GEOSITE,category-ads-all,全球拦截").unwrap()
+        );
+        assert!(
+            normalized.find("RULE-SET,Direct,全球直连").unwrap() < normalized.find("GEOSITE,apple,全球直连").unwrap()
+        );
+        assert!(normalized.find("RULE-SET,Proxy,节点选择").unwrap() < normalized.find("MATCH,节点选择").unwrap());
+        assert!(normalized.contains("GEOIP,CN,全球直连,no-resolve"));
         Ok(())
     }
 
