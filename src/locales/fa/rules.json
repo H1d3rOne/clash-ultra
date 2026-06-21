@@ -8,7 +8,11 @@
         "update": "به‌روزرسانی"
       }
     },
-    "title": "قوانین"
+    "title": "قوانین",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

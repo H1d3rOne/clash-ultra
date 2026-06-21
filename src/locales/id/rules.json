@@ -8,7 +8,11 @@
         "update": "Perbarui"
       }
     },
-    "title": "Aturan"
+    "title": "Aturan",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

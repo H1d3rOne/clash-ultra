@@ -8,7 +8,11 @@
         "update": "تحديث"
       }
     },
-    "title": "القواعد"
+    "title": "القواعد",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

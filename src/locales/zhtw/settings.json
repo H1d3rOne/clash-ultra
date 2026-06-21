@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "支援本機或 WebDAV 方式備份配置檔案",
           "openConfDir": "如果軟體執行異常，!備份!並刪除此資料夾下的所有檔案，重新啟動軟體",
-          "liteMode": "關閉圖形介面，僅保留內核執行",
-          "defaultRuleTemplate": "无规则 remote/local 订阅会使用该模板自动生成节点组和 MATCH 规则"
+          "liteMode": "關閉圖形介面，僅保留內核執行"
         },
         "actions": {
           "copyVersion": "複製 Clash Ultra 版本號"
@@ -204,8 +203,7 @@
           "liteModeSettings": "輕量模式設定",
           "exit": "離開",
           "exportDiagnostics": "匯出診斷資訊",
-          "appVersion": "Clash Ultra 版本",
-          "defaultRuleTemplate": "默认规则模板"
+          "appVersion": "Clash Ultra 版本"
         }
       },
       "theme": {

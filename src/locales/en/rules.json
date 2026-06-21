@@ -8,7 +8,11 @@
         "update": "Update"
       }
     },
-    "title": "Rules"
+    "title": "Rules",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

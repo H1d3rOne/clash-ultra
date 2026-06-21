@@ -6,3 +6,12 @@ WixTools
 resources
 sidecar
 
+# Keep generated resource payloads ignored by default, but track bundled rule-set snapshots.
+!/resources/
+/resources/*
+!/resources/ruleset/
+/resources/ruleset/*
+!/resources/ruleset/builtin/
+/resources/ruleset/builtin/*
+!/resources/ruleset/builtin/loyalsoldier/
+!/resources/ruleset/builtin/loyalsoldier/**

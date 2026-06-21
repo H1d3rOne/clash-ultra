@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "از فایل های پیکربندی پشتیبان WebDAV پشتیبانی می کند",
           "openConfDir": "اگر نرم‌افزار به‌طور غیرعادی اجرا می‌شود، از تمام فایل‌های موجود در این پوشه نسخه پشتیبان تهیه و پاک کنید تا نرم‌افزار را مجدداً راه‌اندازی کنید",
-          "liteMode": "رابط کاربری گرافیکی را ببندید و فقط هسته را در حال اجرا نگه دارید",
-          "defaultRuleTemplate": "Remote/local profiles without rules will use this template to generate proxy groups and MATCH rules"
+          "liteMode": "رابط کاربری گرافیکی را ببندید و فقط هسته را در حال اجرا نگه دارید"
         },
         "actions": {
           "copyVersion": "کپی نسخه"
@@ -204,8 +203,7 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "خروج",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "نسخه Clash Ultra",
-          "defaultRuleTemplate": "Default Rule Template"
+          "appVersion": "نسخه Clash Ultra"
         }
       },
       "theme": {

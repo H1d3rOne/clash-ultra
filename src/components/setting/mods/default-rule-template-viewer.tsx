@@ -879,7 +879,7 @@ export const DefaultRuleTemplateViewer = forwardRef<DialogRef>((_, ref) => {
         open={open}
         title={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            {t('settings.components.app.advanced.fields.defaultRuleTemplate')}
+            {t('rules.page.defaultRuleTemplate.title')}
             <Chip
               label={isBuiltinTemplate ? '内置只读' : 'YAML'}
               size="small"

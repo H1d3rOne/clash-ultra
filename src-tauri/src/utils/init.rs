@@ -326,7 +326,15 @@ pub async fn init_resources() -> Result<()> {
         std::mem::drop(fs::create_dir_all(&res_dir).await);
     }
 
-    let file_list = ["Country.mmdb", "geoip.dat", "geosite.dat"];
+    let file_list = [
+        "Country.mmdb",
+        "geoip.dat",
+        "geosite.dat",
+        "ruleset/builtin/loyalsoldier/reject.yaml",
+        "ruleset/builtin/loyalsoldier/direct.yaml",
+        "ruleset/builtin/loyalsoldier/proxy.yaml",
+        "ruleset/builtin/loyalsoldier/README.md",
+    ];
 
     // copy the resource file
     // if the source file is newer than the destination file, copy it over
@@ -455,6 +463,20 @@ pub async fn startup_script() -> Result<()> {
 }
 
 async fn handle_copy(src: &PathBuf, dest: &PathBuf, file: &str) {
+    if let Some(parent) = dest.parent()
+        && let Err(err) = fs::create_dir_all(parent).await
+    {
+        logging!(
+            error,
+            Type::Setup,
+            "failed to create resource parent for '{}' at '{:?}', {}",
+            file,
+            parent,
+            err
+        );
+        return;
+    }
+
     match fs::copy(src, dest).await {
         Ok(_) => {
             logging!(debug, Type::Setup, "resources copied '{}'", file);

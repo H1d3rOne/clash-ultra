@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "Soporte para la copia de seguridad de archivos de configuración a través de WebDAV",
           "openConfDir": "Si el software no funciona correctamente, !realice una copia de seguridad! y elimine todos los archivos de esta carpeta, luego reinicie el software.",
-          "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución",
-          "defaultRuleTemplate": "Remote/local profiles without rules will use this template to generate proxy groups and MATCH rules"
+          "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -204,8 +203,7 @@
           "liteModeSettings": "Configuración del modo ligero",
           "exit": "Salir",
           "exportDiagnostics": "Exportar información de diagnóstico",
-          "appVersion": "Versión de Clash Ultra",
-          "defaultRuleTemplate": "Default Rule Template"
+          "appVersion": "Versión de Clash Ultra"
         }
       },
       "theme": {

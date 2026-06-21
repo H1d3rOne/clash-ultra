@@ -8,7 +8,11 @@
         "update": "Güncelle"
       }
     },
-    "title": "Kurallar"
+    "title": "Kurallar",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

@@ -8,7 +8,11 @@
         "update": "Обновить"
       }
     },
-    "title": "Правила"
+    "title": "Правила",
+    "defaultRuleTemplate": {
+      "trigger": "Default Rule Template",
+      "title": "Default Rule Template"
+    }
   },
   "feedback": {
     "notifications": {

@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "Поддерживается резервное копирование файлов конфигурации через WebDAV",
           "openConfDir": "Если программа работает неправильно, сделайте резервную копию и удалите все файлы в этой папке, затем перезапустите приложение",
-          "liteMode": "Режим, в котором работает только ядро Clash, а графический интерфейс закрыт",
-          "defaultRuleTemplate": "Remote/local profiles without rules will use this template to generate proxy groups and MATCH rules"
+          "liteMode": "Режим, в котором работает только ядро Clash, а графический интерфейс закрыт"
         },
         "actions": {
           "copyVersion": "Копировать версию"
@@ -204,8 +203,7 @@
           "liteModeSettings": "Настройки режима LightWeight",
           "exit": "Выход",
           "exportDiagnostics": "Экспорт диагностической информации",
-          "appVersion": "Версия Clash Ultra",
-          "defaultRuleTemplate": "Default Rule Template"
+          "appVersion": "Версия Clash Ultra"
         }
       },
       "theme": {

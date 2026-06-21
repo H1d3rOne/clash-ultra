@@ -1,5 +1,7 @@
 import yaml from 'js-yaml'
 
+const BUILTIN_RULESET_BASE_PATH = './ruleset/builtin/loyalsoldier'
+
 export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
   - name: 节点选择
     type: select
@@ -53,26 +55,20 @@ rules:
 
 const STANDARD_RULE_PROVIDERS = `rule-providers:
   Reject:
-    type: http
+    type: file
     behavior: domain
     format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
-    path: ./ruleset/reject.yaml
-    interval: 86400
+    path: ${BUILTIN_RULESET_BASE_PATH}/reject.yaml
   Direct:
-    type: http
+    type: file
     behavior: domain
     format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt
-    path: ./ruleset/direct.yaml
-    interval: 86400
+    path: ${BUILTIN_RULESET_BASE_PATH}/direct.yaml
   Proxy:
-    type: http
+    type: file
     behavior: domain
     format: yaml
-    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt
-    path: ./ruleset/proxy.yaml
-    interval: 86400`
+    path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml`
 
 const STANDARD_SPLIT_RULES = `rules:
   - RULE-SET,Reject,全球拦截
@@ -192,32 +188,32 @@ export const RULE_TEMPLATE_PRESETS: RuleTemplatePreset[] = [
   },
   {
     key: 'standard-manual',
-    label: '标准分流 - 手动选择',
-    description: '广告拦截、国内直连、国外代理；节点由用户手动选择',
+    label: '内置规则集 - 手动选择',
+    description: '使用内置 Loyalsoldier 规则集快照；节点由用户手动选择',
     template: STANDARD_MANUAL_RULE_TEMPLATE,
   },
   {
     key: 'standard-manual-auto',
-    label: '标准分流 - 手动 + 自动',
-    description: 'rules 命中节点选择；节点选择内可手动选节点或切到自动选择',
+    label: '内置规则集 - 手动 + 自动',
+    description: '使用内置规则集快照；节点选择内可手动选节点或切到自动选择',
     template: STANDARD_MANUAL_AUTO_RULE_TEMPLATE,
   },
   {
     key: 'standard-auto',
-    label: '标准分流 - 自动测速',
-    description: '命中节点选择后自动使用延迟最低节点',
+    label: '内置规则集 - 自动测速',
+    description: '使用内置规则集快照；命中节点选择后自动使用延迟最低节点',
     template: STANDARD_AUTO_RULE_TEMPLATE,
   },
   {
     key: 'standard-fallback',
-    label: '标准分流 - 故障转移',
-    description: '命中节点选择后优先使用第一个可用节点',
+    label: '内置规则集 - 故障转移',
+    description: '使用内置规则集快照；命中节点选择后优先使用第一个可用节点',
     template: STANDARD_FALLBACK_RULE_TEMPLATE,
   },
   {
     key: 'standard-load-balance',
-    label: '标准分流 - 负载均衡',
-    description: '命中节点选择后按一致性哈希分摊到多个节点',
+    label: '内置规则集 - 负载均衡',
+    description: '使用内置规则集快照；命中节点选择后按一致性哈希分摊到多个节点',
     template: STANDARD_LOAD_BALANCE_RULE_TEMPLATE,
   },
 ]
@@ -265,6 +261,12 @@ const STABLE_RULE_TARGETS: RuleTemplateStrategyOption[] = [
 const STABLE_RULE_TARGET_NAMES = new Set(
   STABLE_RULE_TARGETS.map((target) => target.name),
 )
+
+const BUILTIN_LOYALSOLDIER_PROVIDER_PATHS: Record<string, string> = {
+  reject: `${BUILTIN_RULESET_BASE_PATH}/reject.yaml`,
+  direct: `${BUILTIN_RULESET_BASE_PATH}/direct.yaml`,
+  proxy: `${BUILTIN_RULESET_BASE_PATH}/proxy.yaml`,
+}
 
 export const COMMON_RULE_TARGET_NAMES = STABLE_RULE_TARGETS.map(
   (target) => target.name,
@@ -614,11 +616,30 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
       ? parsed['rule-providers']
       : {}
 
-    Object.values(providers).forEach((provider) => {
+    Object.entries(providers).forEach(([name, provider]) => {
       if (!isRecord(provider)) return
 
       const url = String(provider.url || '').toLowerCase()
       const format = String(provider.format || '').toLowerCase()
+      const providerName = name.toLowerCase()
+      const builtinProviderName = Object.keys(
+        BUILTIN_LOYALSOLDIER_PROVIDER_PATHS,
+      ).find(
+        (key) =>
+          providerName === key ||
+          url.endsWith(`/${key}.txt`) ||
+          url.endsWith(`/${key}.yaml`),
+      )
+      if (url.includes('loyalsoldier/clash-rules') && builtinProviderName) {
+        provider.type = 'file'
+        provider.format = 'yaml'
+        provider.path = BUILTIN_LOYALSOLDIER_PROVIDER_PATHS[builtinProviderName]
+        delete provider.url
+        delete provider.interval
+        changed = true
+        return
+      }
+
       if (format === 'text' && url.includes('loyalsoldier/clash-rules')) {
         provider.format = 'yaml'
         changed = true

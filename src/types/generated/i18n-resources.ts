@@ -556,6 +556,10 @@ export interface TranslationResources {
         }
       }
       page: {
+        defaultRuleTemplate: {
+          title: string
+          trigger: string
+        }
         provider: {
           actions: {
             update: string
@@ -578,7 +582,6 @@ export interface TranslationResources {
               appVersion: string
               backupSetting: string
               checkUpdates: string
-              defaultRuleTemplate: string
               exit: string
               exportDiagnostics: string
               liteModeSettings: string
@@ -595,7 +598,6 @@ export interface TranslationResources {
             title: string
             tooltips: {
               backupInfo: string
-              defaultRuleTemplate: string
               liteMode: string
               openConfDir: string
             }

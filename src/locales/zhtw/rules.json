@@ -8,7 +8,11 @@
         "update": "更新"
       }
     },
-    "title": "規則"
+    "title": "規則",
+    "defaultRuleTemplate": {
+      "trigger": "默认规则模板",
+      "title": "默认规则模板"
+    }
   },
   "feedback": {
     "notifications": {

@@ -305,13 +305,14 @@ rules:
 
 当前内置多种模板：
 
-- 基础模板
-- 开源推荐模板
-- 标准分流 - 手动选择
-- 标准分流 - 手动 + 自动
-- 标准分流 - 自动测速
-- 标准分流 - 故障转移
-- 标准分流 - 负载均衡
+- 通用推荐模板：基于 `GEOSITE` / `GEOIP`，无额外规则集依赖。
+- 内置规则集 - 手动选择
+- 内置规则集 - 手动 + 自动
+- 内置规则集 - 自动测速
+- 内置规则集 - 故障转移
+- 内置规则集 - 负载均衡
+
+`内置规则集` 系列默认使用随应用打包的 Loyalsoldier 规则集快照，不再依赖运行时在线下载规则集。
 
 这些模板的差异主要在命中 `节点选择` 后如何选节点：
 
@@ -376,18 +377,49 @@ default_rule_template_extra_rules:
 4. 将有效补充规则按数组顺序插入到基础模板 `rules` 的第一条 `MATCH` 之前；如果没有 `MATCH`，追加到末尾。
 5. 展开 `__ALL_PROXIES__` / `__ALL_PROXY_PROVIDERS__` 占位符并生成最终配置。
 
-设置页高级区域只保留“默认规则模板”入口。该入口打开的弹窗应使用 Tab 页组织规则模板能力：
+“默认规则模板”入口已从设置页高级区域迁移到规则页顶部，避免规则模板管理和规则浏览/编辑能力分散。该入口打开的弹窗使用 Tab 页组织规则模板能力：
 
 - 基础模板：选择内置模板或自定义模板；内置模板只读。
 - 用户补充规则：查看、新增、启用/禁用、删除、排序补充规则。
 
-不要在设置页再提供单独的“用户补充规则”入口，避免与“最终生效模板 = 基础模板 + 补充规则层”的模型割裂。连接页、测试页添加的规则仍写入 `default_rule_template_extra_rules`，并在“默认规则模板”弹窗的“用户补充规则”Tab 中统一管理。
+不要在设置页再提供单独的“用户补充规则”入口，避免与“最终生效模板 = 基础模板 + 补充规则层”的模型割裂。连接页、测试页添加的规则仍写入 `default_rule_template_extra_rules`，并在规则页“默认规则模板”弹窗的“用户补充规则”Tab 中统一管理。
+
+### 内置 Loyalsoldier 规则集快照
+
+`内置规则集` 系列模板使用本地 `file` rule-provider：
+
+```yaml
+rule-providers:
+  Reject:
+    type: file
+    behavior: domain
+    format: yaml
+    path: ./ruleset/builtin/loyalsoldier/reject.yaml
+  Direct:
+    type: file
+    behavior: domain
+    format: yaml
+    path: ./ruleset/builtin/loyalsoldier/direct.yaml
+  Proxy:
+    type: file
+    behavior: domain
+    format: yaml
+    path: ./ruleset/builtin/loyalsoldier/proxy.yaml
+```
+
+资源文件位于：
+
+- `src-tauri/resources/ruleset/builtin/loyalsoldier/reject.yaml`
+- `src-tauri/resources/ruleset/builtin/loyalsoldier/direct.yaml`
+- `src-tauri/resources/ruleset/builtin/loyalsoldier/proxy.yaml`
+
+应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径加载。旧配置中保存的 Loyalsoldier 远程 `http` rule-provider 会在前端和 Rust 运行时归一化为上述本地 `file` provider，保留兼容性。
 
 相关文件：
 
 - `src/utils/default-rule-template.ts`
+- `src/pages/rules.tsx`
 - `src/components/setting/mods/default-rule-template-viewer.tsx`
-- `src/components/setting/setting-app-advanced.tsx`
 - `src-tauri/src/utils/subscription.rs`
 - `src-tauri/src/enhance/mod.rs`
 - `src-tauri/src/config/prfitem.rs`

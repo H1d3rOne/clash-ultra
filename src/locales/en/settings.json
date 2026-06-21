@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",
-          "liteMode": "Close the GUI and keep only the kernel running",
-          "defaultRuleTemplate": "Remote/local profiles without rules will use this template to generate proxy groups and MATCH rules"
+          "liteMode": "Close the GUI and keep only the kernel running"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -204,8 +203,7 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Exit",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "Clash Ultra Version",
-          "defaultRuleTemplate": "Default Rule Template"
+          "appVersion": "Clash Ultra Version"
         }
       },
       "theme": {

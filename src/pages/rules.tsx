@@ -1,4 +1,5 @@
-import { Box } from '@mui/material'
+import { PlaylistAddRounded } from '@mui/icons-material'
+import { Box, Button } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -7,11 +8,13 @@ import {
   BasePage,
   BaseSearchBox,
   VirtualList,
+  type DialogRef,
   type VirtualListHandle,
 } from '@/components/base'
 import { ScrollTopButton } from '@/components/layout/scroll-top-button'
 import { ProviderButton } from '@/components/rule/provider-button'
 import RuleItem from '@/components/rule/rule-item'
+import { DefaultRuleTemplateViewer } from '@/components/setting/mods/default-rule-template-viewer'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
 
@@ -21,6 +24,7 @@ const RulesPage = () => {
   const { refreshRules, refreshRuleProviders } = useAppRefreshers()
   const [match, setMatch] = useState(() => (_: string) => true)
   const virtuosoRef = useRef<VirtualListHandle>(null)
+  const defaultRuleTemplateRef = useRef<DialogRef>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
   const pageVisible = useVisibility()
 
@@ -65,10 +69,20 @@ const RulesPage = () => {
       }}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<PlaylistAddRounded />}
+            onClick={() => defaultRuleTemplateRef.current?.open()}
+          >
+            {t('rules.page.defaultRuleTemplate.trigger')}
+          </Button>
           <ProviderButton />
         </Box>
       }
     >
+      <DefaultRuleTemplateViewer ref={defaultRuleTemplateRef} />
+
       <Box
         sx={{
           pt: 1,

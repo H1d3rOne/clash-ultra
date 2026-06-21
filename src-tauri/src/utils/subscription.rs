@@ -41,6 +41,7 @@ fn is_clash_yaml_mapping(yaml: &Mapping) -> bool {
 pub const DEFAULT_RULE_GROUP_NAME: &str = "节点选择";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXIES: &str = "__ALL_PROXIES__";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXY_PROVIDERS: &str = "__ALL_PROXY_PROVIDERS__";
+const BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH: &str = "./ruleset/builtin/loyalsoldier";
 
 pub const DEFAULT_RULE_TEMPLATE: &str = r"proxy-groups:
   - name: 节点选择
@@ -186,10 +187,11 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
     }
 
     if let Some(providers) = template.get_mut("rule-providers").and_then(YamlValue::as_mapping_mut) {
-        for provider in providers.values_mut() {
+        for (name, provider) in providers.iter_mut() {
             let Some(provider) = provider.as_mapping_mut() else {
                 continue;
             };
+            let provider_name = name.as_str().unwrap_or_default();
             let url = provider
                 .get("url")
                 .and_then(YamlValue::as_str)
@@ -200,6 +202,18 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
                 .and_then(YamlValue::as_str)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
+
+            if let Some(builtin_name) = builtin_loyalsoldier_rule_provider_name(provider_name, &url) {
+                provider.insert(YamlValue::String("type".into()), YamlValue::String("file".into()));
+                provider.insert(YamlValue::String("format".into()), YamlValue::String("yaml".into()));
+                provider.insert(
+                    YamlValue::String("path".into()),
+                    YamlValue::String(format!("{BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH}/{builtin_name}.yaml")),
+                );
+                provider.remove("url");
+                provider.remove("interval");
+                continue;
+            }
 
             if format == "text" && url.contains("loyalsoldier/clash-rules") {
                 provider.insert(YamlValue::String("format".into()), YamlValue::String("yaml".into()));
@@ -226,6 +240,17 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
             }
         }
     }
+}
+
+fn builtin_loyalsoldier_rule_provider_name(provider_name: &str, url: &str) -> Option<&'static str> {
+    if !url.contains("loyalsoldier/clash-rules") {
+        return None;
+    }
+
+    let provider_name = provider_name.to_ascii_lowercase();
+    ["reject", "direct", "proxy"].into_iter().find(|name| {
+        provider_name == *name || url.ends_with(&format!("/{name}.txt")) || url.ends_with(&format!("/{name}.yaml"))
+    })
 }
 
 fn expand_default_rule_template(config: &Mapping, template: &mut Mapping) {
@@ -1664,6 +1689,30 @@ mod tests {
         assert!(normalized.contains("proxy-groups:"));
         assert!(normalized.contains("SS Test"));
         assert!(normalized.contains("aes-128-gcm"));
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_loyalsoldier_http_rule_providers_to_builtin_files() -> Result<(), Box<dyn std::error::Error>> {
+        let mut template = serde_yaml_ng::from_str::<Mapping>(
+            r#"rule-providers:
+  Reject:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
+    path: ./ruleset/reject.yaml
+    interval: 86400
+"#,
+        )?;
+
+        normalize_default_rule_template_mapping(&mut template);
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(normalized.contains("type: file"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/reject.yaml"));
+        assert!(!normalized.contains("url:"));
+        assert!(!normalized.contains("interval:"));
         Ok(())
     }
 }

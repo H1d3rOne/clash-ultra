@@ -183,8 +183,7 @@
         "tooltips": {
           "backupInfo": "Unterstützt die Sicherung von Konfigurationsdateien über WebDAV",
           "openConfDir": "Wenn die Software fehlerhaft funktioniert, !sichern Sie! alle Dateien in diesem Verzeichnis, löschen Sie sie und starten Sie die Software neu.",
-          "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen",
-          "defaultRuleTemplate": "Remote/local profiles without rules will use this template to generate proxy groups and MATCH rules"
+          "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -204,8 +203,7 @@
           "liteModeSettings": "Einstellungen für den Leichtgewichtigen Modus",
           "exit": "Beenden",
           "exportDiagnostics": "Diagnoseinformationen exportieren",
-          "appVersion": "Clash-Ultra-Version",
-          "defaultRuleTemplate": "Default Rule Template"
+          "appVersion": "Clash-Ultra-Version"
         }
       },
       "theme": {

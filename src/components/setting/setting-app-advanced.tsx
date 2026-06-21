@@ -19,7 +19,6 @@ import { version } from '@root/package.json'
 
 import { BackupViewer } from './mods/backup-viewer'
 import { ConfigViewer } from './mods/config-viewer'
-import { DefaultRuleTemplateViewer } from './mods/default-rule-template-viewer'
 import { HotkeyViewer } from './mods/hotkey-viewer'
 import { LayoutViewer } from './mods/layout-viewer'
 import { LiteModeViewer } from './mods/lite-mode-viewer'
@@ -43,7 +42,6 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
   const liteModeRef = useRef<DialogRef>(null)
-  const defaultRuleTemplateRef = useRef<DialogRef>(null)
 
   const onCheckUpdate = async () => {
     try {
@@ -85,7 +83,6 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <UpdateViewer ref={updateRef} />
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />
-      <DefaultRuleTemplateViewer ref={defaultRuleTemplateRef} />
 
       <SettingItem
         onClick={() => backupRef.current?.open()}
@@ -101,14 +98,6 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <SettingItem
         onClick={() => configRef.current?.open()}
         label={t('settings.components.app.advanced.fields.runtimeConfig')}
-      />
-
-      <SettingItem
-        onClick={() => defaultRuleTemplateRef.current?.open()}
-        label={t('settings.components.app.advanced.fields.defaultRuleTemplate')}
-        secondary={t(
-          'settings.components.app.advanced.tooltips.defaultRuleTemplate',
-        )}
       />
 
       <SettingItem
