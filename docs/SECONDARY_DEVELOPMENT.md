@@ -312,7 +312,7 @@ rules:
 - 内置规则集 - 故障转移
 - 内置规则集 - 负载均衡
 
-`内置规则集` 系列默认使用随应用打包的 Loyalsoldier 规则集快照，不再依赖运行时在线下载规则集。
+`内置规则集` 系列默认使用随应用打包的 Loyalsoldier 规则集快照作为离线兜底，同时配置为 `http` rule-provider，支持通过规则页更新入口在线更新到同一路径。
 
 这些模板的差异主要在命中 `节点选择` 后如何选节点：
 
@@ -386,25 +386,31 @@ default_rule_template_extra_rules:
 
 ### 内置 Loyalsoldier 规则集快照
 
-`内置规则集` 系列模板使用本地 `file` rule-provider：
+`内置规则集` 系列模板使用“内置快照 + 在线更新”模式：打包时内置一份规则集到本地路径，模板中仍使用 `http` rule-provider，Mihomo 可按 `interval` 或规则页更新动作在线刷新同一路径。
 
 ```yaml
 rule-providers:
   Reject:
-    type: file
+    type: http
     behavior: domain
     format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
     path: ./ruleset/builtin/loyalsoldier/reject.yaml
+    interval: 86400
   Direct:
-    type: file
+    type: http
     behavior: domain
     format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt
     path: ./ruleset/builtin/loyalsoldier/direct.yaml
+    interval: 86400
   Proxy:
-    type: file
+    type: http
     behavior: domain
     format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt
     path: ./ruleset/builtin/loyalsoldier/proxy.yaml
+    interval: 86400
 ```
 
 资源文件位于：
@@ -413,7 +419,16 @@ rule-providers:
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/direct.yaml`
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/proxy.yaml`
 
-应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径加载。旧配置中保存的 Loyalsoldier 远程 `http` rule-provider 会在前端和 Rust 运行时归一化为上述本地 `file` provider，保留兼容性。
+应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径优先加载；在线更新会继续写回这个目录。旧配置中保存的 Loyalsoldier 远程 `http` provider 或上一版纯本地 `file` provider，会在前端和 Rust 运行时归一化为上述“内置路径 + 在线更新 URL”的 `http` provider，保留兼容性。
+
+私有/局域网地址直连规则会固定前置到所有内置模板的规则列表顶部，覆盖：
+
+- `GEOSITE,private`
+- `.local` / `.lan`
+- IPv4 私有、回环、链路本地、CGNAT、多播网段
+- IPv6 回环、ULA、链路本地网段
+
+这样无论使用通用推荐模板还是内置规则集模板，局域网、路由器、NAS、Docker/虚拟网卡等私有地址都不会误走代理。
 
 相关文件：
 

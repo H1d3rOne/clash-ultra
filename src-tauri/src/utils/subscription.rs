@@ -42,6 +42,23 @@ pub const DEFAULT_RULE_GROUP_NAME: &str = "节点选择";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXIES: &str = "__ALL_PROXIES__";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXY_PROVIDERS: &str = "__ALL_PROXY_PROVIDERS__";
 const BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH: &str = "./ruleset/builtin/loyalsoldier";
+const LOYALSOLDIER_RULESET_BASE_URL: &str = "https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release";
+const PRIVATE_DIRECT_RULES: &[&str] = &[
+    "GEOSITE,private,全球直连",
+    "DOMAIN-SUFFIX,local,全球直连",
+    "DOMAIN-SUFFIX,lan,全球直连",
+    "IP-CIDR,0.0.0.0/8,全球直连,no-resolve",
+    "IP-CIDR,10.0.0.0/8,全球直连,no-resolve",
+    "IP-CIDR,100.64.0.0/10,全球直连,no-resolve",
+    "IP-CIDR,127.0.0.0/8,全球直连,no-resolve",
+    "IP-CIDR,169.254.0.0/16,全球直连,no-resolve",
+    "IP-CIDR,172.16.0.0/12,全球直连,no-resolve",
+    "IP-CIDR,192.168.0.0/16,全球直连,no-resolve",
+    "IP-CIDR,224.0.0.0/4,全球直连,no-resolve",
+    "IP-CIDR6,::1/128,全球直连,no-resolve",
+    "IP-CIDR6,fc00::/7,全球直连,no-resolve",
+    "IP-CIDR6,fe80::/10,全球直连,no-resolve",
+];
 
 pub const DEFAULT_RULE_TEMPLATE: &str = r"proxy-groups:
   - name: 节点选择
@@ -94,6 +111,19 @@ pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"proxy-groups:
       - REJECT
 rules:
   - GEOSITE,private,全球直连
+  - DOMAIN-SUFFIX,local,全球直连
+  - DOMAIN-SUFFIX,lan,全球直连
+  - IP-CIDR,0.0.0.0/8,全球直连,no-resolve
+  - IP-CIDR,10.0.0.0/8,全球直连,no-resolve
+  - IP-CIDR,100.64.0.0/10,全球直连,no-resolve
+  - IP-CIDR,127.0.0.0/8,全球直连,no-resolve
+  - IP-CIDR,169.254.0.0/16,全球直连,no-resolve
+  - IP-CIDR,172.16.0.0/12,全球直连,no-resolve
+  - IP-CIDR,192.168.0.0/16,全球直连,no-resolve
+  - IP-CIDR,224.0.0.0/4,全球直连,no-resolve
+  - IP-CIDR6,::1/128,全球直连,no-resolve
+  - IP-CIDR6,fc00::/7,全球直连,no-resolve
+  - IP-CIDR6,fe80::/10,全球直连,no-resolve
   - GEOSITE,category-ads-all,全球拦截
   - GEOSITE,apple,全球直连
   - GEOSITE,microsoft,全球直连
@@ -197,21 +227,29 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
                 .and_then(YamlValue::as_str)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
+            let path = provider
+                .get("path")
+                .and_then(YamlValue::as_str)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             let format = provider
                 .get("format")
                 .and_then(YamlValue::as_str)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
 
-            if let Some(builtin_name) = builtin_loyalsoldier_rule_provider_name(provider_name, &url) {
-                provider.insert(YamlValue::String("type".into()), YamlValue::String("file".into()));
+            if let Some(builtin_name) = builtin_loyalsoldier_rule_provider_name(provider_name, &url, &path) {
+                provider.insert(YamlValue::String("type".into()), YamlValue::String("http".into()));
                 provider.insert(YamlValue::String("format".into()), YamlValue::String("yaml".into()));
+                provider.insert(
+                    YamlValue::String("url".into()),
+                    YamlValue::String(format!("{LOYALSOLDIER_RULESET_BASE_URL}/{builtin_name}.txt")),
+                );
                 provider.insert(
                     YamlValue::String("path".into()),
                     YamlValue::String(format!("{BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH}/{builtin_name}.yaml")),
                 );
-                provider.remove("url");
-                provider.remove("interval");
+                provider.insert(YamlValue::String("interval".into()), YamlValue::Number(86400.into()));
                 continue;
             }
 
@@ -221,7 +259,10 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
         }
     }
 
+    let template_snapshot = template.clone();
     if let Some(rules) = template.get_mut("rules").and_then(YamlValue::as_sequence_mut) {
+        prepend_missing_private_direct_rules(&template_snapshot, rules);
+
         for rule in rules {
             let Some(rule_text) = rule.as_str() else {
                 continue;
@@ -242,15 +283,54 @@ fn normalize_default_rule_template_mapping(template: &mut Mapping) {
     }
 }
 
-fn builtin_loyalsoldier_rule_provider_name(provider_name: &str, url: &str) -> Option<&'static str> {
-    if !url.contains("loyalsoldier/clash-rules") {
+fn builtin_loyalsoldier_rule_provider_name(provider_name: &str, url: &str, path: &str) -> Option<&'static str> {
+    let is_loyalsoldier_provider =
+        url.contains("loyalsoldier/clash-rules") || path.contains(BUILTIN_LOYALSOLDIER_RULESET_BASE_PATH);
+    if !is_loyalsoldier_provider {
         return None;
     }
 
     let provider_name = provider_name.to_ascii_lowercase();
     ["reject", "direct", "proxy"].into_iter().find(|name| {
-        provider_name == *name || url.ends_with(&format!("/{name}.txt")) || url.ends_with(&format!("/{name}.yaml"))
+        provider_name == *name
+            || url.ends_with(&format!("/{name}.txt"))
+            || url.ends_with(&format!("/{name}.yaml"))
+            || path.ends_with(&format!("/{name}.yaml"))
     })
+}
+
+fn normalize_rule_for_compare(rule: &str) -> String {
+    rule.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn prepend_missing_private_direct_rules(template: &Mapping, rules: &mut Sequence) {
+    if !collect_template_proxy_group_names(template).contains("全球直连") {
+        return;
+    }
+
+    let existing_rules = rules
+        .iter()
+        .filter_map(YamlValue::as_str)
+        .map(normalize_rule_for_compare)
+        .collect::<HashSet<_>>();
+    let missing_rules = PRIVATE_DIRECT_RULES
+        .iter()
+        .filter(|rule| !existing_rules.contains(&normalize_rule_for_compare(rule)))
+        .map(|rule| YamlValue::String((*rule).to_owned()))
+        .collect::<Vec<_>>();
+
+    if missing_rules.is_empty() {
+        return;
+    }
+
+    let mut next_rules = Sequence::new();
+    next_rules.extend(missing_rules);
+    next_rules.extend(std::mem::take(rules));
+    *rules = next_rules;
 }
 
 fn expand_default_rule_template(config: &Mapping, template: &mut Mapping) {
@@ -1693,7 +1773,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_loyalsoldier_http_rule_providers_to_builtin_files() -> Result<(), Box<dyn std::error::Error>> {
+    fn migrates_loyalsoldier_http_rule_providers_to_builtin_online_cache() -> Result<(), Box<dyn std::error::Error>> {
         let mut template = serde_yaml_ng::from_str::<Mapping>(
             r#"rule-providers:
   Reject:
@@ -1709,10 +1789,52 @@ mod tests {
         normalize_default_rule_template_mapping(&mut template);
         let normalized = serde_yaml_ng::to_string(&template)?;
 
-        assert!(normalized.contains("type: file"));
+        assert!(normalized.contains("type: http"));
         assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/reject.yaml"));
-        assert!(!normalized.contains("url:"));
-        assert!(!normalized.contains("interval:"));
+        assert!(normalized.contains("url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"));
+        assert!(normalized.contains("interval: 86400"));
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_builtin_file_rule_provider_to_online_cache() -> Result<(), Box<dyn std::error::Error>> {
+        let mut template = serde_yaml_ng::from_str::<Mapping>(
+            r#"rule-providers:
+  Reject:
+    type: file
+    behavior: domain
+    format: yaml
+    path: ./ruleset/builtin/loyalsoldier/reject.yaml
+"#,
+        )?;
+
+        normalize_default_rule_template_mapping(&mut template);
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(normalized.contains("type: http"));
+        assert!(normalized.contains("url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt"));
+        assert!(normalized.contains("path: ./ruleset/builtin/loyalsoldier/reject.yaml"));
+        Ok(())
+    }
+
+    #[test]
+    fn prepends_private_direct_rules_to_templates_with_direct_group() -> Result<(), Box<dyn std::error::Error>> {
+        let mut template = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxy-groups:
+  - name: 全球直连
+    type: select
+    proxies:
+      - DIRECT
+rules:
+  - MATCH,节点选择
+"#,
+        )?;
+
+        normalize_default_rule_template_mapping(&mut template);
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(normalized.contains("IP-CIDR,192.168.0.0/16,全球直连,no-resolve"));
+        assert!(normalized.find("IP-CIDR,192.168.0.0/16").unwrap() < normalized.find("MATCH,节点选择").unwrap());
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 # Built-in Loyalsoldier Rule Set Snapshot
 
-These rule-provider files are bundled as an offline snapshot for Clash Ultra's built-in standard split templates.
+These rule-provider files are bundled as an offline snapshot/cache for Clash Ultra's built-in standard split templates. The templates use HTTP rule-providers with these files as their local paths, so Mihomo can load the bundled snapshot first and refresh the same files online later.
 
 Source: https://github.com/Loyalsoldier/clash-rules/tree/release
 Snapshot date: 2026-06-21

@@ -1,6 +1,29 @@
 import yaml from 'js-yaml'
 
 const BUILTIN_RULESET_BASE_PATH = './ruleset/builtin/loyalsoldier'
+const LOYALSOLDIER_RULESET_BASE_URL =
+  'https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release'
+
+const PRIVATE_DIRECT_RULE_LINES = [
+  'GEOSITE,private,全球直连',
+  'DOMAIN-SUFFIX,local,全球直连',
+  'DOMAIN-SUFFIX,lan,全球直连',
+  'IP-CIDR,0.0.0.0/8,全球直连,no-resolve',
+  'IP-CIDR,10.0.0.0/8,全球直连,no-resolve',
+  'IP-CIDR,100.64.0.0/10,全球直连,no-resolve',
+  'IP-CIDR,127.0.0.0/8,全球直连,no-resolve',
+  'IP-CIDR,169.254.0.0/16,全球直连,no-resolve',
+  'IP-CIDR,172.16.0.0/12,全球直连,no-resolve',
+  'IP-CIDR,192.168.0.0/16,全球直连,no-resolve',
+  'IP-CIDR,224.0.0.0/4,全球直连,no-resolve',
+  'IP-CIDR6,::1/128,全球直连,no-resolve',
+  'IP-CIDR6,fc00::/7,全球直连,no-resolve',
+  'IP-CIDR6,fe80::/10,全球直连,no-resolve',
+]
+
+const PRIVATE_DIRECT_RULES = PRIVATE_DIRECT_RULE_LINES.map(
+  (rule) => `  - ${rule}`,
+).join('\n')
 
 export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
   - name: 节点选择
@@ -41,7 +64,7 @@ export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
     proxies:
       - REJECT
 rules:
-  - GEOSITE,private,全球直连
+${PRIVATE_DIRECT_RULES}
   - GEOSITE,category-ads-all,全球拦截
   - GEOSITE,apple,全球直连
   - GEOSITE,microsoft,全球直连
@@ -55,22 +78,29 @@ rules:
 
 const STANDARD_RULE_PROVIDERS = `rule-providers:
   Reject:
-    type: file
+    type: http
     behavior: domain
     format: yaml
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/reject.txt
     path: ${BUILTIN_RULESET_BASE_PATH}/reject.yaml
+    interval: 86400
   Direct:
-    type: file
+    type: http
     behavior: domain
     format: yaml
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/direct.txt
     path: ${BUILTIN_RULESET_BASE_PATH}/direct.yaml
+    interval: 86400
   Proxy:
-    type: file
+    type: http
     behavior: domain
     format: yaml
-    path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml`
+    url: ${LOYALSOLDIER_RULESET_BASE_URL}/proxy.txt
+    path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml
+    interval: 86400`
 
 const STANDARD_SPLIT_RULES = `rules:
+${PRIVATE_DIRECT_RULES}
   - RULE-SET,Reject,全球拦截
   - RULE-SET,Direct,全球直连
   - GEOIP,CN,全球直连,no-resolve
@@ -189,31 +219,35 @@ export const RULE_TEMPLATE_PRESETS: RuleTemplatePreset[] = [
   {
     key: 'standard-manual',
     label: '内置规则集 - 手动选择',
-    description: '使用内置 Loyalsoldier 规则集快照；节点由用户手动选择',
+    description: '内置 Loyalsoldier 快照兜底，支持在线更新；节点由用户手动选择',
     template: STANDARD_MANUAL_RULE_TEMPLATE,
   },
   {
     key: 'standard-manual-auto',
     label: '内置规则集 - 手动 + 自动',
-    description: '使用内置规则集快照；节点选择内可手动选节点或切到自动选择',
+    description:
+      '内置规则集快照兜底，支持在线更新；节点选择内可手动选节点或切到自动选择',
     template: STANDARD_MANUAL_AUTO_RULE_TEMPLATE,
   },
   {
     key: 'standard-auto',
     label: '内置规则集 - 自动测速',
-    description: '使用内置规则集快照；命中节点选择后自动使用延迟最低节点',
+    description:
+      '内置规则集快照兜底，支持在线更新；命中节点选择后自动使用延迟最低节点',
     template: STANDARD_AUTO_RULE_TEMPLATE,
   },
   {
     key: 'standard-fallback',
     label: '内置规则集 - 故障转移',
-    description: '使用内置规则集快照；命中节点选择后优先使用第一个可用节点',
+    description:
+      '内置规则集快照兜底，支持在线更新；命中节点选择后优先使用第一个可用节点',
     template: STANDARD_FALLBACK_RULE_TEMPLATE,
   },
   {
     key: 'standard-load-balance',
     label: '内置规则集 - 负载均衡',
-    description: '使用内置规则集快照；命中节点选择后按一致性哈希分摊到多个节点',
+    description:
+      '内置规则集快照兜底，支持在线更新；命中节点选择后按一致性哈希分摊到多个节点',
     template: STANDARD_LOAD_BALANCE_RULE_TEMPLATE,
   },
 ]
@@ -620,6 +654,7 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
       if (!isRecord(provider)) return
 
       const url = String(provider.url || '').toLowerCase()
+      const providerPath = String(provider.path || '').toLowerCase()
       const format = String(provider.format || '').toLowerCase()
       const providerName = name.toLowerCase()
       const builtinProviderName = Object.keys(
@@ -628,14 +663,19 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
         (key) =>
           providerName === key ||
           url.endsWith(`/${key}.txt`) ||
-          url.endsWith(`/${key}.yaml`),
+          url.endsWith(`/${key}.yaml`) ||
+          providerPath.endsWith(`/${key}.yaml`),
       )
-      if (url.includes('loyalsoldier/clash-rules') && builtinProviderName) {
-        provider.type = 'file'
+      const isBuiltinLoyalsoldierProvider =
+        url.includes('loyalsoldier/clash-rules') ||
+        providerPath.includes(BUILTIN_RULESET_BASE_PATH)
+
+      if (isBuiltinLoyalsoldierProvider && builtinProviderName) {
+        provider.type = 'http'
         provider.format = 'yaml'
+        provider.url = `${LOYALSOLDIER_RULESET_BASE_URL}/${builtinProviderName}.txt`
         provider.path = BUILTIN_LOYALSOLDIER_PROVIDER_PATHS[builtinProviderName]
-        delete provider.url
-        delete provider.interval
+        provider.interval = 86400
         changed = true
         return
       }
@@ -647,6 +687,19 @@ export const normalizeDefaultRuleTemplate = (templateSource: string) => {
     })
 
     const rules = Array.isArray(parsed.rules) ? parsed.rules : []
+    const ruleTexts = new Set(rules.map(normalizeRuleForCompare))
+    const hasDirectGroup = hasProxyGroup(parsed, '全球直连')
+    const missingPrivateDirectRules = hasDirectGroup
+      ? PRIVATE_DIRECT_RULE_LINES.filter(
+          (rule) => !ruleTexts.has(normalizeRuleForCompare(rule)),
+        )
+      : []
+
+    if (missingPrivateDirectRules.length > 0) {
+      rules.unshift(...missingPrivateDirectRules)
+      changed = true
+    }
+
     parsed.rules = rules.map((rule) => {
       const ruleText = getRuleText(rule)
       const parts = splitRule(ruleText)
