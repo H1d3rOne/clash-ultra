@@ -2909,6 +2909,42 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
     transform: none !important;
     box-shadow: none !important;
   }
+
+  html[data-ultra-theme-preset="glass"] .home-enhanced-card > :is(
+    .home-enhanced-card__ambient,
+    .home-enhanced-card__prism,
+    .home-enhanced-card__shadow-floor,
+    .home-enhanced-card__index,
+    .home-enhanced-card__corner,
+    .home-enhanced-card__orbital,
+    .home-enhanced-card__scanline
+  ) {
+    position: absolute !important;
+    z-index: 0 !important;
+    flex: none !important;
+    pointer-events: none !important;
+  }
+
+  html[data-ultra-theme-preset="glass"] .home-enhanced-card > .home-enhanced-card__scanline {
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: auto !important;
+    height: 1px !important;
+    min-height: 0 !important;
+    max-height: 1px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  html[data-ultra-theme-preset="glass"] .home-enhanced-card > :is(
+    .home-enhanced-card__header,
+    .home-enhanced-card__body
+  ) {
+    position: relative !important;
+    z-index: 1 !important;
+  }
 `
 
 const DEFAULT_FRESH_MINT_PERSONALITY_CSS = `
