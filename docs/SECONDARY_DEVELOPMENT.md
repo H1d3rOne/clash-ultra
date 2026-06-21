@@ -419,7 +419,7 @@ rule-providers:
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/direct.yaml`
 - `src-tauri/resources/ruleset/builtin/loyalsoldier/proxy.yaml`
 
-应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径优先加载；在线更新会继续写回这个目录。旧配置中保存的 Loyalsoldier 远程 `http` provider 或上一版纯本地 `file` provider，会在前端和 Rust 运行时归一化为上述“内置路径 + 在线更新 URL”的 `http` provider，保留兼容性。
+应用启动时会把这些打包资源复制到 `app_home_dir()/ruleset/builtin/loyalsoldier/`，供 Mihomo 运行配置按相对路径优先加载；在线更新会继续写回这个目录。规则页顶部提供独立的“更新内置规则集”按钮，更新 `Reject` / `Direct` / `Proxy` 三个内置 provider；如果当前运行配置还没有加载这些 provider，会先尝试重新应用运行配置。旧配置中保存的 Loyalsoldier 远程 `http` provider 或上一版纯本地 `file` provider，会在前端和 Rust 运行时归一化为上述“内置路径 + 在线更新 URL”的 `http` provider，保留兼容性。
 
 私有/局域网地址直连规则会固定前置到所有内置模板的规则列表顶部，覆盖：
 
