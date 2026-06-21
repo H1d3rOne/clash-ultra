@@ -118,8 +118,11 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
     --cyber-green: #00ffa3;
     --cyber-text: #eafbff;
     --cyber-muted: #9beeff;
+    --cyber-accent-text: #85f4ff;
     --cyber-active-text: #ffffff;
+    --cyber-active-muted: rgba(234, 251, 255, 0.88);
     --cyber-filled-text: #03111c;
+    --cyber-disabled: rgba(234, 251, 255, 0.46);
     --cyber-border-soft: rgba(0, 229, 255, 0.26);
     --cyber-border: rgba(0, 229, 255, 0.5);
     --cyber-glow-soft: 0 0 16px rgba(0, 229, 255, 0.2), inset 0 0 18px rgba(0, 229, 255, 0.06);
@@ -146,8 +149,11 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
     --cyber-header: rgba(239, 249, 255, 0.86);
     --cyber-text: #071126;
     --cyber-muted: #24556d;
+    --cyber-accent-text: #005f73;
     --cyber-active-text: #071126;
+    --cyber-active-muted: rgba(7, 17, 38, 0.74);
     --cyber-filled-text: #03111c;
+    --cyber-disabled: rgba(7, 17, 38, 0.44);
     --cyber-border-soft: rgba(0, 130, 160, 0.32);
     --cyber-border: rgba(0, 130, 160, 0.56);
     --cyber-glow-soft: 0 0 16px rgba(0, 136, 170, 0.18), inset 0 0 18px rgba(0, 136, 170, 0.05);
@@ -246,8 +252,8 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .base-page > header .MuiTypography-root {
-    color: var(--cyber-cyan) !important;
-    text-shadow: 0 0 12px rgba(0, 229, 255, 0.72);
+    color: var(--cyber-accent-text) !important;
+    text-shadow: 0 0 12px color-mix(in srgb, var(--cyber-accent-text) 42%, transparent);
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .base-container,
@@ -345,7 +351,7 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="cyberpunk"] .base-content .MuiListItemButton-root.Mui-selected .MuiListItemText-secondary,
   html[data-ultra-theme-preset="cyberpunk"] .base-content .MuiListItemButton-root:hover .MuiListItemText-secondary {
-    color: rgba(234, 251, 255, 0.88) !important;
+    color: var(--cyber-active-muted) !important;
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .MuiChip-root,
@@ -367,9 +373,9 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="cyberpunk"] .MuiTableCell-head,
   html[data-ultra-theme-preset="cyberpunk"] .MuiTableHead-root .MuiTableCell-root {
-    color: var(--cyber-cyan) !important;
+    color: var(--cyber-accent-text) !important;
     background: rgba(0, 229, 255, 0.08) !important;
-    text-shadow: 0 0 10px rgba(0, 229, 255, 0.55);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cyber-accent-text) 36%, transparent);
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .MuiOutlinedInput-root,
@@ -424,6 +430,13 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
       linear-gradient(135deg, rgba(0, 229, 255, 0.24), rgba(7, 17, 38, 0.92)) !important;
   }
 
+  html[data-ultra-theme-preset="cyberpunk"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="light"] {
+    color: #071126 !important;
+    background:
+      radial-gradient(circle at 22% 22%, rgba(248, 243, 43, 0.3), transparent 34%),
+      linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(197, 240, 255, 0.88)) !important;
+  }
+
   html[data-ultra-theme-preset="cyberpunk"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="dark"] {
     color: #eafbff !important;
     background: linear-gradient(180deg, #071126, #120421) !important;
@@ -434,6 +447,13 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
     background:
       linear-gradient(135deg, rgba(0, 229, 255, 0.2), rgba(255, 43, 214, 0.16)),
       linear-gradient(90deg, rgba(7, 17, 38, 0.96), rgba(18, 4, 33, 0.96)) !important;
+  }
+
+  html[data-ultra-theme-preset="cyberpunk"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
+    color: #071126 !important;
+    background:
+      linear-gradient(135deg, rgba(0, 130, 160, 0.18), rgba(255, 43, 214, 0.12)),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.96), rgba(226, 244, 255, 0.94)) !important;
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] .MuiButton-startIcon,
@@ -483,17 +503,17 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
   html[data-ultra-theme-preset="cyberpunk"] .the-check,
   html[data-ultra-theme-preset="cyberpunk"] .the-speed-check {
     border: 1px solid rgba(0, 229, 255, 0.44) !important;
-    color: var(--cyber-cyan) !important;
+    color: var(--cyber-accent-text) !important;
     background: rgba(0, 229, 255, 0.1) !important;
-    text-shadow: 0 0 10px rgba(0, 229, 255, 0.55) !important;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--cyber-accent-text) 32%, transparent) !important;
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .MuiInputBase-root.Mui-disabled,
   html[data-ultra-theme-preset="cyberpunk"] .MuiInputBase-input.Mui-disabled,
   html[data-ultra-theme-preset="cyberpunk"] .MuiButtonBase-root.Mui-disabled,
   html[data-ultra-theme-preset="cyberpunk"] .Mui-disabled {
-    color: rgba(234, 251, 255, 0.46) !important;
-    -webkit-text-fill-color: rgba(234, 251, 255, 0.46) !important;
+    color: var(--cyber-disabled) !important;
+    -webkit-text-fill-color: var(--cyber-disabled) !important;
   }
 
   html[data-ultra-theme-preset="cyberpunk"] ::selection {
@@ -510,6 +530,8 @@ const MANGA_RUNTIME_READABILITY_CSS = `
     --manga-text: #111111;
     --manga-muted: #5f4b46;
     --manga-accent: #ff2f6d;
+    --manga-on-accent: #fff8e8;
+    --manga-on-accent-muted: rgba(255, 248, 232, 0.84);
     --manga-blue: #1d4ed8;
     --manga-yellow: #fbbf24;
     --manga-paper: #fff8e8;
@@ -540,6 +562,8 @@ const MANGA_RUNTIME_READABILITY_CSS = `
     --manga-text: #fff8e8;
     --manga-muted: #ffd6e2;
     --manga-accent: #ff5c93;
+    --manga-on-accent: #fff8e8;
+    --manga-on-accent-muted: rgba(255, 248, 232, 0.84);
     --manga-blue: #7dd3fc;
     --manga-yellow: #facc15;
     --manga-paper: #17131a;
@@ -645,11 +669,12 @@ const MANGA_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="manga"] .layout .layout-content__right .the-bar {
-    color: #ffffff !important;
+    color: var(--manga-on-accent) !important;
     border-bottom-color: var(--manga-border-color) !important;
     background:
       repeating-linear-gradient(112deg, transparent 0 16px, rgba(255, 255, 255, 0.08) 17px 18px),
-      linear-gradient(90deg, #111111 0%, #2b121c 56%, var(--manga-accent) 100%) !important;
+      linear-gradient(90deg, #111111 0%, #2b121c 56%, color-mix(in srgb, var(--manga-accent) 42%, #111111) 100%) !important;
+    text-shadow: 1px 1px 0 rgba(17, 17, 17, 0.72);
   }
 
   html[data-ultra-theme-preset="manga"][data-ultra-theme-mode="light"] .layout .layout-content__right .the-bar::before {
@@ -769,12 +794,12 @@ const MANGA_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="manga"] .base-content .MuiListItemButton-root.Mui-selected,
   html[data-ultra-theme-preset="manga"] body .MuiListItemButton-root.Mui-selected {
-    color: #ffffff !important;
+    color: var(--manga-on-accent) !important;
     border-color: var(--manga-accent) !important;
     background:
       radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.22) 0 12%, transparent 13%),
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.1) 0 7px, transparent 7px 14px),
-      linear-gradient(135deg, #111111 0%, #311320 54%, var(--manga-accent) 100%) !important;
+      linear-gradient(135deg, #111111 0%, #311320 54%, color-mix(in srgb, var(--manga-accent) 34%, #111111) 100%) !important;
     box-shadow: var(--manga-shadow-strong) !important;
   }
 
@@ -791,9 +816,13 @@ const MANGA_RUNTIME_READABILITY_CSS = `
     color: var(--manga-muted) !important;
   }
 
+  html[data-ultra-theme-preset="manga"] .base-content .MuiListItemButton-root:hover:not(.Mui-selected) .MuiListItemText-secondary {
+    color: var(--manga-muted) !important;
+  }
+
   html[data-ultra-theme-preset="manga"] .base-content .MuiListItemButton-root.Mui-selected .MuiListItemText-secondary,
-  html[data-ultra-theme-preset="manga"] .base-content .MuiListItemButton-root:hover .MuiListItemText-secondary {
-    color: rgba(255, 255, 255, 0.86) !important;
+  html[data-ultra-theme-preset="manga"] .base-content .MuiListItemButton-root.Mui-selected:hover .MuiListItemText-secondary {
+    color: var(--manga-on-accent-muted) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .MuiOutlinedInput-root,
@@ -825,10 +854,10 @@ const MANGA_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="manga"] .MuiButton-contained,
   html[data-ultra-theme-preset="manga"] .MuiButton-containedPrimary {
-    color: #ffffff !important;
+    color: var(--manga-on-accent) !important;
     background:
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.13) 0 6px, transparent 6px 12px),
-      linear-gradient(135deg, #111111 0%, var(--manga-accent) 100%) !important;
+      linear-gradient(135deg, #111111 0%, color-mix(in srgb, var(--manga-accent) 34%, #111111) 100%) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .MuiChip-root {
@@ -839,10 +868,10 @@ const MANGA_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="manga"] .MuiChip-root.MuiChip-filled,
   html[data-ultra-theme-preset="manga"] .MuiChip-root.MuiChip-filledPrimary {
-    color: #ffffff !important;
+    color: var(--manga-on-accent) !important;
     background:
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.13) 0 6px, transparent 6px 12px),
-      linear-gradient(135deg, #111111 0%, var(--manga-accent) 100%) !important;
+      linear-gradient(135deg, #111111 0%, color-mix(in srgb, var(--manga-accent) 34%, #111111) 100%) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .MuiTableContainer-root,
@@ -940,10 +969,10 @@ const MANGA_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="manga"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
-    color: #fff8e8 !important;
+    color: var(--manga-on-accent) !important;
     background:
       radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.13) 1px, transparent 1.2px) 0 0 / 8px 8px,
-      linear-gradient(135deg, #2b121c, #ff2f6d) !important;
+      linear-gradient(135deg, #2b121c, color-mix(in srgb, var(--manga-accent) 42%, #111111)) !important;
     text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.55);
   }
 
@@ -984,6 +1013,10 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
     --glass-orange: #ff9f0a;
     --glass-text: #0f172a;
     --glass-muted: #475569;
+    --glass-accent-text: #075bb8;
+    --glass-filled-text: #06111f;
+    --glass-filled-start: #5aa2ff;
+    --glass-filled-end: #72e6ff;
     --glass-border: rgba(255, 255, 255, 0.62);
     --glass-border-strong: rgba(255, 255, 255, 0.82);
     --glass-hairline: rgba(10, 132, 255, 0.22);
@@ -1015,6 +1048,10 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
     --glass-orange: #ffd60a;
     --glass-text: #eaf6ff;
     --glass-muted: #a7c7df;
+    --glass-accent-text: #aeeaff;
+    --glass-filled-text: #06111f;
+    --glass-filled-start: #77dbff;
+    --glass-filled-end: #5aa2ff;
     --glass-border: rgba(255, 255, 255, 0.14);
     --glass-border-strong: rgba(255, 255, 255, 0.24);
     --glass-hairline: rgba(100, 210, 255, 0.26);
@@ -1146,8 +1183,7 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
     border: 1px solid var(--glass-border-strong);
     border-radius: 999px;
     color: var(--glass-text);
-    background:
-      linear-gradient(90deg, rgba(255, 255, 255, 0.76) 0 50%, rgba(15, 23, 42, 0.72) 50% 100%);
+    background: var(--glass-panel-strong);
     box-shadow: 0 10px 26px rgba(10, 132, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.5);
     backdrop-filter: blur(16px) saturate(1.35);
     -webkit-backdrop-filter: blur(16px) saturate(1.35);
@@ -1262,9 +1298,9 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="glass"] .MuiButton-contained,
   html[data-ultra-theme-preset="glass"] .MuiButton-containedPrimary {
-    color: #ffffff !important;
+    color: var(--glass-filled-text) !important;
     border-color: color-mix(in srgb, var(--glass-blue) 55%, transparent) !important;
-    background: linear-gradient(135deg, var(--glass-blue), var(--glass-cyan)) !important;
+    background: linear-gradient(135deg, var(--glass-filled-start), var(--glass-filled-end)) !important;
     box-shadow: 0 16px 34px color-mix(in srgb, var(--glass-blue) 28%, transparent) !important;
   }
 
@@ -1292,7 +1328,7 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="glass"] .MuiTableCell-head,
   html[data-ultra-theme-preset="glass"] .MuiTableHead-root .MuiTableCell-root {
-    color: var(--glass-blue) !important;
+    color: var(--glass-accent-text) !important;
     background: color-mix(in srgb, var(--glass-blue) 8%, transparent) !important;
   }
 
@@ -1327,7 +1363,7 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
   html[data-ultra-theme-preset="glass"] .the-check,
   html[data-ultra-theme-preset="glass"] .the-speed-check {
     border: 1px solid var(--glass-border) !important;
-    color: var(--glass-blue) !important;
+    color: var(--glass-accent-text) !important;
     background: var(--glass-card) !important;
     backdrop-filter: blur(14px) saturate(1.25) !important;
     -webkit-backdrop-filter: blur(14px) saturate(1.25) !important;
@@ -1630,14 +1666,15 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
 
   html[data-ultra-theme-preset="glass"] .MuiButton-contained,
   html[data-ultra-theme-preset="glass"] .MuiButton-containedPrimary {
-    color: #ffffff !important;
+    color: var(--glass-filled-text, #06111f) !important;
     border-color: color-mix(in srgb, var(--glass-cyan) 52%, transparent) !important;
     background:
       radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.42), transparent 30%),
-      linear-gradient(135deg, var(--glass-blue), var(--glass-cyan) 58%, var(--glass-violet)) !important;
+      linear-gradient(135deg, var(--glass-filled-start, #5aa2ff), var(--glass-filled-end, #72e6ff)) !important;
     box-shadow:
       0 18px 42px color-mix(in srgb, var(--glass-blue) 32%, transparent),
       inset 0 1px 0 rgba(255, 255, 255, 0.52) !important;
+    text-shadow: none !important;
   }
 
   html[data-ultra-theme-preset="glass"] :is(.MuiOutlinedInput-root, .MuiInputBase-root, .MuiSelect-select) {
@@ -1669,9 +1706,10 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="glass"] .MuiTab-root.Mui-selected {
-    color: #ffffff !important;
-    background: linear-gradient(135deg, var(--glass-blue), var(--glass-cyan)) !important;
+    color: var(--glass-filled-text, #06111f) !important;
+    background: linear-gradient(135deg, var(--glass-filled-start, #5aa2ff), var(--glass-filled-end, #72e6ff)) !important;
     box-shadow: 0 12px 30px color-mix(in srgb, var(--glass-blue) 24%, transparent) !important;
+    text-shadow: none !important;
   }
 
   html[data-ultra-theme-preset="glass"] .MuiTabs-indicator {
@@ -1830,12 +1868,12 @@ const THEME_NODE_SELECTION_CSS = `
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-selected="true"],
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-multi-selected="true"],
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected {
-    color: #ffffff !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
     border: 3px solid var(--manga-accent, #ff2f6d) !important;
     background:
       radial-gradient(circle at 13% 22%, rgba(255, 255, 255, 0.32) 0 11%, transparent 11.5%),
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 7px, transparent 7px 14px),
-      linear-gradient(135deg, #111111 0%, #371425 52%, var(--manga-accent, #ff2f6d) 100%) !important;
+      linear-gradient(135deg, #111111 0%, #371425 52%, color-mix(in srgb, var(--manga-accent, #ff2f6d) 34%, #111111) 100%) !important;
     box-shadow:
       7px 7px 0 color-mix(in srgb, var(--manga-accent, #ff2f6d) 46%, transparent),
       inset 0 0 0 2px rgba(255, 255, 255, 0.22) !important;
@@ -1871,7 +1909,7 @@ const THEME_NODE_SELECTION_CSS = `
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-multi-selected="true"] .MuiListItemText-secondary,
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected .MuiTypography-root,
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected .MuiListItemText-secondary {
-    color: #ffffff !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
     text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.38) !important;
   }
 
@@ -2158,10 +2196,10 @@ const THEME_PERSONALITY_CSS = `
     height: 42px;
     border: 3px solid var(--manga-border-color, #111);
     border-radius: 50%;
-    color: #fff8e8;
+    color: var(--manga-on-accent, #fff8e8);
     background:
       radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.28) 0 12%, transparent 13%),
-      var(--manga-accent, #ff2f6d);
+      color-mix(in srgb, var(--manga-accent, #ff2f6d) 42%, #111111);
     box-shadow: 4px 4px 0 rgba(17, 17, 17, 0.34);
     font-size: 14px;
     font-weight: 1000;
@@ -2203,17 +2241,17 @@ const THEME_PERSONALITY_CSS = `
 
   html[data-ultra-theme-preset="manga"] .the-menu .MuiListItemButton-root.Mui-selected {
     border-color: var(--manga-border-color, #111) !important;
-    color: #fff8e8 !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
     background:
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.14) 0 6px, transparent 6px 12px),
-      linear-gradient(135deg, #111 0%, #2b121c 52%, var(--manga-accent, #ff2f6d) 100%) !important;
+      linear-gradient(135deg, #111 0%, #2b121c 52%, color-mix(in srgb, var(--manga-accent, #ff2f6d) 38%, #111111) 100%) !important;
     box-shadow: 6px 6px 0 color-mix(in srgb, var(--manga-accent, #ff2f6d) 42%, transparent) !important;
     transform: rotate(-0.8deg);
   }
 
   html[data-ultra-theme-preset="manga"] .the-menu .MuiListItemButton-root.Mui-selected .MuiListItemText-primary,
   html[data-ultra-theme-preset="manga"] .the-menu .MuiListItemButton-root.Mui-selected .MuiSvgIcon-root {
-    color: #fff8e8 !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .base-page > header {
@@ -2228,8 +2266,8 @@ const THEME_PERSONALITY_CSS = `
     padding: 4px 8px;
     border: 2px solid var(--manga-border-color, #111);
     border-radius: 8px;
-    color: #fff8e8;
-    background: var(--manga-accent, #ff2f6d);
+    color: var(--manga-on-accent, #fff8e8);
+    background: color-mix(in srgb, var(--manga-accent, #ff2f6d) 42%, #111111);
     box-shadow: 3px 3px 0 rgba(17, 17, 17, 0.26);
     font-size: 12px;
     font-weight: 1000;
@@ -2388,7 +2426,7 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
   html[data-ultra-theme-preset="cyberpunk"] {
     --theme-readable-primary: var(--cyber-text, #eafbff);
     --theme-readable-secondary: var(--cyber-muted, #9beeff);
-    --theme-readable-inverse: #03111c;
+    --theme-readable-inverse: var(--cyber-filled-text, #03111c);
     --theme-readable-surface: var(--cyber-surface-soft, rgba(7, 17, 38, 0.94));
     --theme-readable-overlay: var(--cyber-panel-strong, rgba(9, 18, 42, 0.98));
     --theme-readable-field: var(--cyber-field, rgba(1, 8, 24, 0.72));
@@ -2402,7 +2440,7 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
   html[data-ultra-theme-preset="manga"] {
     --theme-readable-primary: var(--manga-text, #111111);
     --theme-readable-secondary: var(--manga-muted, #5f4b46);
-    --theme-readable-inverse: #fff8e8;
+    --theme-readable-inverse: var(--manga-on-accent, #fff8e8);
     --theme-readable-surface: var(--manga-panel-strong, rgba(255, 253, 247, 0.98));
     --theme-readable-overlay: var(--manga-card, rgba(255, 248, 232, 0.98));
     --theme-readable-field: var(--manga-field, rgba(255, 255, 255, 0.86));
@@ -2416,7 +2454,7 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
   html[data-ultra-theme-preset="glass"] {
     --theme-readable-primary: var(--glass-text, #0f172a);
     --theme-readable-secondary: var(--glass-muted, #475569);
-    --theme-readable-inverse: #ffffff;
+    --theme-readable-inverse: var(--glass-filled-text, #06111f);
     --theme-readable-surface: var(--glass-panel-strong, rgba(255, 255, 255, 0.76));
     --theme-readable-overlay: var(--glass-panel-strong, rgba(255, 255, 255, 0.82));
     --theme-readable-field: var(--glass-field, rgba(255, 255, 255, 0.42));
@@ -2653,11 +2691,14 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
 
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-selected="true"] :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-multi-selected="true"] :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
-  html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card.Mui-selected :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
+  html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card.Mui-selected :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary) {
+    color: var(--cyber-active-text, #ffffff) !important;
+  }
+
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-selected="true"] :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-multi-selected="true"] :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary) {
-    color: #ffffff !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
   }
 
   html[data-ultra-theme-preset="glass"] .proxy-node-card[data-selected="true"] :is(.MuiTypography-root, .MuiListItemText-primary, .MuiListItemText-secondary),
@@ -2767,11 +2808,11 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
 
   html[data-ultra-theme-preset="manga"] .MuiButton-contained,
   html[data-ultra-theme-preset="manga"] .MuiButton-containedPrimary {
-    color: #fff8e8 !important;
+    color: var(--manga-on-accent, #fff8e8) !important;
     text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.38) !important;
     background:
       repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 6px, transparent 6px 12px),
-      linear-gradient(135deg, #111111, var(--manga-accent, #ff2f6d)) !important;
+      linear-gradient(135deg, #111111, color-mix(in srgb, var(--manga-accent, #ff2f6d) 34%, #111111)) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .the-menu .MuiListItemButton-root.Mui-selected::after {
@@ -2825,10 +2866,10 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
 
   html[data-ultra-theme-preset="glass"] .MuiButton-contained,
   html[data-ultra-theme-preset="glass"] .MuiButton-containedPrimary {
-    color: #ffffff !important;
+    color: var(--glass-filled-text, #06111f) !important;
     background:
-      linear-gradient(135deg, var(--glass-blue, #0a84ff), var(--glass-cyan, #64d2ff)) !important;
-    text-shadow: 0 1px 8px rgba(2, 6, 23, 0.36) !important;
+      linear-gradient(135deg, var(--glass-filled-start, #5aa2ff), var(--glass-filled-end, #72e6ff)) !important;
+    text-shadow: none !important;
   }
 
   html[data-ultra-theme-preset="glass"] .the-menu .MuiListItemButton-root.Mui-selected::after {
@@ -4739,14 +4780,14 @@ const TEXT_CONTRAST_GUARD_CSS = `
     --ultra-readable-primary: var(--theme-readable-primary, var(--text-primary, #0a1024));
     --ultra-readable-secondary: var(--theme-readable-secondary, var(--text-secondary, #526779));
     --ultra-readable-disabled: var(--text-disabled, color-mix(in srgb, var(--ultra-readable-secondary) 58%, transparent));
-    --ultra-readable-on-primary: var(--text-inverse, #ffffff);
+    --ultra-readable-on-primary: var(--theme-readable-inverse, var(--text-inverse, #ffffff));
     --ultra-placeholder-text: color-mix(in srgb, var(--ultra-readable-secondary) 72%, transparent);
   }
 
   html[data-ultra-theme-mode="dark"] {
     --ultra-readable-primary: var(--theme-readable-primary, var(--text-primary, #f4f8ff));
     --ultra-readable-secondary: var(--theme-readable-secondary, var(--text-secondary, #9fbbb8));
-    --ultra-readable-on-primary: var(--text-inverse, #061414);
+    --ultra-readable-on-primary: var(--theme-readable-inverse, var(--text-inverse, #061414));
   }
 
   html[data-ultra-theme-mode] body,
@@ -5038,6 +5079,37 @@ export const useCustomTheme = () => {
       (!hasExplicitPreset && !isDefaultPreset && isLiquidGlassTheme(setting))
     const glassDark = glass && mode === 'dark'
     const dt = mode === 'light' ? defaultTheme : defaultDarkTheme
+    const primaryContrastText = glass
+      ? '#06111f'
+      : cyberpunk
+        ? '#03111c'
+        : manga
+          ? '#fff8e8'
+          : undefined
+    const secondaryContrastText = glass
+      ? '#06111f'
+      : cyberpunk
+        ? '#03111c'
+        : manga
+          ? '#111111'
+          : undefined
+    const disabledText = glass
+      ? glassDark
+        ? 'rgba(234, 246, 255, 0.52)'
+        : 'rgba(15, 23, 42, 0.52)'
+      : cyberpunk
+        ? cyberpunkLight
+          ? 'rgba(7, 17, 38, 0.52)'
+          : 'rgba(234, 251, 255, 0.5)'
+        : manga
+          ? mangaDark
+            ? 'rgba(255, 248, 232, 0.52)'
+            : 'rgba(17, 17, 17, 0.52)'
+          : mode === 'light'
+            ? alpha(setting.secondary_text || dt.secondary_text, 0.58)
+            : alpha(setting.secondary_text || dt.secondary_text, 0.52)
+    const inverseText =
+      primaryContrastText ?? (mode === 'light' ? '#ffffff' : '#061414')
     let muiTheme: MuiTheme
 
     try {
@@ -5047,8 +5119,18 @@ export const useCustomTheme = () => {
         },
         palette: {
           mode,
-          primary: { main: setting.primary_color || dt.primary_color },
-          secondary: { main: setting.secondary_color || dt.secondary_color },
+          primary: {
+            main: setting.primary_color || dt.primary_color,
+            ...(primaryContrastText
+              ? { contrastText: primaryContrastText }
+              : {}),
+          },
+          secondary: {
+            main: setting.secondary_color || dt.secondary_color,
+            ...(secondaryContrastText
+              ? { contrastText: secondaryContrastText }
+              : {}),
+          },
           info: { main: setting.info_color || dt.info_color },
           error: { main: setting.error_color || dt.error_color },
           warning: { main: setting.warning_color || dt.warning_color },
@@ -5076,10 +5158,7 @@ export const useCustomTheme = () => {
                 : cyberpunkLight
                   ? '#24556d'
                   : setting.secondary_text || dt.secondary_text,
-            disabled:
-              mode === 'light'
-                ? alpha(setting.secondary_text || dt.secondary_text, 0.58)
-                : alpha(setting.secondary_text || dt.secondary_text, 0.52),
+            disabled: disabledText,
           },
           background: {
             paper: glass
@@ -5222,10 +5301,7 @@ export const useCustomTheme = () => {
         '--text-disabled',
         muiTheme.palette.text.disabled,
       )
-      rootEle.style.setProperty(
-        '--text-inverse',
-        mode === 'light' ? '#ffffff' : '#061414',
-      )
+      rootEle.style.setProperty('--text-inverse', inverseText)
       rootEle.style.setProperty(
         '--app-accent-cyan',
         glass
