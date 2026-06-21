@@ -168,9 +168,13 @@ export const ThemeModeSwitch = (props: Props) => {
                       : {}),
                     ...(item.value === 'system'
                       ? {
-                          color: 'var(--cyber-text, #eafbff) !important',
-                          background:
-                            'linear-gradient(135deg, rgba(0, 229, 255, 0.2), rgba(255, 43, 214, 0.16)), linear-gradient(90deg, rgba(7, 17, 38, 0.96), rgba(18, 4, 33, 0.96)) !important',
+                          color: '#eafbff !important',
+                          background: isLightMode
+                            ? 'radial-gradient(circle at 18% 18%, rgba(0, 229, 255, 0.3), transparent 34%), linear-gradient(135deg, rgba(7, 17, 38, 0.98), rgba(18, 4, 33, 0.96)) !important'
+                            : 'linear-gradient(135deg, rgba(0, 229, 255, 0.2), rgba(255, 43, 214, 0.16)), linear-gradient(90deg, rgba(7, 17, 38, 0.96), rgba(18, 4, 33, 0.96)) !important',
+                          textShadow: isLightMode
+                            ? '0 0 8px rgba(0, 229, 255, 0.52)'
+                            : undefined,
                         }
                       : {}),
                     ...(active
@@ -198,15 +202,16 @@ export const ThemeModeSwitch = (props: Props) => {
                       ? {
                           color: '#fff8e8 !important',
                           background:
-                            'radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.15) 1px, transparent 1.2px) 0 0 / 8px 8px, linear-gradient(180deg, #111111, #2b121c) !important',
+                            'radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.16) 1px, transparent 1.2px) 0 0 / 8px 8px, linear-gradient(180deg, #111111, #2b121c) !important',
+                          textShadow: '2px 2px 0 rgba(17, 17, 17, 0.62)',
                         }
                       : {}),
                     ...(item.value === 'system'
                       ? {
                           color: '#fff8e8 !important',
                           background:
-                            'radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.13) 1px, transparent 1.2px) 0 0 / 8px 8px, linear-gradient(135deg, #2b121c, #ff2f6d) !important',
-                          textShadow: '2px 2px 0 rgba(17, 17, 17, 0.55)',
+                            'radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.16) 1px, transparent 1.2px) 0 0 / 8px 8px, linear-gradient(135deg, #111111, color-mix(in srgb, var(--manga-accent, #ff2f6d) 30%, #111111)) !important',
+                          textShadow: '2px 2px 0 rgba(17, 17, 17, 0.72)',
                         }
                       : {}),
                     ...(active
@@ -232,16 +237,18 @@ export const ThemeModeSwitch = (props: Props) => {
                       : {}),
                     ...(item.value === 'dark'
                       ? {
-                          color: '#eaf6ff !important',
+                          color: '#f8fbff !important',
                           background:
-                            'linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(7, 11, 20, 0.88)) !important',
+                            'linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(7, 11, 20, 0.92)) !important',
+                          textShadow: '0 1px 2px rgba(0, 0, 0, 0.42)',
                         }
                       : {}),
                     ...(item.value === 'system'
                       ? {
-                          color: '#eaf6ff !important',
+                          color: '#f8fbff !important',
                           background:
-                            'linear-gradient(135deg, rgba(10, 132, 255, 0.76), rgba(15, 23, 42, 0.78)) !important',
+                            'radial-gradient(circle at 18% 0%, rgba(100, 210, 255, 0.22), transparent 34%), linear-gradient(135deg, rgba(13, 67, 128, 0.94), rgba(15, 23, 42, 0.92)) !important',
+                          textShadow: '0 1px 2px rgba(0, 0, 0, 0.42)',
                         }
                       : {}),
                     ...(active

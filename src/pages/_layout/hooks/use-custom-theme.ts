@@ -450,10 +450,11 @@ const CYBERPUNK_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="cyberpunk"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
-    color: #071126 !important;
+    color: #eafbff !important;
     background:
-      linear-gradient(135deg, rgba(0, 130, 160, 0.18), rgba(255, 43, 214, 0.12)),
-      linear-gradient(90deg, rgba(255, 255, 255, 0.96), rgba(226, 244, 255, 0.94)) !important;
+      radial-gradient(circle at 18% 18%, rgba(0, 229, 255, 0.3), transparent 34%),
+      linear-gradient(135deg, rgba(7, 17, 38, 0.98), rgba(18, 4, 33, 0.96)) !important;
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.52) !important;
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] .MuiButton-startIcon,
@@ -969,11 +970,11 @@ const MANGA_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="manga"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
-    color: var(--manga-on-accent) !important;
+    color: #fff8e8 !important;
     background:
-      radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.13) 1px, transparent 1.2px) 0 0 / 8px 8px,
-      linear-gradient(135deg, #2b121c, color-mix(in srgb, var(--manga-accent) 42%, #111111)) !important;
-    text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.55);
+      radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.16) 1px, transparent 1.2px) 0 0 / 8px 8px,
+      linear-gradient(135deg, #111111, color-mix(in srgb, var(--manga-accent) 30%, #111111)) !important;
+    text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.72) !important;
   }
 
   html[data-ultra-theme-preset="manga"] .theme-mode-switch .MuiButton-root[data-active="true"] {
@@ -1393,9 +1394,11 @@ const LIQUID_GLASS_RUNTIME_READABILITY_CSS = `
   }
 
   html[data-ultra-theme-preset="glass"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
-    color: #eaf6ff !important;
+    color: #f8fbff !important;
     background:
-      linear-gradient(135deg, rgba(10, 132, 255, 0.76), rgba(15, 23, 42, 0.78)) !important;
+      radial-gradient(circle at 18% 0%, rgba(100, 210, 255, 0.22), transparent 34%),
+      linear-gradient(135deg, rgba(13, 67, 128, 0.94), rgba(15, 23, 42, 0.92)) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42) !important;
   }
 
   html[data-ultra-theme-preset="glass"] .theme-mode-switch .MuiButton-root[data-active="true"] {
@@ -2766,9 +2769,15 @@ const THEME_READABILITY_AND_STYLE_BOOST_CSS = `
 
   html[data-ultra-theme-preset="manga"] .base-page > header {
     min-height: 62px;
+    isolation: isolate;
     box-shadow:
       0 5px 0 color-mix(in srgb, var(--manga-accent, #ff2f6d) 42%, transparent),
       inset 0 -2px 0 var(--manga-yellow, #fbbf24) !important;
+  }
+
+  html[data-ultra-theme-preset="manga"] .base-page > header > * {
+    position: relative;
+    z-index: 1;
   }
 
   html[data-ultra-theme-preset="manga"] .base-page > header::after {
@@ -4953,10 +4962,68 @@ const TEXT_CONTRAST_GUARD_CSS = `
   }
 
   html[data-ultra-theme-mode] :is(
-    .MuiButton-text,
-    .MuiButton-outlined
+    .MuiButton-text:not([data-theme-mode-option]),
+    .MuiButton-outlined:not([data-theme-mode-option])
   ):not(.Mui-checked):not(.Mui-disabled) {
     color: var(--ultra-readable-primary) !important;
+  }
+
+  html[data-ultra-theme-preset="cyberpunk"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="dark"] {
+    color: #eafbff !important;
+    -webkit-text-fill-color: #eafbff !important;
+    background: linear-gradient(180deg, #071126, #120421) !important;
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.46) !important;
+  }
+
+  html[data-ultra-theme-preset="cyberpunk"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
+    color: #eafbff !important;
+    -webkit-text-fill-color: #eafbff !important;
+    background:
+      radial-gradient(circle at 18% 18%, rgba(0, 229, 255, 0.3), transparent 34%),
+      linear-gradient(135deg, rgba(7, 17, 38, 0.98), rgba(18, 4, 33, 0.96)) !important;
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.52) !important;
+  }
+
+  html[data-ultra-theme-preset="manga"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="dark"] {
+    color: #fff8e8 !important;
+    -webkit-text-fill-color: #fff8e8 !important;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.16) 1px, transparent 1.2px) 0 0 / 8px 8px,
+      linear-gradient(180deg, #111111, #2b121c) !important;
+  }
+
+  html[data-ultra-theme-preset="manga"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
+    color: #fff8e8 !important;
+    -webkit-text-fill-color: #fff8e8 !important;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(255, 248, 232, 0.16) 1px, transparent 1.2px) 0 0 / 8px 8px,
+      linear-gradient(135deg, #111111, color-mix(in srgb, var(--manga-accent, #ff2f6d) 30%, #111111)) !important;
+    text-shadow: 2px 2px 0 rgba(17, 17, 17, 0.72) !important;
+  }
+
+  html[data-ultra-theme-preset="glass"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="dark"] {
+    color: #f8fbff !important;
+    -webkit-text-fill-color: #f8fbff !important;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(7, 11, 20, 0.92)) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  html[data-ultra-theme-preset="glass"][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
+    color: #f8fbff !important;
+    -webkit-text-fill-color: #f8fbff !important;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(100, 210, 255, 0.22), transparent 34%),
+      linear-gradient(135deg, rgba(13, 67, 128, 0.94), rgba(15, 23, 42, 0.92)) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  html[data-ultra-theme-preset][data-ultra-theme-mode="light"] .theme-mode-switch .MuiButton-root[data-theme-mode-option] :is(
+    .MuiButton-startIcon,
+    .MuiButton-endIcon,
+    .MuiSvgIcon-root
+  ) {
+    color: currentColor !important;
+    -webkit-text-fill-color: currentColor !important;
   }
 
   html[data-ultra-theme-mode] :is(
