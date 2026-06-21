@@ -4895,12 +4895,18 @@ const TEXT_CONTRAST_GUARD_CSS = `
     opacity: 1 !important;
   }
 
-  html[data-ultra-theme-mode] :is(.MuiButton-contained, .MuiButton-containedPrimary) {
+  html[data-ultra-theme-mode] :is(
+    .MuiButton-contained:not([data-theme-mode-option]),
+    .MuiButton-containedPrimary:not([data-theme-mode-option])
+  ) {
     color: var(--ultra-readable-on-primary) !important;
     -webkit-text-fill-color: currentColor !important;
   }
 
-  html[data-ultra-theme-mode] :is(.MuiButton-contained, .MuiButton-containedPrimary) :is(
+  html[data-ultra-theme-mode] :is(
+    .MuiButton-contained:not([data-theme-mode-option]),
+    .MuiButton-containedPrimary:not([data-theme-mode-option])
+  ) :is(
     .MuiTypography-root,
     .MuiButton-startIcon,
     .MuiButton-endIcon,
@@ -4908,6 +4914,42 @@ const TEXT_CONTRAST_GUARD_CSS = `
   ) {
     color: currentColor !important;
     -webkit-text-fill-color: currentColor !important;
+  }
+
+  html:not([data-ultra-theme-preset])[data-ultra-theme-mode="dark"] :is(
+    .MuiButton-contained:not([data-theme-mode-option]),
+    .MuiButton-containedPrimary:not([data-theme-mode-option])
+  ) {
+    color: #f4fffc !important;
+    -webkit-text-fill-color: #f4fffc !important;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.18), transparent 34%),
+      linear-gradient(135deg, #0b6f67, #0c5266 48%, #254f8f) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.36) !important;
+  }
+
+  html:not([data-ultra-theme-preset])[data-ultra-theme-mode="dark"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="light"] {
+    color: #0a1024 !important;
+    -webkit-text-fill-color: #0a1024 !important;
+    background:
+      linear-gradient(180deg, rgba(239, 255, 252, 0.96), rgba(190, 242, 234, 0.82)) !important;
+  }
+
+  html:not([data-ultra-theme-preset])[data-ultra-theme-mode="dark"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="dark"],
+  html:not([data-ultra-theme-preset])[data-ultra-theme-mode="dark"] .theme-mode-switch .MuiButton-root[data-theme-mode-option="system"] {
+    color: #f4fffc !important;
+    -webkit-text-fill-color: #f4fffc !important;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(255, 255, 255, 0.14), transparent 34%),
+      linear-gradient(135deg, rgba(9, 24, 28, 0.94), rgba(10, 58, 66, 0.9)) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  html:not([data-ultra-theme-preset])[data-ultra-theme-mode="dark"] .theme-mode-switch .MuiButton-root[data-active="true"] {
+    border-color: rgba(126, 237, 222, 0.34) !important;
+    box-shadow:
+      0 12px 26px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
   }
 
   html[data-ultra-theme-mode] :is(
