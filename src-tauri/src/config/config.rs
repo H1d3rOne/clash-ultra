@@ -882,11 +882,14 @@ async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) 
         let mut mapping = read_profile_mapping(item)
             .await
             .with_context(|| format!("failed to read port proxy subscription profile {uid}"))?;
+        mapping = apply_profile_seq_item(&profiles_arc, item.current_rules(), mapping, "rules").await;
+        mapping = apply_profile_seq_item(&profiles_arc, item.current_proxies(), mapping, "proxies").await;
         ensure_default_rule_template_with_template(
             &mut mapping,
             default_rule_template.as_deref(),
             default_rule_template_extra_rules.as_deref(),
         );
+        mapping = apply_profile_seq_item(&profiles_arc, item.current_groups(), mapping, "proxy-groups").await;
         profile_config_map.insert(uid.into(), mapping);
     }
 
@@ -1322,6 +1325,31 @@ async fn read_profile_mapping(item: &PrfItem) -> Result<Mapping> {
         .ok_or_else(|| anyhow!("failed to get the file field"))?;
     let path = dirs::app_profiles_dir()?.join(file.as_str());
     help::read_mapping(&path).await
+}
+
+async fn apply_profile_seq_item(
+    profiles: &IProfiles,
+    seq_uid: Option<&String>,
+    config: Mapping,
+    field: &str,
+) -> Mapping {
+    let Some(seq_uid) = seq_uid else {
+        return config;
+    };
+    let Ok(item) = profiles.get_item(seq_uid) else {
+        return config;
+    };
+    let Some(file) = item.file.as_ref() else {
+        return config;
+    };
+    let Ok(path) = dirs::app_profiles_dir().map(|dir| dir.join(file.as_str())) else {
+        return config;
+    };
+    let Ok(seq) = help::read_seq_map(&path).await else {
+        return config;
+    };
+
+    enhance::seq::use_seq(seq, config, field)
 }
 
 fn remove_managed_port_proxy_sub_rules(config: &mut Mapping) {

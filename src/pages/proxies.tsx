@@ -13,9 +13,11 @@ import {
   useProxiesData,
 } from '@/providers/app-data-context'
 import { readProfileFile } from '@/services/cmds'
+import { UNIVERSAL_RECOMMENDED_RULE_TEMPLATE } from '@/utils/default-rule-template'
 
 type RawProfileConfig = {
-  proxies?: Array<{ name?: string; type?: string; history?: any[] }>
+  proxies?: Array<string | { name?: string; type?: string; history?: any[] }>
+  'proxy-providers'?: Record<string, unknown>
   'proxy-groups'?: Array<{
     name?: string
     type?: string
@@ -27,6 +29,16 @@ type RawProfileConfig = {
     url?: string
     testUrl?: string
   }>
+  rules?: unknown[]
+}
+
+type RawGroupNode = string | { name?: string }
+type RawProxyGroup = NonNullable<RawProfileConfig['proxy-groups']>[number]
+
+type RawSeqConfig<T> = {
+  prepend?: T[]
+  append?: T[]
+  delete?: unknown[]
 }
 
 type ProfileProxyView = {
@@ -65,12 +77,159 @@ const toProxyItem = (proxy: {
     history: proxy.history || [],
   }) as IProxyItem
 
-const parseProfileGroups = (content: string): IProxyGroupItem[] => {
-  const parsed = yaml.load(content) as RawProfileConfig | null
+const getNamedItemName = (item: unknown) => {
+  if (typeof item === 'string') return item
+  if (item && typeof item === 'object' && 'name' in item) {
+    const name = (item as { name?: unknown }).name
+    return typeof name === 'string' ? name : undefined
+  }
+  return undefined
+}
+
+const normalizeDeleteSeq = (input?: unknown): string[] => {
+  if (!Array.isArray(input)) return []
+
+  return Array.from(
+    new Set(
+      input
+        .map(getNamedItemName)
+        .filter((name): name is string => Boolean(name)),
+    ),
+  )
+}
+
+const applySequenceLayer = <T,>(
+  items: T[] | undefined,
+  seq?: RawSeqConfig<T> | null,
+) => {
+  const prepend = Array.isArray(seq?.prepend) ? seq.prepend : []
+  const append = Array.isArray(seq?.append) ? seq.append : []
+  const deleteSet = new Set(normalizeDeleteSeq(seq?.delete))
+  const baseItems = Array.isArray(items) ? items : []
+
+  return [
+    ...prepend,
+    ...baseItems.filter((item) => {
+      const name = getNamedItemName(item)
+      return !name || !deleteSet.has(name)
+    }),
+    ...append,
+  ]
+}
+
+const expandStringList = (
+  values: RawGroupNode[] | undefined,
+  proxyNames: string[],
+  providerNames: string[],
+) => {
+  if (!Array.isArray(values)) return values
+
+  const expanded = values.flatMap((item) => {
+    if (item === '__ALL_PROXIES__') return proxyNames
+    if (item === '__ALL_PROXY_PROVIDERS__') return providerNames
+    return [item]
+  })
+
+  return expanded.filter(
+    (item): item is RawGroupNode =>
+      item !== '__ALL_PROXIES__' && item !== '__ALL_PROXY_PROVIDERS__',
+  )
+}
+
+const buildFallbackTemplateGroup = (
+  proxyNames: string[],
+  providerNames: string[],
+): RawProxyGroup => ({
+  name: '节点选择',
+  type: 'select',
+  ...(proxyNames.length ? { proxies: proxyNames } : {}),
+  ...(providerNames.length ? { use: providerNames } : {}),
+})
+
+const expandTemplateGroups = (
+  template: string | undefined,
+  proxyNames: string[],
+  providerNames: string[],
+): RawProxyGroup[] => {
+  try {
+    const parsed = yaml.load(
+      template?.trim() || UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
+    ) as RawProfileConfig | null
+    const groups = Array.isArray(parsed?.['proxy-groups'])
+      ? parsed['proxy-groups']
+      : []
+
+    return groups.map((group) => ({
+      ...group,
+      proxies: expandStringList(group.proxies, proxyNames, providerNames),
+      all: expandStringList(group.all, proxyNames, providerNames),
+      use: expandStringList(group.use, proxyNames, providerNames),
+    }))
+  } catch {
+    return [buildFallbackTemplateGroup(proxyNames, providerNames)]
+  }
+}
+
+const applyDefaultRuleTemplateForDisplay = (
+  parsed: RawProfileConfig,
+  template?: string,
+) => {
+  const hasRules = Array.isArray(parsed.rules) && parsed.rules.length > 0
+  if (hasRules) return parsed
+
+  const proxyNames = (parsed.proxies ?? [])
+    .map(getNamedItemName)
+    .filter((name): name is string => Boolean(name))
+  const providerNames = Object.keys(parsed['proxy-providers'] ?? {})
+  const baseGroups = Array.isArray(parsed['proxy-groups'])
+    ? parsed['proxy-groups']
+    : []
+
+  if (
+    proxyNames.length === 0 &&
+    providerNames.length === 0 &&
+    baseGroups.length === 0
+  ) {
+    return parsed
+  }
+
+  const existing = new Set(
+    baseGroups
+      .map((group) => group.name)
+      .filter((name): name is string => Boolean(name)),
+  )
+  const templateGroups = expandTemplateGroups(
+    template,
+    proxyNames,
+    providerNames,
+  )
+  const mergedGroups = [...baseGroups]
+
+  for (const group of templateGroups) {
+    if (group.name && existing.has(group.name)) continue
+    if (group.name) existing.add(group.name)
+    mergedGroups.push(group)
+  }
+
+  return {
+    ...parsed,
+    'proxy-groups': mergedGroups,
+  }
+}
+
+const parseProfileGroups = (parsed: RawProfileConfig): IProxyGroupItem[] => {
   const proxyMap = new Map<string, IProxyItem>()
 
   for (const proxy of parsed?.proxies ?? []) {
-    if (proxy?.name) proxyMap.set(proxy.name, toProxyItem(proxy as any))
+    const name = getNamedItemName(proxy)
+    if (name) {
+      proxyMap.set(
+        name,
+        toProxyItem(
+          typeof proxy === 'string' ? { name } : ({ ...proxy, name } as any),
+        ),
+      )
+    }
   }
 
   return (parsed?.['proxy-groups'] ?? [])
@@ -99,6 +258,20 @@ const parseProfileGroups = (content: string): IProxyGroupItem[] => {
       } as IProxyGroupItem
     })
     .filter((group): group is IProxyGroupItem => Boolean(group))
+}
+
+const readSeqConfig = async <T,>(uid?: string) => {
+  if (!uid) return null
+
+  const content = await readProfileFile(uid)
+  return yaml.load(content) as RawSeqConfig<T> | null
+}
+
+const readYamlConfig = async <T,>(uid?: string) => {
+  if (!uid) return null
+
+  const content = await readProfileFile(uid)
+  return yaml.load(content) as T | null
 }
 
 const getPortProxyDisplayName = (portProxy: IVergePortProxy) =>
@@ -290,15 +463,54 @@ const ProxyPage = () => {
       ? activeViewKey
       : preferredViewKey
     : proxyViews[0]?.key || ''
-  const loadProfileGroups = useCallback(async (item: IProfileItem) => {
-    try {
-      const content = await readProfileFile(item.uid)
-      return parseProfileGroups(content)
-    } catch (error) {
-      console.error('Failed to read subscription profile:', item.uid, error)
-      return []
-    }
-  }, [])
+  const loadProfileGroups = useCallback(
+    async (item: IProfileItem) => {
+      try {
+        const [content, proxiesSeq, groupsSeq, mergeConfig, globalMergeConfig] =
+          await Promise.all([
+            readProfileFile(item.uid),
+            readSeqConfig<NonNullable<RawProfileConfig['proxies']>[number]>(
+              item.option?.proxies,
+            ).catch(() => null),
+            readSeqConfig<
+              NonNullable<RawProfileConfig['proxy-groups']>[number]
+            >(item.option?.groups).catch(() => null),
+            readYamlConfig<RawProfileConfig>(item.option?.merge).catch(
+              () => null,
+            ),
+            readYamlConfig<RawProfileConfig>('Merge').catch(() => null),
+          ])
+        const parsed = (yaml.load(content) as RawProfileConfig | null) ?? {}
+        const proxyProviders = Object.assign(
+          {},
+          parsed['proxy-providers'] ?? {},
+          mergeConfig?.['proxy-providers'] ?? {},
+          globalMergeConfig?.['proxy-providers'] ?? {},
+        )
+        const withProxyLayer = {
+          ...parsed,
+          'proxy-providers': proxyProviders,
+          proxies: applySequenceLayer(parsed.proxies, proxiesSeq),
+        }
+        const withTemplate = applyDefaultRuleTemplateForDisplay(
+          withProxyLayer,
+          verge?.default_rule_template,
+        )
+        const effective = {
+          ...withTemplate,
+          'proxy-groups': applySequenceLayer(
+            withTemplate['proxy-groups'],
+            groupsSeq,
+          ),
+        }
+        return parseProfileGroups(effective)
+      } catch (error) {
+        console.error('Failed to read subscription profile:', item.uid, error)
+        return []
+      }
+    },
+    [verge?.default_rule_template],
+  )
 
   useEffect(() => {
     const root = document.documentElement

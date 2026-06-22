@@ -1,6 +1,10 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { DeleteForeverRounded, UndoRounded } from '@mui/icons-material'
+import {
+  DeleteForeverRounded,
+  EditRounded,
+  UndoRounded,
+} from '@mui/icons-material'
 import {
   Box,
   IconButton,
@@ -15,10 +19,11 @@ interface Props {
   type: 'prepend' | 'original' | 'delete' | 'append'
   group: IProxyGroupConfig
   onDelete: () => void
+  onEdit?: () => void
 }
 
 export const GroupItem = (props: Props) => {
-  const { type, group, onDelete } = props
+  const { type, group, onDelete, onEdit } = props
   const sortable = type === 'prepend' || type === 'append'
 
   const {
@@ -128,6 +133,11 @@ export const GroupItem = (props: Props) => {
           },
         }}
       />
+      {onEdit && sortable && (
+        <IconButton onClick={onEdit}>
+          <EditRounded />
+        </IconButton>
+      )}
       <IconButton onClick={onDelete}>
         {type === 'delete' ? <UndoRounded /> : <DeleteForeverRounded />}
       </IconButton>

@@ -344,7 +344,6 @@ async fn process_profile_items(
     mut result_map: HashMap<String, ResultLog>,
     rules_item: ChainItem,
     proxies_item: ChainItem,
-    groups_item: ChainItem,
     merge_item: ChainItem,
     script_item: ChainItem,
     profile_name: &String,
@@ -355,10 +354,6 @@ async fn process_profile_items(
 
     if let ChainType::Proxies(proxies) = proxies_item.data {
         config = use_seq(proxies, config, "proxies");
-    }
-
-    if let ChainType::Groups(groups) = groups_item.data {
-        config = use_seq(groups, config, "proxy-groups");
     }
 
     if let ChainType::Merge(merge) = merge_item.data {
@@ -638,7 +633,6 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
         result_map,
         rules_item,
         proxies_item,
-        groups_item,
         merge_item,
         script_item,
         &profile_name,
@@ -650,6 +644,14 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
         default_rule_template.as_deref(),
         default_rule_template_extra_rules.as_deref(),
     );
+
+    // 代理组增强层应作用于“基础代理组”之后：
+    // - remote 订阅的原始代理组保持只读，只通过 delete 隐藏；
+    // - local/无规则订阅由默认规则模板生成的代理组同样作为基础层；
+    // - 用户新增的 prepend/append 代理组围绕最终基础层插入。
+    if let ChainType::Groups(groups) = groups_item.data {
+        config = use_seq(groups, config, "proxy-groups");
+    }
 
     // merge default clash config
     let config = merge_default_config(
