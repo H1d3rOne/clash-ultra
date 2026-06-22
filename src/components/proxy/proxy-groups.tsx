@@ -51,6 +51,7 @@ import { debugLog } from '@/utils/debug'
 import { ScrollTopButton } from '../layout/scroll-top-button'
 
 import { ProxyChain } from './proxy-chain'
+import { ProxyGroupBuilderDrawer } from './proxy-group-builder-drawer'
 import {
   DEFAULT_HOVER_DELAY,
   ProxyGroupNavigator,
@@ -80,6 +81,10 @@ interface Props {
     group: IProxyGroupItem,
     proxy: IProxyItem,
   ) => void | Promise<void>
+  groupBuilderOpen?: boolean
+  groupBuilderProfile?: IProfileItem
+  onGroupBuilderClose?: () => void
+  onGroupBuilderSaved?: (groupName: string) => void | Promise<void>
   onProfileContentChanged?: () => void | Promise<void>
 }
 
@@ -274,6 +279,10 @@ export const ProxyGroups = (props: Props) => {
     readOnly = false,
     skipSelectionSave = false,
     chainLayout = 'drawer',
+    groupBuilderOpen = false,
+    groupBuilderProfile,
+    onGroupBuilderClose,
+    onGroupBuilderSaved,
     onProxySelected,
     onProfileContentChanged,
   } = props
@@ -1069,8 +1078,35 @@ export const ProxyGroups = (props: Props) => {
     />
   )
 
+  const handleGroupBuilderSaved = useStableCallback(
+    async (groupName: string) => {
+      if (onGroupBuilderSaved) {
+        await onGroupBuilderSaved(groupName)
+      } else {
+        await onProfileContentChanged?.()
+      }
+      await onProxies()
+    },
+  )
+
+  const groupBuilderDrawer = (
+    <ProxyGroupBuilderDrawer
+      open={groupBuilderOpen}
+      groupsUid={groupBuilderProfile?.option?.groups}
+      profileName={groupBuilderProfile?.name || groupBuilderProfile?.uid}
+      availableGroups={availableGroups}
+      onClose={onGroupBuilderClose ?? (() => undefined)}
+      onSaved={handleGroupBuilderSaved}
+    />
+  )
+
   if (mode === 'direct') {
-    return <BaseEmpty textKey="proxies.page.messages.directMode" />
+    return (
+      <>
+        <BaseEmpty textKey="proxies.page.messages.directMode" />
+        {groupBuilderDrawer}
+      </>
+    )
   }
 
   if (isChainMode) {
@@ -1209,6 +1245,7 @@ export const ProxyGroups = (props: Props) => {
 
       {renderProxyList('calc(100% - 14px)')}
       <ScrollTopButton show={showScrollTop} onClick={scrollToTop} />
+      {groupBuilderDrawer}
     </div>
   )
 }

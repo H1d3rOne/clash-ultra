@@ -1,4 +1,5 @@
-import { alpha, Box, Tab, Tabs } from '@mui/material'
+import { AddRounded } from '@mui/icons-material'
+import { alpha, Box, Button, Tab, Tabs, Tooltip } from '@mui/material'
 import yaml from 'js-yaml'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +13,7 @@ import {
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import { readProfileFile } from '@/services/cmds'
+import { enhanceProfiles, readProfileFile } from '@/services/cmds'
 import { UNIVERSAL_RECOMMENDED_RULE_TEMPLATE } from '@/utils/default-rule-template'
 
 type RawProfileConfig = {
@@ -297,6 +298,7 @@ const ProxyPage = () => {
   const [profileGroupsMap, setProfileGroupsMap] = useState<
     Record<string, IProxyGroupItem[]>
   >({})
+  const [groupBuilderOpen, setGroupBuilderOpen] = useState(false)
 
   const normalizedMode = clashConfig?.mode?.toLowerCase()
   const currentMode =
@@ -631,6 +633,20 @@ const ProxyPage = () => {
     : useRuntimeGroups
       ? (currentProfile ?? activeProfile)
       : activeProfile
+  const activeProfileForGroupBuilder =
+    activeView?.type === 'profile'
+      ? activeView.profile
+      : !showProfileTabs && proxyViews[0]?.type === 'profile'
+        ? proxyViews[0].profile
+        : undefined
+  const canBuildProxyGroup = Boolean(
+    activeProfileForGroupBuilder?.option?.groups,
+  )
+  const groupBuilderDisabledReason = !activeProfileForGroupBuilder
+    ? '请先切换到订阅 Tab'
+    : !activeProfileForGroupBuilder.option?.groups
+      ? '当前订阅缺少代理组增强层'
+      : ''
 
   const handleProfileContentChanged = useCallback(async () => {
     if (!activeProfileForNodeAction) return
@@ -676,6 +692,21 @@ const ProxyPage = () => {
     [activeView, mutateVerge, patchVerge, verge?.port_proxies],
   )
 
+  const handleGroupBuilderSaved = useCallback(async () => {
+    if (!activeProfileForGroupBuilder) return
+
+    if (activeProfileForGroupBuilder.uid === currentProfileUid) {
+      await enhanceProfiles()
+      return
+    }
+
+    const groups = await loadProfileGroups(activeProfileForGroupBuilder)
+    setProfileGroupsMap((prev) => ({
+      ...prev,
+      [activeProfileForGroupBuilder.uid]: groups,
+    }))
+  }, [activeProfileForGroupBuilder, currentProfileUid, loadProfileGroups])
+
   return (
     <BasePage
       full
@@ -684,6 +715,25 @@ const ProxyPage = () => {
       title={t('layout.components.navigation.tabs.proxies')}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Tooltip
+            title={
+              canBuildProxyGroup
+                ? '给当前订阅 Tab 新增代理组'
+                : groupBuilderDisabledReason
+            }
+          >
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<AddRounded />}
+                disabled={!canBuildProxyGroup}
+                onClick={() => setGroupBuilderOpen(true)}
+              >
+                新增代理组
+              </Button>
+            </span>
+          </Tooltip>
           <ProviderButton />
         </Box>
       }
@@ -763,6 +813,10 @@ const ProxyPage = () => {
               activeView?.type === 'profile' && !useRuntimeGroups,
             )}
             skipSelectionSave={activeView?.type === 'port'}
+            groupBuilderOpen={groupBuilderOpen}
+            groupBuilderProfile={activeProfileForGroupBuilder}
+            onGroupBuilderClose={() => setGroupBuilderOpen(false)}
+            onGroupBuilderSaved={handleGroupBuilderSaved}
             onProxySelected={
               activeView?.type === 'port'
                 ? handlePortViewProxySelected
