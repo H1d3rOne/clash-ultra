@@ -51,7 +51,7 @@ import {
   selectNodeForGroup,
 } from 'tauri-plugin-mihomo-api'
 
-import { BaseDialog, BasePage, DialogRef } from '@/components/base'
+import { BaseDialog, BasePage, DialogRef, TooltipIcon } from '@/components/base'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyChain } from '@/components/proxy/proxy-chain'
 import { ProxyHead } from '@/components/proxy/proxy-head'
@@ -2149,9 +2149,11 @@ const PortsPage = () => {
         {t('proxies.page.actions.toggleChain')}
       </Button>
       {isPortProxyTabActive && (
-        <Typography variant="caption" color="text.secondary">
-          顶层保持规则；每个端口可单独切换规则/全局/直连
-        </Typography>
+        <TooltipIcon
+          title="顶层保持规则；每个端口可单独切换规则/全局/直连"
+          aria-label="端口代理模式说明"
+          sx={{ opacity: 0.7, ml: -0.5, flexShrink: 0 }}
+        />
       )}
     </Box>
   )

@@ -7,6 +7,7 @@ import {
   BaseEmpty,
   BasePage,
   BaseSearchBox,
+  TooltipIcon,
   VirtualList,
   type DialogRef,
   type VirtualListHandle,
@@ -78,6 +79,11 @@ const RulesPage = () => {
             {t('rules.page.defaultRuleTemplate.trigger')}
           </Button>
           <ProviderButton />
+          <TooltipIcon
+            title="用于订阅不带规则时生成可用规则；规则集合为模板里的 RULE-SET 提供本地数据。"
+            aria-label="规则模板和规则集合说明"
+            sx={{ opacity: 0.7, ml: -0.5, flexShrink: 0 }}
+          />
         </Box>
       }
     >
