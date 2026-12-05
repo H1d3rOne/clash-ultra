@@ -4,6 +4,60 @@ const BUILTIN_RULESET_BASE_PATH = './ruleset/builtin/loyalsoldier'
 const LOYALSOLDIER_RULESET_BASE_URL =
   'https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release'
 
+// 内置 DNS 兜底配置，与 DNS 覆写（dns_config.yaml）的 dns 段保持一致。
+// 无规则 local / remote 订阅套用默认规则模板时一并注入，使这类订阅
+// 在「DNS 覆写」开关未打开时也有一份完整、可控的 DNS 配置。
+// 注意：订阅自带 dns 时模板合并不覆盖；DNS 覆写开关打开时会强制覆盖本配置。
+const BUILTIN_DNS_CONFIG = `dns:
+  enable: true
+  listen: :53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - '*.arpa'
+  - time.*.com
+  - ntp.*.com
+  - time.*.com
+  - +.market.xiaomi.com
+  - localhost.ptlogin2.qq.com
+  - '*.msftncsi.com'
+  - www.msftconnecttest.com
+  default-nameserver:
+  - system
+  - 223.6.6.6
+  - 8.8.8.8
+  - 2400:3200::1
+  - 2001:4860:4860::8888
+  nameserver:
+  - 8.8.8.8
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  fallback: []
+  nameserver-policy: {}
+  proxy-server-nameserver:
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  - tls://223.5.5.5
+  direct-nameserver: []
+  direct-nameserver-follow-policy: false
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+    - 240.0.0.0/4
+    - 0.0.0.0/32
+    domain:
+    - +.google.com
+    - +.facebook.com
+    - +.youtube.com`
+
 const PRIVATE_DIRECT_RULE_LINES = [
   'GEOSITE,private,全球直连',
   'DOMAIN-SUFFIX,local,全球直连',
@@ -54,7 +108,9 @@ const STANDARD_RULE_PROVIDERS = `rule-providers:
     path: ${BUILTIN_RULESET_BASE_PATH}/proxy.yaml
     interval: 86400`
 
-export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `proxy-groups:
+export const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -126,7 +182,9 @@ const STANDARD_DIRECT_REJECT_GROUPS = `  - name: 全球直连
     proxies:
       - REJECT`
 
-export const STANDARD_MANUAL_RULE_TEMPLATE = `proxy-groups:
+export const STANDARD_MANUAL_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -138,7 +196,9 @@ ${STANDARD_RULE_PROVIDERS}
 ${STANDARD_SPLIT_RULES}
 `
 
-export const STANDARD_MANUAL_AUTO_RULE_TEMPLATE = `proxy-groups:
+export const STANDARD_MANUAL_AUTO_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 自动选择
     type: url-test
     proxies:
@@ -162,7 +222,9 @@ ${STANDARD_RULE_PROVIDERS}
 ${STANDARD_SPLIT_RULES}
 `
 
-export const STANDARD_AUTO_RULE_TEMPLATE = `proxy-groups:
+export const STANDARD_AUTO_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 节点选择
     type: url-test
     proxies:
@@ -179,7 +241,9 @@ ${STANDARD_RULE_PROVIDERS}
 ${STANDARD_SPLIT_RULES}
 `
 
-export const STANDARD_FALLBACK_RULE_TEMPLATE = `proxy-groups:
+export const STANDARD_FALLBACK_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 节点选择
     type: fallback
     proxies:
@@ -195,7 +259,9 @@ ${STANDARD_RULE_PROVIDERS}
 ${STANDARD_SPLIT_RULES}
 `
 
-export const STANDARD_LOAD_BALANCE_RULE_TEMPLATE = `proxy-groups:
+export const STANDARD_LOAD_BALANCE_RULE_TEMPLATE = `${BUILTIN_DNS_CONFIG}
+
+proxy-groups:
   - name: 节点选择
     type: load-balance
     proxies:

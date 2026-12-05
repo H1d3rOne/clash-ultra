@@ -347,25 +347,25 @@ const HomePage = () => {
       ),
       renderCard(
         'test',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={<Skeleton variant="rectangular" height={120} />}>
           <LazyTestCard />
         </Suspense>,
       ),
       renderCard(
         'ip',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={<Skeleton variant="rectangular" height={120} />}>
           <LazyIpInfoCard />
         </Suspense>,
       ),
       renderCard(
         'clashinfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={<Skeleton variant="rectangular" height={120} />}>
           <LazyClashInfoCard />
         </Suspense>,
       ),
       renderCard(
         'systeminfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
+        <Suspense fallback={<Skeleton variant="rectangular" height={120} />}>
           <LazySystemInfoCard />
         </Suspense>,
       ),

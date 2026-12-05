@@ -1,5 +1,6 @@
 use super::CmdResult;
 use super::StringifyErr as _;
+use crate::cmd::save_profile::profile_affects_runtime;
 use crate::cmd::validate::{ValidationNoticeTarget, handle_validation_notice};
 use crate::utils::window_manager::WindowManager;
 use crate::{
@@ -203,7 +204,13 @@ pub async fn create_profile(item: PrfItem, file_data: Option<String>) -> CmdResu
 #[tauri::command]
 pub async fn update_profile(index: String, option: Option<PrfOption>) -> CmdResult {
     match feat::update_profile(&index, option.as_ref(), true, true, true).await {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            // 订阅更新会重写配置文件，双模式订阅还会重建节点副本。
+            // 通知前端使所有读取点失效：节点页按 active_file 重新解析代理组，
+            // 避免刷新后仍持有旧缓存（表现为代理组为空）。
+            handle::Handle::notify_profile_changed(&index);
+            Ok(())
+        }
         Err(e) => {
             logging!(error, Type::Cmd, "{}", e);
             Err(e.to_string().into())
@@ -419,6 +426,103 @@ pub async fn patch_profile(index: String, profile: PrfItem) -> CmdResult {
     Ok(())
 }
 
+/// 开启订阅的双模式（建立仅有节点的副本）
+#[tauri::command]
+pub async fn convert_to_dual_mode(index: String) -> CmdResult {
+    // 双模式是订阅配置自身的属性；只有影响当前运行配置时才需要重载内核
+    let affects_runtime = {
+        let profiles = Config::profiles().await;
+        let profiles_arc = profiles.latest_arc();
+        profile_affects_runtime(&profiles_arc, &index).await
+    };
+    match feat::convert_to_dual_mode(&index).await {
+        Ok(_) => {
+            if affects_runtime {
+                match CoreManager::global().update_config_forced().await {
+                    Ok(outcome) if outcome.is_valid() => {
+                        handle::Handle::refresh_clash();
+                    }
+                    Ok(outcome) => return Err(outcome.to_string().into()),
+                    Err(e) => return Err(e.to_string().into()),
+                }
+            }
+            // 形态变化必须让前端所有读取点同步：订阅列表刷新 active_variant，
+            // 节点页缓存失效后按 active_file 重新解析代理组。
+            // 该通知与是否重合成内核无关，两条分支都要发。
+            handle::Handle::notify_profile_changed(&index);
+            Ok(())
+        }
+        Err(e) => {
+            logging!(error, Type::Cmd, "[双模式] 开启失败: {e}");
+            Err(e.to_string().into())
+        }
+    }
+}
+
+/// 切换订阅的双模式形态（原配置 <-> 节点副本）
+#[tauri::command]
+pub async fn switch_dual_mode(index: String) -> CmdResult {
+    // 双模式是订阅配置自身的属性；只有影响当前运行配置时才需要重载内核
+    let affects_runtime = {
+        let profiles = Config::profiles().await;
+        let profiles_arc = profiles.latest_arc();
+        profile_affects_runtime(&profiles_arc, &index).await
+    };
+    match feat::switch_dual_mode(&index).await {
+        Ok(_) => {
+            if affects_runtime {
+                match CoreManager::global().update_config_forced().await {
+                    Ok(outcome) if outcome.is_valid() => {
+                        handle::Handle::refresh_clash();
+                    }
+                    Ok(outcome) => return Err(outcome.to_string().into()),
+                    Err(e) => return Err(e.to_string().into()),
+                }
+            }
+            // 形态变化必须让前端所有读取点同步：订阅列表刷新 active_variant，
+            // 节点页缓存失效后按 active_file 重新解析代理组。
+            // 该通知与是否重合成内核无关，两条分支都要发。
+            handle::Handle::notify_profile_changed(&index);
+            Ok(())
+        }
+        Err(e) => {
+            logging!(error, Type::Cmd, "[双模式] 切换失败: {e}");
+            Err(e.to_string().into())
+        }
+    }
+}
+
+/// 关闭订阅的双模式（删除节点副本，回到原配置）
+#[tauri::command]
+pub async fn disable_dual_mode(index: String) -> CmdResult {
+    // 关闭前先判断：若该订阅影响当前运行配置，关闭后需重合成内核
+    let affects_runtime = {
+        let profiles = Config::profiles().await;
+        let profiles_arc = profiles.latest_arc();
+        profile_affects_runtime(&profiles_arc, &index).await
+    };
+    match feat::disable_dual_mode(&index).await {
+        Ok(_) => {
+            if affects_runtime {
+                match CoreManager::global().update_config_forced().await {
+                    Ok(outcome) if outcome.is_valid() => {
+                        handle::Handle::refresh_clash();
+                    }
+                    Ok(outcome) => return Err(outcome.to_string().into()),
+                    Err(e) => return Err(e.to_string().into()),
+                }
+            }
+            // 关闭后卡片要隐藏切换按钮、节点页缓存要按原配置重新解析，两条分支都通知。
+            handle::Handle::notify_profile_changed(&index);
+            Ok(())
+        }
+        Err(e) => {
+            logging!(error, Type::Cmd, "[双模式] 关闭失败: {e}");
+            Err(e.to_string().into())
+        }
+    }
+}
+
 /// 查看配置文件
 #[tauri::command]
 pub async fn view_profile(index: String) -> CmdResult {
@@ -427,8 +531,7 @@ pub async fn view_profile(index: String) -> CmdResult {
     let file = profiles_ref
         .get_item(&index)
         .stringify_err()?
-        .file
-        .as_ref()
+        .active_file()
         .ok_or("the file field is null")?;
 
     let path = dirs::app_profiles_dir().stringify_err()?.join(file.as_str());
@@ -446,12 +549,30 @@ pub async fn read_profile_file(index: String) -> CmdResult<String> {
         let profiles = Config::profiles().await;
         let profiles_ref = profiles.latest_arc();
         PrfItem {
-            file: profiles_ref.get_item(&index).stringify_err()?.file.to_owned(),
+            file: Some(
+                profiles_ref
+                    .get_item(&index)
+                    .stringify_err()?
+                    .active_file()
+                    .ok_or("the file field is null")?
+                    .to_owned(),
+            ),
             ..Default::default()
         }
     };
     let data = item.read_file().await.stringify_err()?;
     Ok(data)
+}
+
+/// 判断订阅是否自带规则（供前端决定是否显示"使用默认规则"入口）
+#[tauri::command]
+pub async fn profile_has_rules(index: String) -> CmdResult<bool> {
+    let profiles = Config::profiles().await;
+    let profiles_ref = profiles.latest_arc();
+    let Ok(item) = profiles_ref.get_item(&index) else {
+        return Ok(false);
+    };
+    Ok(feat::profile_has_rules(&profiles_ref, item).await)
 }
 
 /// 获取下一次更新时间

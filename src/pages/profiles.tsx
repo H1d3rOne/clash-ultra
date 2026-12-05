@@ -131,30 +131,35 @@ const normalizeClipboardSubscriptionUrl = (value: string) => {
 }
 
 const getClipboardSubscriptionUrl = (text: string) => {
-  const trimmed = text.trim()
-  if (!trimmed || /\s/.test(trimmed)) return null
+  // 依次检查原文与 Base64 解码后的内容：剪贴板可能直接是订阅链接，
+  // 也可能是 Base64 包裹的订阅链接。解码后若是节点 URI 或多行节点列表，
+  // 不会被识别为订阅，从而继续走本地节点配置的导入路径。
+  for (const content of getClipboardImportContents(text)) {
+    const trimmed = content.trim()
+    if (!trimmed || /\s/.test(trimmed)) continue
 
-  if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed)
-      // A bare http(s) URL in the clipboard should be treated as a remote
-      // subscription. Keep credential/fragment style http proxy URIs on the
-      // local node-import path.
-      if (!parsed.username && !parsed.password && !parsed.hash) {
-        return trimmed
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed)
+        // 带账号/密码/fragment 的 http(s) URI 属于节点（http/socks 代理），不是订阅
+        if (!parsed.username && !parsed.password && !parsed.hash) {
+          return trimmed
+        }
+      } catch {
+        // 不是合法 URL，继续检查下一个候选
       }
-    } catch {
-      return null
+      continue
     }
-  }
 
-  if (/^(?:clash|clash-ultra):\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed)
-      const rawUrl = parsed.searchParams.get('url')
-      return rawUrl ? normalizeClipboardSubscriptionUrl(rawUrl) : null
-    } catch {
-      return null
+    if (/^(?:clash|clash-ultra):\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed)
+        const rawUrl = parsed.searchParams.get('url')
+        const url = rawUrl ? normalizeClipboardSubscriptionUrl(rawUrl) : null
+        if (url) return url
+      } catch {
+        // 不是合法 URL，继续检查下一个候选
+      }
     }
   }
 
@@ -825,21 +830,11 @@ const parseClipboardProxyNodes = (text: string) => {
 }
 
 const buildClipboardProfileYaml = (proxies: IProxyConfig[]) => {
-  const proxyNames = proxies.map((proxy) => proxy.name)
-  const selectGroupName = '节点选择'
-
+  // 纯节点导入只写 proxies：代理组与分流规则交给默认规则模板统一生成，
+  // 这样节点页和内核运行时都会套用完整模板（5 个代理组 + 默认规则），
+  // 而不是被一条写死的 `MATCH,节点选择` 锁成单组单规则。
   return yaml.dump(
-    {
-      proxies,
-      'proxy-groups': [
-        {
-          name: selectGroupName,
-          type: 'select',
-          proxies: [...proxyNames, 'DIRECT'],
-        },
-      ],
-      rules: [`MATCH,${selectGroupName}`],
-    },
+    { proxies },
     {
       lineWidth: -1,
       noRefs: true,
@@ -1129,9 +1124,13 @@ const ProfilePage = () => {
   )
 
   const toggleEnabledProfile = useLockFn(async (uid: string) => {
+    // 写回必须以后端原始值为基准。enabledProfileUids 是按 profileItems
+    // 过滤后的展示用数组，页面切换/刷新时部分项可能暂时缺席，用它做基准
+    // 会把这些 uid 从后端永久删掉，表现为「启用几次后又失效」。
+    const currentEnabledProfileUids = verge?.enabled_profile_uids ?? []
     const nextEnabledProfileUids = enabledProfileUidSet.has(uid)
-      ? enabledProfileUids.filter((item) => item !== uid)
-      : [...enabledProfileUids, uid]
+      ? currentEnabledProfileUids.filter((item) => item !== uid)
+      : [...new Set([...currentEnabledProfileUids, uid])]
 
     mutateVerge((prev) =>
       prev ? { ...prev, enabled_profile_uids: nextEnabledProfileUids } : prev,
@@ -1217,7 +1216,7 @@ const ProfilePage = () => {
 
         if (importedUid) {
           const nextEnabledProfileUids = [
-            ...new Set([...enabledProfileUids, importedUid]),
+            ...new Set([...(verge?.enabled_profile_uids ?? []), importedUid]),
           ]
           mutateVerge((prev) =>
             prev
@@ -1259,7 +1258,7 @@ const ProfilePage = () => {
       const createdUid = await createProfile(item, fileData)
       if (createdUid) {
         const nextEnabledProfileUids = [
-          ...new Set([...enabledProfileUids, createdUid]),
+          ...new Set([...(verge?.enabled_profile_uids ?? []), createdUid]),
         ]
         mutateVerge((prev) =>
           prev
@@ -1897,8 +1896,7 @@ const ProfilePage = () => {
             variant="contained"
             size="small"
             sx={(theme) => {
-              const buttonText =
-                theme.palette.mode === 'dark' ? '#061414' : '#ffffff'
+              const buttonText = theme.palette.primary.contrastText
 
               return {
                 '--ultra-readable-on-primary': buttonText,
@@ -2023,6 +2021,7 @@ const ProfilePage = () => {
                           onDelete(item.uid)
                         }
                       }}
+                      onDualModeChanged={() => void mutateProfiles()}
                       batchMode={batchMode}
                       isSelected={selectedProfiles.has(item.uid)}
                       onSelectionChange={() => toggleProfileSelection(item.uid)}

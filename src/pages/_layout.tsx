@@ -489,21 +489,14 @@ const Layout = () => {
           {/* 内容面板 */}
           <Box
             className="flux-main"
-            sx={({ palette }) => {
-              const dark = palette.mode === 'dark'
-              return {
-                borderColor: alpha(
-                  dark ? '#ffffff' : '#1e2a4a',
-                  dark ? 0.1 : 0.12,
-                ),
-                backgroundColor: dark
-                  ? alpha('#0d1126', 0.42)
-                  : alpha('#ffffff', 0.5),
-                boxShadow: dark
-                  ? '0 18px 50px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.05)'
-                  : '0 14px 40px rgba(30,42,74,.1), inset 0 1px 0 rgba(255,255,255,.6)',
-              }
-            }}
+            sx={({ palette }) => ({
+              borderColor: alpha(palette.text.primary, 0.08),
+              backgroundColor: palette.background.paper,
+              boxShadow:
+                palette.mode === 'light'
+                  ? '0 12px 32px rgba(15, 23, 42, 0.06)'
+                  : '0 16px 38px rgba(0, 0, 0, 0.24)',
+            })}
           >
             <div className="the-content">
               {diskLayers.outgoing && (
@@ -563,19 +556,17 @@ const Layout = () => {
               onContextMenu={handleMenuContextMenu}
               onPointerMove={handleDockPointerMove}
               onPointerLeave={handleDockPointerLeave}
-              sx={({ palette }) => {
-                const dark = palette.mode === 'dark'
-                return {
-                  backgroundColor: dark
-                    ? alpha('#0d1126', 0.32)
-                    : alpha('#ffffff', 0.38),
-                  border: `1px solid ${alpha(dark ? '#ffffff' : '#1e2a4a', dark ? 0.16 : 0.18)}`,
-                  // 分层阴影：贴地柔影 + 远距抬升投影，营造悬浮观感
-                  boxShadow: dark
-                    ? '0 6px 16px rgba(0,0,0,.32), 0 26px 60px -12px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.1)'
-                    : '0 6px 16px rgba(30,42,74,.1), 0 24px 54px -12px rgba(30,42,74,.28), inset 0 1px 0 rgba(255,255,255,.8)',
-                }
-              }}
+              sx={({ palette }) => ({
+                backgroundColor: alpha(
+                  palette.background.paper,
+                  palette.mode === 'light' ? 0.88 : 0.9,
+                ),
+                border: `1px solid ${alpha(palette.text.primary, 0.08)}`,
+                boxShadow:
+                  palette.mode === 'light'
+                    ? '0 12px 32px rgba(15, 23, 42, 0.08)'
+                    : '0 16px 38px rgba(0, 0, 0, 0.28)',
+              })}
             >
               {menuUnlocked ? (
                 <DndContext

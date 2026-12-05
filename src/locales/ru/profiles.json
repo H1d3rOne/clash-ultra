@@ -69,7 +69,9 @@
       "extendScript": "Изменить Script",
       "openFile": "Открыть файл",
       "update": "Обновить",
-      "updateViaProxy": "Обновить через прокси"
+      "updateViaProxy": "Обновить через прокси",
+      "enableDualMode": "Включить двойной режим",
+      "disableDualMode": "Отключить двойной режим"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Неизвестно",
         "autoUpdateDisabled": "Автообновление отключено"
       }
+    },
+    "variant": {
+      "switchToOriginal": "Переключиться на исходную конфигурацию (с правилами)",
+      "switchToCopy": "Переключиться на копию узлов (правила по умолчанию)"
     }
   },
   "modals": {

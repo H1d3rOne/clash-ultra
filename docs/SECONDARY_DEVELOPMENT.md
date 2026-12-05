@@ -856,6 +856,7 @@ pub rule_template_items: Option<Vec<IRuleTemplateItem>>;
 pub enable_auto_light_weight_mode: Option<bool>;
 pub auto_light_weight_minutes: Option<u64>;
 pub enable_ui_lightweight_optimizations: Option<bool>;
+pub subscription_user_agent: Option<String>;
 ```
 
 字段说明：
@@ -868,6 +869,7 @@ pub enable_ui_lightweight_optimizations: Option<bool>;
 - `port_proxies[].selected`：端口代理自己的代理组选择状态，`name` / `now` 使用运行时端口级名称，避免污染订阅自身的 `profiles.current.selected`。
 - `enable_auto_light_weight_mode` / `auto_light_weight_minutes`：窗口关闭后自动进入轻量模式的开关与延迟。
 - `enable_ui_lightweight_optimizations`：UI 轻量优化开关，默认 `true`，控制前端高频刷新、连接数据摘要和部分非必要动效，不影响代理核心功能。
+- `subscription_user_agent`：全局订阅 User-Agent。设置后作为所有订阅拉订阅时的 UA fallback（订阅级 UA 优先于它），详见第 23 章。
 
 相关文件：
 
@@ -1188,3 +1190,370 @@ ultra-mihomo-alpha
 - 历史更新日志 `docs/Changelog.history.md` 中的旧项目记录。
 
 已清理用户可见 README/docs 中的旧项目致谢条目、上游推广段落、发布通知中的旧推广域名，以及托盘/页面版本字段中的 `vergeVersion` 内部 key，统一改为 `appVersion`；设置页 i18n 分组从 `settings.components.verge` 改为 `settings.components.app`。旧上游配置文件名和旧核心名迁移兼容已移除。
+
+
+## 22. 双模式（原配置 + 节点副本）
+
+### 目标
+
+让用户可以对**任意自带规则的订阅**（local 或 remote）一键开启双模式：保留原配置不动，同时建立一个**只有节点、不带规则**的副本。开启后可以用卡片上的两个反向箭头按钮在两个形态间自由切换。
+
+判断标准只有一个：**订阅最终配置里有没有 `rules`**（原始文件 + rules seq 覆盖层合并后非空）。无规则的订阅本来就在用默认模板，无需也不允许开启双模式。
+
+### 核心原理：切换的本质是"换源文件"，不是"改规则"
+
+理解双模式的关键是：**它不改写任何规则，也不修改 enhance 合成链，只是在读取订阅时多了一次"选文件"的动作。**
+
+这套机制能成立，依赖项目已有的一个既定行为——`ensure_default_rule_template_with_template()`：
+
+- 当 enhance 合成时检测到**最终配置里没有 `rules`**，就自动套用默认三态规则模板（节点选择 / 自动选择 / 故障转移 / 全球直连 / 全球拦截，自带 rule-providers）。
+- 因此，只要准备一份"只有节点、没有 rules"的 YAML，让它参与正常合成，就自然得到"默认三态规则"形态，无需任何额外开关。
+
+于是双模式被拆成两件独立的事：
+
+1. **造一个无规则文件**：节点副本（`<uid>.nodes.yaml`），只保留 `proxies` + `proxy-providers`。
+2. **决定读哪个文件**：原文件 → 原规则体系；副本文件 → 无 rules → 合成时自动套默认模板。
+
+切换形态 = 把读取指针从原文件挪到副本文件，除此之外什么都不做。这也是为什么它能做到"随时切回、两边节点同源"——因为规则从未被破坏，只是切换了输入。
+
+### 数据模型
+
+`PrfItem` 新增两个可选字段：
+
+| 字段 | 含义 |
+|---|---|
+| `variant_file: Option<String>` | 节点副本文件名。存在即表示已开启双模式 |
+| `active_variant: Option<String>` | 当前形态：`None` = 原配置，`Some("copy")` = 节点副本 |
+
+前端对应 `IProfileItem.variant_file` / `active_variant`。旧数据缺省为未开启，完全兼容。
+
+关键读取入口是 `PrfItem::active_file()`：
+
+```rust
+pub fn active_file(&self) -> Option<&String> {
+    if self.is_copy_active() {              // active_variant == Some("copy")
+        self.variant_file.as_ref().or(self.file.as_ref())  // 副本优先，缺失时兜底原文件
+    } else {
+        self.file.as_ref()                  // 原配置
+    }
+}
+```
+
+所有"读订阅内容"的路径统一走它，这是形态切换能一处生效的根本保证：
+
+- `config/profiles.rs current_mapping()`：主页当前配置
+- `config/config.rs read_profile_mapping()`：端口代理订阅
+- `cmd/profile.rs read_profile_file()` / `view_profile()`：节点页代理组、查看/编辑页
+- `cmd/save_profile.rs save_profile_file()`：编辑保存也写回当前形态文件（否则会出现"编辑默认规则却改到原配置"的错位）
+
+副本由 `build_nodes_snapshot()` 从原配置提取 `proxies` + `proxy-providers` 生成，**并合并 proxies seq 覆盖层**，保证副本节点与用户当前编辑结果一致。remote 订阅更新成功后调用 `refresh_variant_snapshot()` 重建副本，保证两形态节点同源。
+
+### 命令与刷新分流
+
+后端四个命令：
+
+- `profile_has_rules(index) -> bool`：读原文件 + 合并 rules seq 层，判断 `rules` 是否非空。供前端决定是否显示「开启双模式」入口。
+- `convert_to_dual_mode(index)`：建立节点副本并写入 `variant_file`，要求订阅自带规则。**开启时默认停在原配置形态**（`active_variant = None`），开启动作本身不切换当前生效配置。
+- `switch_dual_mode(index)`：在 `None`（原配置）与 `Some("copy")`（副本）之间切换 `active_variant`。
+- `disable_dual_mode(index)`：**关闭双模式**。删除 `<uid>.nodes.yaml` 副本文件，并把 `variant_file` / `active_variant` 两个字段都显式清空为 `None`。若当前停在副本形态，关闭后 `active_file()` 自动回退到原配置文件，即"回到原配置（带规则）"。要求订阅已开启双模式。
+
+**刷新分流机制（重要）**：双模式是**订阅配置自身**的属性，与"当前正在使用哪个订阅"（`current` / `profiles.current`）无关。命令层用 `profile_affects_runtime(&profiles, &index).await` 判断该订阅是否影响当前运行配置。判断范围包括三类：
+
+1. 该订阅就是当前运行订阅（`current`）；
+2. 该订阅是 `current` 的 merge / script / rules / proxies / groups 覆盖层；
+3. **该订阅被某个启用中的端口代理选中**（`port_proxies[].subscriptionUid` / `subscriptionUids`）——这类订阅虽非 current，但会被 `read_port_proxy_subscription_configs()` 合成进内核 runtime 配置，形态变化必须重合成，否则节点页端口视图读到的 runtime 代理组仍是旧形态。
+
+分流处理：
+
+| 情况 | 处理 |
+|---|---|
+| `affects_runtime = true`（含端口代理选中的订阅） | `update_config_forced()` 强制重合成 + `refresh_clash()` 刷新内核 |
+| `affects_runtime = false` | 不碰内核（避免误伤运行中的配置） |
+
+**两个分支都会发 `notify_profile_changed(&index)`**：订阅列表据此刷新 `active_variant`、节点页缓存失效后按 `active_file()` 重新解析代理组。`refresh_clash` 事件只 revalidate runtime 类数据（getProxies 等），不含 getProfiles，所以不能替代 `notify_profile_changed`——两者缺一不可。
+
+这条链路是多次踩坑后补上的：早期无条件刷新内核会误伤运行中的配置；后来只通知不重合成，导致"端口代理选中的订阅切换形态后，订阅页显示原配置、节点页端口视图却仍是默认规则组"。现在既按"是否进入内核"精确重合成，又统一发通知保证所有读取点同步。形态本身由 `set_active_variant()` 显式写回，只有切换命令/开启命令/订阅更新恢复三处会改，访问网站等运行时行为不会改变形态。
+
+### 为什么切回原配置 / 关闭双模式曾会"卡死"：`patch!` 宏与 `None`
+
+`patch_item` 依赖 `patch!` 宏按字段逐项覆盖，但它**无法把有值字段写回 `None`**（缺省字段会被跳过）。而"切回原配置"需要把 `active_variant` 从 `Some("copy")` 写回 `None`，"关闭双模式"更要把 `variant_file` 和 `active_variant` **两个字段都清空**。
+
+解决办法是专用方法 `IProfiles::set_active_variant(uid, Option<String>)`：
+
+```rust
+pub async fn set_active_variant(&mut self, uid: &str, value: Option<String>) -> Result<()> {
+    // 显式赋值，即使 value 为 None 也写回
+    ...
+    each.active_variant = value;
+    ...
+}
+```
+
+关闭双模式需要同时清空两个字段，用 `IProfiles::clear_dual_mode(uid)`——同样是显式赋值 `each.variant_file = None; each.active_variant = None;` 后 `save_file()`。
+
+`switch_dual_mode()`、`disable_dual_mode()` 和订阅更新后的形态恢复都必须走这些专用方法，不能用 `patch_item`。这是本项目所有"需要把可选字段清空"场景的通用注意点。
+
+### 订阅更新时如何保住用户选择
+
+用户选的形态属于"主动选择"，订阅刷新/更新不应改变它。但 `perform_profile_update()` 会重写订阅 item，存在覆盖字段的风险。
+
+`update_profile()` 的处理是**先记录、后恢复**：
+
+1. 更新前记录 `(variant_file, active_variant)`；
+2. 下载写回 + `refresh_variant_snapshot()` 重建副本之后，重新读取当前形态；
+3. 若与记录不一致，用 `patch_item`（恢复 `variant_file`）+ `set_active_variant`（恢复 `active_variant`，可为 `None`）显式写回。
+
+这样无论更新走哪条路径（正常 / Clash 代理 / 系统代理），用户选的形态都能保住。
+
+### 节点页代理组为什么会跟着变：`notify_profile_changed`
+
+节点页的代理组有两条完全不同的数据源：
+
+| 订阅 | 代理组来源 |
+|---|---|
+| 当前使用的订阅 | 内核 runtime 代理组（`getProxies`） |
+| 其他订阅（双模式订阅多数属于这种） | 前端读该订阅**当前形态文件**，套默认模板模拟解析 |
+
+对非当前订阅，`switch_dual_mode()` 走的是"只发通知、不碰内核"分支。前端 `app-data-provider` 收到 `notify_profile_changed` 后 invalidate `getProfiles` → `profileItems` 更新 → `loadProfileGroups` 重新读 `active_file()` 并套模板 → 代理组随形态更新。这就是必须补发通知的原因：光改后端字段，节点页的缓存不会可靠失效。
+
+### 前端
+
+- 右键菜单（local / remote 共用同一份 `dualModeMenu`，避免本地配置开了关不掉）：自带规则、未开启双模式的主订阅显示「开启双模式」；**已开启双模式的订阅显示「关闭双模式」**。两者互斥，同一时刻只出现一个。
+- 卡片标题行：**仅已开启双模式的订阅**显示两个反向箭头（`SwapHorizRounded`）切换按钮。鼠标悬停有 tooltip：当前是原配置时提示「切换到节点副本（默认规则）」，当前是副本时提示「切换到原配置（带规则）」。按钮在副本形态下高亮为 primary。
+- 页内回调 `onDualModeChanged` 只做 `mutateProfiles()` 刷新订阅列表，**不主动碰内核**；内核刷新与否完全由上面的后端分流决定。
+- 删除订阅时同时清理 `variant_file` 指向的副本；`get_all_active_files()` 把 `variant_file` 纳入保护集合，避免文件清理误删副本。
+
+### 与"改类型 remote→local"的区别
+
+改类型是单向的"断网固化"：切断更新源、规则原样保留、不能切回。双模式是两个配置并存：订阅类型与 URL 都不变，remote 照常更新，随时一键在"原规则体系"与"默认三态规则"之间来回切换。
+
+### 相关文件
+
+- `src-tauri/src/config/prfitem.rs`（`active_file` / `is_dual_mode` / `is_copy_active`）
+- `src-tauri/src/config/profiles.rs`（`set_active_variant` / `clear_dual_mode` / `current_mapping` / `get_all_active_files`）
+- `src-tauri/src/config/config.rs`（`read_profile_mapping`）
+- `src-tauri/src/feat/profile.rs`（`profile_has_rules` / `build_nodes_snapshot` / `convert_to_dual_mode` / `switch_dual_mode` / `disable_dual_mode` / `refresh_variant_snapshot` / `update_profile` 形态保护）
+- `src-tauri/src/cmd/profile.rs`（命令 + 刷新分流 + 通知）
+- `src-tauri/src/cmd/save_profile.rs`（保存走 `active_file()`）
+- `src/components/profile/profile-item.tsx`、`src/pages/profiles.tsx`（右键入口 + 卡片按钮）
+- `src/pages/proxies.tsx`（节点页按形态解析代理组）
+- `src/types/global.d.ts`、`src/locales/*/profiles.json`
+
+## 23. 订阅 User-Agent 设置
+
+### 背景：机场凭什么认出客户端
+
+改 UA 之前先厘清"识别"这件事。机场侧（v2board / xboard 等面板，或其前置的 Cloudflare）主要靠三条独立通道判断客户端身份，UA 只是其中最容易改的一条：
+
+| 阶段 | 暴露的信息 | 本项目位置 |
+|---|---|---|
+| 拉订阅 | `clash-ultra/vX` 明文 User-Agent | `utils/network.rs` |
+| 拉订阅 | rustls 的 TLS 握手指纹（JA3/JA4）+ 固定 HTTP 头顺序 | `utils/network.rs build_client()` |
+| 测速 / 延迟测试 | `Clash-Ultra-Speed-Test/1.0` / `Clash-Ultra-Delay-Test/1.0` | `feat/clash.rs` |
+| 连节点 | Go `crypto/tls` 指纹（未设 `client-fingerprint` 时） | mihomo 内核 |
+
+所以 UA 设置解决的是"明文自报家门"这一项；TLS/HTTP 指纹不是 UA 能覆盖的（见文末边界）。
+
+### 核心机制：UA 优先级链
+
+默认 UA 是 `"clash-ultra/v{}"`，版本号来自 `env!("CARGO_PKG_VERSION")`（`Cargo.toml`，编译期写死）。它会明文出现在每一次订阅请求里。
+
+新增的 `subscription_user_agent` 让全局 UA 可配置，最终生效值按**三级优先级**决定（`utils/network.rs`，构造请求头处）：
+
+```rust
+let global_ua = Config::app_config().await.data_arc()
+    .subscription_user_agent.clone()
+    .filter(|ua| !ua.trim().is_empty());
+
+let effective_ua = user_agent                       // ① 订阅级 UA（编辑订阅单独设置）
+    .filter(|ua| !ua.trim().is_empty())
+    .or(global_ua)                                  // ② 全局 UA（本次新增的设置项）
+    .unwrap_or_else(|| default_ua);                  // ③ 默认 clash-ultra/vX
+```
+
+几个原理性要点：
+
+- **订阅级优先于全局**：某个订阅在编辑页单独填过 UA，仍以它为准；全局设置只作为 fallback，不会覆盖订阅级配置。
+- **空串 = 未设置**：`.filter(|ua| !ua.trim().is_empty())` 把空白当作未设置，因此"恢复默认"的实现就是把该项清空（写空串），而非写死默认字符串。
+- **编译期默认值**：③ 级不落盘，始终用当前版本号的 `env!` 值，所以升级版本后默认 UA 自动跟着变。
+- **该 UA 只用于拉订阅**：`build_headers()` 产物进入 `build_client()`，作用于订阅下载请求；内核连节点、测速请求各有自己的 UA，不在本设置范围内。
+
+实现上有一处 Rust 细节：不能在 `or_else` 闭包里 `await`，所以全局配置是**先同步取出 `global_ua`，再用 `or(global_ua)` 组合**。
+
+### 配置存取
+
+- 后端字段：`IVerge.subscription_user_agent: Option<String>`，位于 `config/app_config.rs`；在 `patch_verge()` 里用 `patch!(subscription_user_agent)` 注册，因此前端 `patchVerge({ subscription_user_agent })` 即可保存并落盘。
+- 前端类型：`IVergeConfig.subscription_user_agent?: string`（`src/types/global.d.ts`）。
+- 保存链路与项目其他应用配置一致：`patchVerge` → 后端 `patch_verge` → `patch!` 写字段 → 配置持久化。
+
+### 前端交互
+
+入口在「设置 → Clash Ultra 高级设置 → 订阅 User-Agent」（「当前配置」下方）。对话框 `components/setting/mods/user-agent-viewer.tsx`：
+
+- **分组下拉框**内置预设：
+  - Clash Ultra（默认 / 清空）
+  - Clash（Verge Rev、for Windows、for Android、Meta for Android、ClashX、Meta/mihomo）
+  - V2Ray（v2rayNG、v2rayN、V2rayU）
+  - sing-box（桌面、Android）
+  - Browser（Chrome / Firefox / Safari / Edge 的 Win / macOS / Android / iOS）
+  - Other（Shadowrocket、Stash）
+  - 自定义
+- **可编辑文本框**：选预设自动填入对应 UA；手动编辑则把下拉切到"自定义"；重新打开时若当前值匹配某预设会自动选中，否则显示"自定义"。
+- **恢复默认**：清空文本框（写空串），回到 ③ 级默认值。
+- 预设里的版本号是有代表性的固定值，需要别的版本直接在文本框改。
+- 多语言：13 个语言的 `settings.json` 在 `modals.userAgent` 下新增 `defaultOption` / `customOption` / `customGroup` 等文案，并用 `scripts/generate-i18n-keys.mjs` 重新生成 i18n 类型。
+
+### 边界与后续
+
+UA 只是一层"弱指纹"，且是可伪造的字符串。如果把 UA 换成 Chrome，但握手仍是 rustls 的 JA3/JA4、HTTP/2 SETTINGS 仍是 reqwest 默认序列，Cloudflare 一类前置仍然能识别为"非浏览器客户端"。
+
+若后续需要更彻底的伪装，方向是给订阅请求加浏览器式 TLS/HTTP2 指纹（如切换 TLS 后端或用 utls 类库控制 ClientHello），但这属于 HTTP 客户端层改造，与 UA 配置相互独立。
+
+### 相关文件
+
+- `src-tauri/src/config/app_config.rs`（`subscription_user_agent` 字段 + `patch_verge`）
+- `src-tauri/src/utils/network.rs`（UA 优先级链 + `build_client`）
+- `src/types/global.d.ts`
+- `src/components/setting/mods/user-agent-viewer.tsx`
+- `src/components/setting/setting-app-advanced.tsx`（入口）
+- `src/locales/*/settings.json`
+
+## 24. 默认规则模板内置 DNS 配置
+
+导入的 `local` 配置和**不带规则的 `remote` 订阅**本身没有 `dns:` 段。为了让这类订阅在「DNS 覆写」开关未打开时也有一份完整、可控的 DNS 配置，内置默认规则模板自带了一份 DNS 配置，并与 DNS 覆写（`dns_config.yaml`）的 `dns` 段保持一致。
+
+### 背景与问题
+
+DNS 在本项目有两条来源：
+
+| 来源 | 配置位置 | 生效条件 |
+| --- | --- | --- |
+| 订阅自带 DNS | 订阅 YAML 的 `dns:` 段 | 订阅文件本身带 dns |
+| DNS 覆写 | `dns_config.yaml` 的 `dns` 段 | 「设置 → Clash」的 `enable_dns_settings` 开关打开 |
+
+纯节点 local 配置和无规则 remote 订阅两条都没有：既不带 dns，覆写开关也可能没开，导致运行时配置完全没有 dns 段，DNS 解析全靠内核默认值兜底——不可控。修复方式是把 DNS 配置作为**模板的一部分**随默认规则模板一起注入。
+
+### 机制与优先级
+
+内置 DNS 配置（fake-ip 模式，含 `nameserver` / `proxy-server-nameserver` / `fallback-filter` 等）以共享常量的形式存在于前后端两份内置模板中：
+
+- 前端：`src/utils/default-rule-template.ts` 的 `BUILTIN_DNS_CONFIG`，被 6 个导出模板通过 `${BUILTIN_DNS_CONFIG}` 插值引用（模板编辑器看到的预设即含 dns）。
+- 后端：`src-tauri/src/utils/subscription.rs` 的 `DEFAULT_RULE_TEMPLATE` 与 `UNIVERSAL_RECOMMENDED_RULE_TEMPLATE` 两个常量内联同一份 dns 段。
+
+注入发生在 `ensure_default_rule_template_with_template()`（无规则订阅套用默认模板的入口）。三层优先级从高到低：
+
+1. **DNS 覆写开关**（最高）：`enhance/mod.rs` 的 `apply_dns_settings()` 在合成末期执行，开关打开时用 `dns_config.yaml` **强制 `insert` 覆盖** dns。
+2. **订阅自带 dns**：模板合并走 `merge_default_rule_template()` 的 `config.entry(key).or_insert(value)`，已有 dns 则保留，不被模板覆盖。
+3. **内置 dns 兜底**（最低）：`ensure_builtin_dns()` 从内置推荐模板解析出 dns 段，在套模板后若配置仍无 dns 则补入。
+
+`ensure_builtin_dns()` 这一层专门解决**老用户升级**：已持久化的 `default_rule_template` 是一份旧模板快照（不带 dns），增强时优先用它而非代码里的新模板常量，光更新内置模板常量对老配置无效。兜底层不挑模板来源，内置常量、旧快照、自定义模板都能补齐 dns。
+
+**作用范围**：只对无规则订阅（以及剪贴板导入的占位单组配置，见第 22 章）生效。自带 `rules` 的订阅在 `ensure_default_rule_template_with_template()` 里提前返回，不会被注入 dns，尊重其原有配置。
+
+### 关键代码
+
+| 文件 | 作用 |
+| --- | --- |
+| `src/utils/default-rule-template.ts` | 前端 6 个内置模板统一插值 `BUILTIN_DNS_CONFIG`，模板编辑器可见 |
+| `src-tauri/src/utils/subscription.rs` | 后端两个模板常量内联 dns；`ensure_builtin_dns()` 兜底；4 个相关单元测试 |
+| `src-tauri/src/enhance/mod.rs` | `apply_dns_settings()` 在末期强制覆盖，保证 DNS 覆写开关优先级最高 |
+
+### 验证要点
+
+- 剪贴板导入多节点 → 节点页 5 个默认代理组，且运行时配置 `clash-ultra.yaml` 含 `dns:` 段（fake-ip）。
+- 老用户配置（保存的旧模板快照无 dns）重新合成后同样补上 dns。
+- 订阅自带 dns 时，模板不覆盖其 dns。
+- 打开 DNS 覆写开关后，dns 被 `dns_config.yaml` 内容覆盖。
+- 单元测试：`cargo test --no-default-features --features ultra-dev subscription::tests`（含 `builtin_templates_contain_dns_config`、`pure_node_profile_gets_dns_with_default_template`、`placeholder_clipboard_profile_gets_dns_with_default_template`、`stale_template_snapshot_still_gets_dns`）。
+
+## 25. 单独添加协议节点（待开发）
+
+> **状态：待开发。** 本章先记录现状与拟议方案，功能实现后需补充实际入口、交互与机制说明。
+
+### 目标
+
+提供一个**手动添加单个节点**的入口：选择协议、填写参数、保存后把节点并入指定订阅配置，而不是只能靠剪贴板批量导入或手工改 YAML。
+
+### 现状
+
+目前**没有**手动表单式的"添加节点"功能，只有两条间接路径：
+
+1. **剪贴板导入节点**（订阅页「从剪贴板导入节点」按钮）
+   - 支持单行/多行节点 URI、Base64、完整 YAML、订阅链接。
+   - 解析后是**新建一个独立的 local 配置**（`buildClipboardProfileYaml()` → `createProfile()`），自动加入启用池并切换到新配置；不是往已有订阅里追加节点。
+   - 代码位置：`src/pages/profiles.tsx`、`src/utils/uri-parser/*`。
+2. **编辑配置页直接改 YAML**：`src/components/profile/editor-viewer.tsx` 手工往 `proxies:` 写节点，无表单辅助。
+
+### 可复用基础
+
+- `src/utils/uri-parser/` 已实现 13 种协议的 URI 解析，可直接复用做"URI 粘贴即解析"或作为表单生成的 URI 反向校验：
+  `ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`/`hy`、`hysteria2`/`hy2`、`tuic`、`wireguard`/`wg`、`http`/`https`、`socks5`/`socks`。
+- `src/pages/profiles.tsx` 的 `buildClipboardProfileYaml()` / `parseClipboardProxyNodes()` 可复用为节点序列化逻辑。
+- 配置保存走 `createProfile` / `patchProfile`，落盘由后端处理。
+
+### 待定设计点
+
+开发前需明确以下几点（当前尚未决策）：
+
+- **入口位置**：节点页（按订阅 tab 添加）还是订阅页卡片右键菜单。
+- **目标配置**：加入当前订阅、指定订阅，还是允许选择；双模式订阅下写入哪个形态文件（原配置 / `active_file()` 当前形态 / 两者同步）。
+- **是否支持编辑/删除已有节点**：只做新增，还是做成完整的节点 CRUD。
+- **参数表单范围**：每种协议需要哪些字段（地址、端口、密码、UUID、TLS、传输层、obfs、Reality 参数等），是否提供"高级参数"折叠区。
+- **与运行时关系**：添加后是否需要重合成内核 + 刷新，是否沿用双模式章节的 `profile_affects_runtime` 分流规则。
+- **多语言**：13 个语言的表单标签与提示文案。
+
+### 开发后需补充
+
+- 实际入口与交互流程。
+- 数据写入路径（前端序列化 → 后端命令 → 落盘文件）。
+- 刷新/通知机制。
+- 相关文件清单与验收要点。
+
+
+---
+
+## 26. 未绑定订阅的节点预设
+
+### 背景
+
+端口代理模式下，节点页只为"被启用端口代理引用的订阅"显示端口视图，其余启用订阅显示普通订阅视图。这些普通订阅的配置没有加载进内核运行时，因此曾经被设为只读，无法选择节点。为了让用户能提前为这些订阅选好出口，新增"预设节点"能力：点击只记录到订阅自身，等该订阅被激活或绑定到端口代理时再生效。
+
+### 存储与数据流
+
+复用已有字段 **不做 schema 变更**：每个 `PrfItem.selected`（`{ name, now }[]`）本来就是"该订阅 select 组的选择"。前端 `patchProfile(uid, { selected })` 写入任意订阅，后端 `patch_item()` 的 `patch!(each, item, selected)` 落盘。
+
+三种落地场景：
+
+| 场景 | 数据来源 | 选择写入 | 生效路径 |
+| --- | --- | --- | --- |
+| 当前订阅 / 单个订阅 | 内核运行组 | `persistSelection()` → `current.selected` + 内核 API | 实时；重启由 `restore_current_profile_selected_now()` 静态注入 now |
+| 端口代理视图 | 端口级运行组 | `port_proxies[].selected`（端口级组名） | `merge_port_scoped_proxy_groups()` 注入端口组 now |
+| 未绑定端口代理的普通订阅 | 订阅文件静态解析 | `profile.selected`（原始组名） | 激活为当前订阅走上面的注入；被端口代理绑定时由订阅预设兜底注入 |
+
+### 后端改动（`config/config.rs`）
+
+- `apply_port_proxies()`：为每个端口代理分别计算两份 selected map：
+  - `item_selected_map`：端口代理自己的 `selected`（端口级组名），优先级最高；
+  - `subscription_selected_map`：绑定订阅的 `profile.selected`（原始组名/节点名），当端口代理没有独立选择时作为兜底；订阅自身也没有时再退回原 `fallback_selected_map`（当前订阅）。
+- `merge_port_scoped_proxy_groups()` / `merge_port_scoped_proxy_group_sequence()` 增加 `subscription_selected_map` 参数。
+- `restore_port_scoped_group_now()` 改为返回 `bool`，表示是否命中写入；未命中时用 `subscription_selected_map` 按**原始组名**查预设，并把节点名经 `name_map` 映射到订阅级名称后再校验写入。
+- 端口组合并时保留 `raw_name`（从 borrow 改为 owned `String`），因为注入预设需要在改写组名之后继续用它查表。
+
+注意：当前订阅激活路径的 `restore_current_profile_selected_now()` 无需改动——预设存的组名就是原始组名，运行时顶层组名也是原始名，直接匹配。
+
+### 前端改动
+
+- `src/pages/proxies.tsx`：
+  - 新增 `presetModeActiveView`：非当前订阅、未绑定端口代理的 `profile` 视图判定。
+  - `loadProfileGroups()` 返回前调用 `applySelectedToStaticGroups()`，把该订阅 `selected` 应用到静态组的 `now`，仅处理 select 组、且节点仍在组内。
+  - 新增 `handlePresetProxySelected()`：`patchProfile(uid, { selected })` + `queryClient.setQueryData(['getProfiles'])` 同步缓存 + 本地即时更新 `profileGroupsMap`，不调用内核 API。
+  - `ProxyGroups` 传 `presetMode` / `onProxySelected`，这类视图不再 `readOnly`。
+- `src/components/proxy/proxy-groups.tsx`：
+  - 新增 `presetMode` prop；`handleChangeProxy()` 在预设模式下跳过 `handleProxyGroupChange()`（内核 API），只触发 `onProxySelected`。
+  - 预设模式放宽可选组类型：静态组 type 是 YAML 的小写 `select` / `url-test` / `fallback`，运行时组是大写 `Selector` / `URLTest` / `Fallback`。
+
+### 验收要点
+
+- 端口代理模式下，未被端口代理引用的订阅 Tab 可点选节点；选择后重新进入该 Tab 仍显示选中态。
+- 该订阅激活为当前订阅后，select 组的节点为预设值。
+- 该订阅被绑定到端口代理后，端口视图的对应组继承预设节点（端口代理自身若已有独立选择，仍以端口代理为准）。

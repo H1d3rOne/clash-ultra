@@ -1,6 +1,6 @@
 import { alpha } from '@mui/material'
 import { styled } from '@mui/material/styles'
-import { default as MuiSwitch, SwitchProps } from '@mui/material/Switch'
+import { default as MuiSwitch, type SwitchProps } from '@mui/material/Switch'
 
 export const Switch = styled((props: SwitchProps) => (
   <MuiSwitch
@@ -10,29 +10,27 @@ export const Switch = styled((props: SwitchProps) => (
   />
 ))(({ theme }) => ({
   width: 42,
-  height: 26,
+  height: 24,
   padding: 0,
   marginRight: 1,
   '& .MuiSwitch-switchBase': {
     padding: 0,
     margin: 2,
-    transitionDuration: '300ms',
+    transitionDuration: '180ms',
     '&.Mui-checked': {
-      transform: 'translateX(16px)',
-      color: '#fff',
+      transform: 'translateX(18px)',
+      color: theme.palette.primary.contrastText,
       '& + .MuiSwitch-track': {
-        background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
+        backgroundColor: theme.palette.primary.main,
         opacity: 1,
         border: 0,
-        boxShadow: `0 0 14px ${alpha(theme.palette.primary.main, 0.28)}`,
+        boxShadow: 'none',
       },
       '&.Mui-disabled + .MuiSwitch-track': {
         opacity: 0.5,
       },
     },
     '&.Mui-focusVisible .MuiSwitch-thumb': {
-      color: theme.palette.primary.main,
-      border: `5px solid ${alpha(theme.palette.background.paper, 0.92)}`,
       boxShadow: `0 0 0 4px ${alpha(theme.palette.primary.main, 0.16)}`,
     },
     '&.Mui-disabled .MuiSwitch-thumb': {
@@ -47,22 +45,16 @@ export const Switch = styled((props: SwitchProps) => (
   },
   '& .MuiSwitch-thumb': {
     boxSizing: 'border-box',
-    width: 22,
-    height: 22,
-    boxShadow:
-      theme.palette.mode === 'light'
-        ? '0 2px 7px rgba(15, 23, 42, 0.26)'
-        : '0 2px 8px rgba(0, 0, 0, 0.46)',
+    width: 20,
+    height: 20,
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.24)',
   },
   '& .MuiSwitch-track': {
-    borderRadius: 26 / 2,
-    backgroundColor:
-      theme.palette.mode === 'light'
-        ? alpha(theme.palette.text.primary, 0.24)
-        : alpha(theme.palette.common.white, 0.18),
+    borderRadius: 999,
+    backgroundColor: alpha(theme.palette.text.secondary, 0.28),
     opacity: 1,
     transition: theme.transitions.create(['background-color'], {
-      duration: 500,
+      duration: 180,
     }),
   },
 }))

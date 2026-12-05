@@ -81,8 +81,8 @@ const getPortProxyRouteModeLabel = (routeMode?: string) => {
 }
 const UNLOCK_DARK_FEATHER_STYLE_ID = 'unlock-dark-feather-runtime'
 const UNLOCK_DARK_FEATHER_RUNTIME_CSS = `
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] body::before,
-html[data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::before {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] body::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::before {
   background:
     radial-gradient(ellipse 58% 42% at 13% 8%, rgba(92, 227, 210, 0.052) 0%, transparent 58%),
     radial-gradient(ellipse 54% 40% at 88% 12%, rgba(104, 168, 255, 0.044) 0%, transparent 60%),
@@ -94,8 +94,8 @@ html[data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::before {
   will-change: filter, transform;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] body::after,
-html[data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::after {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] body::after,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::after {
   background:
     radial-gradient(ellipse 68% 46% at 15% -8%, rgba(255, 255, 255, 0.008), transparent 66%),
     radial-gradient(ellipse 58% 42% at 92% 100%, rgba(104, 168, 255, 0.014), transparent 68%) !important;
@@ -106,16 +106,16 @@ html[data-ultra-theme-mode="dark"] body:has(.unlock-page-shell)::after {
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout,
-html[data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell) {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell) {
   background:
     radial-gradient(ellipse 56% 42% at 14% 8%, rgba(92, 227, 210, 0.038), transparent 62%),
     radial-gradient(ellipse 54% 40% at 90% 12%, rgba(104, 168, 255, 0.032), transparent 64%),
     linear-gradient(135deg, #061414 0%, #0a1d21 54%, #0b1725 100%) !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout::before,
-html[data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::before {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::before {
   background: none !important;
   background-image: none !important;
   background-size: auto !important;
@@ -127,8 +127,8 @@ html[data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::before {
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout::after,
-html[data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::after {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout::after,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::after {
   background:
     radial-gradient(ellipse 76% 44% at 20% -12%, rgba(255, 255, 255, 0.006), transparent 70%),
     radial-gradient(ellipse 70% 48% at 86% 108%, rgba(104, 168, 255, 0.012), transparent 72%) !important;
@@ -137,9 +137,9 @@ html[data-ultra-theme-mode="dark"] .layout:has(.unlock-page-shell)::after {
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .flux-main,
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .layout-content .flux-main,
-html[data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell) {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .flux-main,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .layout-content .flux-main,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell) {
   background:
     radial-gradient(ellipse 58% 34% at 12% -8%, rgba(92, 227, 210, 0.026), transparent 68%),
     radial-gradient(ellipse 54% 34% at 96% 0%, rgba(104, 168, 255, 0.02), transparent 70%),
@@ -151,9 +151,9 @@ html[data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell) {
   -webkit-backdrop-filter: blur(18px) saturate(114%) !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .flux-main::before,
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .layout-content .flux-main::before,
-html[data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell)::before {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .flux-main::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .layout .layout-content .flux-main::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell)::before {
   inset: -32% !important;
   background:
     radial-gradient(ellipse 64% 34% at 18% 0%, rgba(255, 255, 255, 0.01), transparent 72%),
@@ -164,8 +164,8 @@ html[data-ultra-theme-mode="dark"] .layout .flux-main:has(.unlock-page-shell)::b
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .unlock-page-shell .base-container > section::before,
-html[data-ultra-theme-mode="dark"] .unlock-page-shell .base-container > section::after {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"][data-ultra-active-page="unlock"] .unlock-page-shell .base-container > section::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page-shell .base-container > section::after {
   background:
     radial-gradient(ellipse 62% 42% at 14% 0%, rgba(92, 227, 210, 0.018), transparent 72%),
     radial-gradient(ellipse 62% 42% at 90% 100%, rgba(104, 168, 255, 0.012), transparent 74%) !important;
@@ -174,10 +174,10 @@ html[data-ultra-theme-mode="dark"] .unlock-page-shell .base-container > section:
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"] .unlock-page__control-panel,
-html[data-ultra-theme-mode="dark"] .unlock-page__route-panel,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card:hover {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__control-panel,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__route-panel,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card:hover {
   background:
     radial-gradient(ellipse 70% 42% at 20% -12%, rgba(255, 255, 255, 0.01), transparent 72%),
     linear-gradient(145deg, rgba(92, 227, 210, 0.016), rgba(7, 20, 24, 0.78)) !important;
@@ -188,10 +188,10 @@ html[data-ultra-theme-mode="dark"] .unlock-page__item-card:hover {
   -webkit-backdrop-filter: none !important;
 }
 
-html[data-ultra-theme-mode="dark"] .unlock-page__control-panel::before,
-html[data-ultra-theme-mode="dark"] .unlock-page__route-panel::before,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card::before,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card:hover::before {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__control-panel::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__route-panel::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card::before,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card:hover::before {
   background:
     radial-gradient(ellipse 78% 44% at 24% -18%, rgba(255, 255, 255, 0.012), transparent 76%),
     radial-gradient(ellipse 64% 42% at 92% 112%, rgba(104, 168, 255, 0.01), transparent 78%) !important;
@@ -200,10 +200,10 @@ html[data-ultra-theme-mode="dark"] .unlock-page__item-card:hover::before {
   transform: none !important;
 }
 
-html[data-ultra-theme-mode="dark"] .unlock-page__control-panel::after,
-html[data-ultra-theme-mode="dark"] .unlock-page__route-panel::after,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card::after,
-html[data-ultra-theme-mode="dark"] .unlock-page__item-card:hover::after {
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__control-panel::after,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__route-panel::after,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card::after,
+html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-card:hover::after {
   display: none !important;
   background: none !important;
   opacity: 0 !important;
@@ -1380,7 +1380,7 @@ const UnlockPage = () => {
     ) {
       return isDark ? '#fb7185' : '#be123c'
     }
-    return isDark ? '#cbd5e1' : '#475569'
+    return theme.palette.text.secondary
   }
   const getStatusChipSx = (status: string) => {
     const accent = getStatusAccentColor(status)

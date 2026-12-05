@@ -69,7 +69,9 @@
       "extendScript": "拡張スクリプト",
       "openFile": "ファイルを開く",
       "update": "更新",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "デュアルモードを有効にする",
+      "disableDualMode": "デュアルモードを無効にする"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "不明",
         "autoUpdateDisabled": "自動更新が無効になっています。"
       }
+    },
+    "variant": {
+      "switchToOriginal": "元の設定（ルールあり）に切り替え",
+      "switchToCopy": "ノードコピー（デフォルトルール）に切り替え"
     }
   },
   "modals": {

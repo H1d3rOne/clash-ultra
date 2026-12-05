@@ -26,6 +26,7 @@ import { MiscViewer } from './mods/misc-viewer'
 import { SettingItem, SettingList } from './mods/setting-comp'
 import { ThemeViewer } from './mods/theme-viewer'
 import { UpdateViewer } from './mods/update-viewer'
+import { UserAgentViewer } from './mods/user-agent-viewer'
 
 interface Props {
   onError?: (err: Error) => void
@@ -42,6 +43,7 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
   const updateRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
   const liteModeRef = useRef<DialogRef>(null)
+  const userAgentRef = useRef<DialogRef>(null)
 
   const onCheckUpdate = async () => {
     try {
@@ -83,6 +85,7 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <UpdateViewer ref={updateRef} />
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />
+      <UserAgentViewer ref={userAgentRef} />
 
       <SettingItem
         onClick={() => backupRef.current?.open()}
@@ -98,6 +101,21 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <SettingItem
         onClick={() => configRef.current?.open()}
         label={t('settings.components.app.advanced.fields.runtimeConfig')}
+      />
+
+      <SettingItem
+        onClick={() => userAgentRef.current?.open()}
+        label={t(
+          'settings.components.app.advanced.fields.subscriptionUserAgent',
+        )}
+        extra={
+          <TooltipIcon
+            title={t(
+              'settings.components.app.advanced.tooltips.subscriptionUserAgent',
+            )}
+            sx={{ opacity: '0.7' }}
+          />
+        }
       />
 
       <SettingItem

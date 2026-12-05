@@ -80,7 +80,10 @@ const TestPage = () => {
         }
         return x
       })
-      mutateVerge({ ...verge, test_list: newList }, false)
+      mutateVerge(
+        (prev) => (prev ? { ...prev, test_list: newList } : prev),
+        false,
+      )
     } else {
       mutateVerge()
     }
@@ -89,7 +92,10 @@ const TestPage = () => {
   const onDeleteTestListItem = (uid: string) => {
     const newList = testList.filter((x) => x.uid !== uid)
     patchVerge({ test_list: newList })
-    mutateVerge({ ...verge, test_list: newList }, false)
+    mutateVerge(
+      (prev) => (prev ? { ...prev, test_list: newList } : prev),
+      false,
+    )
   }
 
   const reorder = (list: any[], startIndex: number, endIndex: number) => {
@@ -109,7 +115,10 @@ const TestPage = () => {
           return
         }
         const newList = reorder(testList, old_index, new_index)
-        await mutateVerge({ ...verge, test_list: newList }, false)
+        await mutateVerge(
+          (prev) => (prev ? { ...prev, test_list: newList } : prev),
+          false,
+        )
         await patchVerge({ test_list: newList })
       }
     }

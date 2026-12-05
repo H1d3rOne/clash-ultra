@@ -309,6 +309,10 @@ interface IProfileItem {
   name?: string
   desc?: string
   file?: string
+  /** 双模式：仅有节点的副本配置文件 */
+  variant_file?: string
+  /** 双模式当前形态：未设置/original = 原配置，copy = 节点副本 */
+  active_variant?: 'original' | 'copy'
   url?: string
   updated?: number
   selected?: {
@@ -1042,6 +1046,8 @@ interface IVergeConfig {
   enable_hover_jump_navigator?: boolean
   hover_jump_navigator_delay?: number
   enable_external_controller?: boolean
+  /** 订阅请求的全局 User-Agent，留空则使用默认 clash-ultra/vX */
+  subscription_user_agent?: string
 }
 
 interface IRuleTemplateItem {

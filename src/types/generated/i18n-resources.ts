@@ -217,11 +217,13 @@ export interface TranslationResources {
           chooseFile: string
         }
         menu: {
+          disableDualMode: string
           editFile: string
           editGroups: string
           editInfo: string
           editProxies: string
           editRules: string
+          enableDualMode: string
           extendConfig: string
           extendScript: string
           home: string
@@ -253,6 +255,10 @@ export interface TranslationResources {
             showLast: string
             showNext: string
           }
+        }
+        variant: {
+          switchToCopy: string
+          switchToOriginal: string
         }
       }
       modals: {
@@ -590,6 +596,7 @@ export interface TranslationResources {
               openDevTools: string
               openLogsDir: string
               runtimeConfig: string
+              subscriptionUserAgent: string
             }
             notifications: {
               latestVersion: string
@@ -600,6 +607,7 @@ export interface TranslationResources {
               backupInfo: string
               liteMode: string
               openConfDir: string
+              subscriptionUserAgent: string
             }
           }
           basic: {
@@ -1073,6 +1081,21 @@ export interface TranslationResources {
             breakChangeError: string
             portableError: string
           }
+          title: string
+        }
+        userAgent: {
+          customGroup: string
+          customOption: string
+          defaultOption: string
+          description: string
+          fieldLabel: string
+          notifications: {
+            saved: string
+          }
+          placeholder: string
+          presetsTitle: string
+          priorityNote: string
+          reset: string
           title: string
         }
         webUI: {

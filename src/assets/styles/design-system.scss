@@ -1,0 +1,623 @@
+// Clash Ultra default theme design system.
+// Scoped to the default theme so the bundled character themes keep their own identity.
+
+html:not([data-ultra-theme-preset]) {
+  body {
+    background-color: var(--ultra-canvas) !important;
+    color: var(--text-primary);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+
+    &::before,
+    &::after {
+      display: none !important;
+      background: none !important;
+      content: none !important;
+    }
+  }
+
+  ::selection {
+    color: var(--text-inverse);
+    background: var(--ultra-primary);
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    background-color: var(--ultra-scrollbar);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--ultra-primary) 58%,
+      var(--ultra-scrollbar)
+    );
+  }
+
+  .layout {
+    background:
+      radial-gradient(
+        ellipse 70% 48% at 8% 0%,
+        color-mix(in srgb, var(--ultra-primary) 4%, transparent),
+        transparent 68%
+      ),
+      linear-gradient(135deg, var(--ultra-canvas) 0%, var(--ultra-canvas-end) 100%) !important;
+
+    &::before {
+      inset: 0;
+      background: var(--ultra-canvas-shine);
+      background-size: cover;
+      mask-image: linear-gradient(180deg, #000 0%, transparent 82%);
+      opacity: 0.72;
+      transform: none;
+      filter: none;
+    }
+
+    &::after {
+      display: none;
+    }
+  }
+
+  .layout-content {
+    .flux-topbar {
+      flex-basis: 38px;
+      padding: 0 18px;
+      background: transparent;
+      border: 0;
+    }
+
+    .flux-topbar__brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+
+      &::after {
+        width: 6px;
+        height: 6px;
+        margin-left: 1px;
+        border-radius: 50%;
+        background: var(--ultra-secondary);
+        content: '';
+      }
+    }
+
+    .flux-main {
+      margin: 2px 12px 0;
+      border: 1px solid var(--ultra-border) !important;
+      border-radius: 18px !important;
+      background:
+        var(--ultra-surface-shine),
+        var(--ultra-surface) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.32),
+        var(--ultra-shadow) !important;
+      backdrop-filter: blur(20px) saturate(1.12) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(1.12) !important;
+
+      &::before {
+        display: none !important;
+      }
+    }
+
+    .flux-dock-row {
+      margin: 9px 12px 11px;
+    }
+
+    .flux-dock {
+      padding: 6px;
+      border: 1px solid var(--ultra-border) !important;
+      border-radius: 18px !important;
+      background: var(--ultra-dock) !important;
+      box-shadow: var(--ultra-shadow) !important;
+      backdrop-filter: blur(20px) saturate(1.16) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(1.16) !important;
+    }
+
+    .flux-dock__item {
+      .MuiButtonBase-root {
+        border-radius: 12px !important;
+        color: var(--text-secondary) !important;
+        background-image: none !important;
+        box-shadow: none !important;
+
+        &::before {
+          display: none !important;
+        }
+
+        &::after {
+          bottom: 4px;
+          width: 4px !important;
+          height: 4px !important;
+          background: var(--ultra-primary) !important;
+          box-shadow: none !important;
+        }
+
+        &:hover {
+          color: var(--text-primary) !important;
+          background: var(--ultra-hover) !important;
+          box-shadow: none !important;
+          transform: translateY(-1px);
+        }
+
+        &.Mui-focusVisible {
+          box-shadow: var(--ultra-focus) !important;
+        }
+      }
+
+      .MuiButtonBase-root[aria-current='page'],
+      .MuiButtonBase-root.Mui-selected {
+        color: var(--ultra-primary) !important;
+        background: var(--ultra-primary-soft) !important;
+        box-shadow: inset 0 0 0 1px
+          color-mix(in srgb, var(--ultra-primary) 18%, transparent) !important;
+
+        &.Mui-focusVisible {
+          box-shadow:
+            inset 0 0 0 1px
+              color-mix(in srgb, var(--ultra-primary) 18%, transparent),
+            var(--ultra-focus) !important;
+        }
+      }
+    }
+  }
+
+  .base-page {
+    background: transparent !important;
+
+    > header {
+      flex-basis: 64px;
+      padding: 0 24px;
+      border-bottom: 1px solid var(--ultra-border) !important;
+      background: var(--ultra-header) !important;
+      box-shadow: none !important;
+      backdrop-filter: blur(20px) saturate(1.12) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(1.12) !important;
+
+      &::after {
+        display: none !important;
+      }
+
+      .MuiTypography-root {
+        font-size: 20px !important;
+        font-weight: 720 !important;
+        letter-spacing: -0.025em !important;
+        text-shadow: none !important;
+      }
+    }
+
+    .base-container {
+      > section {
+        padding: 20px 0 !important;
+        background: transparent !important;
+
+        &::before {
+          display: none !important;
+        }
+      }
+
+      .base-content {
+        width: calc(100% - 40px) !important;
+      }
+
+      &.no-padding > section {
+        padding: 0 !important;
+      }
+
+      &.no-padding .base-content {
+        width: 100% !important;
+      }
+    }
+  }
+
+  .base-page:has(.home-page-content) .base-container > section {
+    padding: 2px 0 !important;
+  }
+
+  .home-page-content {
+    padding: 0 !important;
+  }
+
+  .home-enhanced-card {
+    border: 1px solid var(--ultra-border) !important;
+    border-radius: 16px !important;
+    background:
+      var(--ultra-surface-shine),
+      var(--ultra-surface) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      var(--ultra-shadow) !important;
+    backdrop-filter: blur(20px) saturate(1.12) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.12) !important;
+    transform: none !important;
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      transform 180ms ease !important;
+
+    &::before,
+    &::after {
+      display: none !important;
+    }
+
+    &:hover {
+      border-color: color-mix(
+        in srgb,
+        var(--ultra-primary) 24%,
+        var(--ultra-border)
+      ) !important;
+      box-shadow: var(--ultra-shadow-lg) !important;
+      transform: translateY(-2px) !important;
+    }
+
+    .home-enhanced-card__ambient,
+    .home-enhanced-card__prism,
+    .home-enhanced-card__shadow-floor,
+    .home-enhanced-card__index,
+    .home-enhanced-card__corner,
+    .home-enhanced-card__orbital,
+    .home-enhanced-card__scanline {
+      display: none !important;
+    }
+
+    .home-enhanced-card__header {
+      padding: 4px 14px !important;
+      border-bottom: 1px solid var(--ultra-border) !important;
+      background: transparent !important;
+
+      &::after {
+        display: none !important;
+      }
+    }
+
+    .home-enhanced-card__header-icon {
+      width: 28px !important;
+      height: 28px !important;
+      margin-right: 10px !important;
+      border: 1px solid
+        color-mix(in srgb, var(--ultra-primary) 16%, transparent) !important;
+      border-radius: 11px !important;
+      background: var(--ultra-primary-soft) !important;
+      box-shadow: none !important;
+
+      &::before {
+        display: none !important;
+      }
+
+      & svg {
+        filter: none !important;
+      }
+    }
+
+    .home-enhanced-card__body {
+      padding: 6px !important;
+    }
+  }
+
+  .base-content {
+    :is(.MuiPaper-root, .MuiCard-root):not(.MuiMenu-paper):not(
+        .MuiPopover-paper
+      ):not(.MuiTooltip-tooltip),
+    > .MuiGrid-root > .MuiGrid-root > .MuiBox-root,
+    > .MuiGrid-root > .MuiGrid-root > .MuiStack-root {
+      border: 1px solid var(--ultra-border) !important;
+      background:
+        var(--ultra-surface-shine),
+        var(--ultra-surface) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        var(--ultra-shadow) !important;
+      backdrop-filter: blur(20px) saturate(1.12) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(1.12) !important;
+
+      &::before,
+      &::after {
+        display: none !important;
+      }
+    }
+  }
+
+  .MuiButton-root {
+    border-radius: 10px !important;
+    font-weight: 650 !important;
+    letter-spacing: -0.01em !important;
+    text-transform: none !important;
+    box-shadow: none !important;
+
+    &::before {
+      display: none !important;
+    }
+  }
+
+  .MuiButton-root.MuiButton-contained,
+  .MuiButton-root.MuiButton-containedPrimary {
+    color: var(--text-inverse) !important;
+    background: var(--ultra-primary) !important;
+    background-image: none !important;
+
+    &:hover {
+      background: color-mix(
+        in srgb,
+        var(--ultra-primary) 88%,
+        var(--ultra-canvas)
+      ) !important;
+      box-shadow: 0 8px 20px
+        color-mix(in srgb, var(--ultra-primary) 20%, transparent) !important;
+    }
+  }
+
+  .MuiButton-root.MuiButton-outlined,
+  .MuiButton-root.MuiButton-text {
+    color: var(--text-primary) !important;
+    border-color: var(--ultra-border-strong) !important;
+    background: transparent !important;
+
+    &:hover {
+      border-color: color-mix(
+        in srgb,
+        var(--ultra-primary) 36%,
+        var(--ultra-border-strong)
+      ) !important;
+      background: var(--ultra-primary-soft) !important;
+    }
+  }
+
+  .MuiIconButton-root {
+    border-radius: 10px !important;
+
+    &:hover {
+      background: var(--ultra-hover) !important;
+    }
+  }
+
+  .MuiPaper-root {
+    border-color: var(--ultra-border) !important;
+    background-image: var(--ultra-surface-shine) !important;
+    background-color: var(--ultra-surface) !important;
+  }
+
+  .MuiDialog-paper {
+    border: 1px solid var(--ultra-border) !important;
+    border-radius: 20px !important;
+    background:
+      var(--ultra-surface-shine),
+      var(--ultra-surface-raised) !important;
+    box-shadow: var(--ultra-shadow-lg) !important;
+    backdrop-filter: blur(22px) saturate(1.14) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(1.14) !important;
+  }
+
+  :is(.MuiMenu-paper, .MuiPopover-paper, .MuiAutocomplete-popper .MuiPaper-root) {
+    padding: 6px !important;
+    border: 1px solid var(--ultra-border) !important;
+    border-radius: 14px !important;
+    background:
+      var(--ultra-surface-shine),
+      var(--ultra-surface-raised) !important;
+    box-shadow: var(--ultra-shadow-lg) !important;
+    backdrop-filter: blur(22px) saturate(1.14) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(1.14) !important;
+  }
+
+  .MuiMenuItem-root {
+    margin: 2px 4px !important;
+    border-radius: 9px !important;
+    font-size: 13px !important;
+    font-weight: 550 !important;
+
+    &:hover {
+      background: var(--ultra-hover) !important;
+    }
+
+    &.Mui-selected {
+      background: var(--ultra-primary-soft) !important;
+    }
+  }
+
+  .MuiListItemButton-root {
+    border-radius: 11px !important;
+
+    &:hover {
+      background: var(--ultra-hover) !important;
+    }
+  }
+
+  .proxy-node-card {
+    border-color: var(--ultra-border) !important;
+    background: var(--ultra-surface) !important;
+    box-shadow: none !important;
+
+    .proxy-card-motion {
+      display: none !important;
+    }
+
+    &.Mui-selected,
+    &[data-selected='true'] {
+      border-color: color-mix(
+        in srgb,
+        var(--ultra-primary) 36%,
+        var(--ultra-border)
+      ) !important;
+      background: var(--ultra-primary-soft) !important;
+      box-shadow: inset 3px 0 0 var(--ultra-primary) !important;
+    }
+  }
+
+  .MuiOutlinedInput-root {
+    border-radius: 11px !important;
+    background: var(--ultra-input) !important;
+    box-shadow: none !important;
+
+    &:hover .MuiOutlinedInput-notchedOutline {
+      border-color: color-mix(
+        in srgb,
+        var(--ultra-primary) 38%,
+        var(--ultra-border-strong)
+      ) !important;
+    }
+
+    &.Mui-focused {
+      box-shadow: var(--ultra-focus) !important;
+
+      .MuiOutlinedInput-notchedOutline {
+        border-color: var(--ultra-primary) !important;
+        border-width: 1.5px !important;
+      }
+    }
+  }
+
+  .MuiOutlinedInput-notchedOutline {
+    border-color: var(--ultra-border-strong) !important;
+  }
+
+  .MuiChip-root {
+    border-radius: 999px !important;
+    border-color: var(--ultra-border) !important;
+    background: var(--ultra-surface-muted) !important;
+    font-weight: 650 !important;
+
+    &.MuiChip-filled,
+    &.MuiChip-colorPrimary {
+      background: var(--ultra-primary-soft) !important;
+    }
+
+    &.MuiClickable-root:hover {
+      background: var(--ultra-primary-soft) !important;
+    }
+  }
+
+  .MuiTabs-root {
+    border-bottom-color: var(--ultra-border) !important;
+  }
+
+  .MuiTab-root {
+    min-height: 42px !important;
+    font-weight: 650 !important;
+    text-transform: none !important;
+  }
+
+  .MuiTooltip-tooltip {
+    border-radius: 8px !important;
+    background: var(--ultra-tooltip-bg) !important;
+    color: var(--ultra-tooltip-text) !important;
+    font-size: 11.5px !important;
+    font-weight: 550 !important;
+    box-shadow: var(--ultra-shadow) !important;
+  }
+
+  .MuiTooltip-arrow {
+    color: var(--ultra-tooltip-bg) !important;
+  }
+
+  .MuiAlert-root {
+    border-radius: 12px !important;
+    font-size: 13px !important;
+  }
+
+  .MuiTableHead-root {
+    background: var(--ultra-surface-muted) !important;
+  }
+
+  .MuiTableCell-root {
+    border-bottom-color: var(--ultra-border) !important;
+    font-size: 12.5px !important;
+  }
+
+  .MuiTableRow-root {
+    &:hover {
+      background: var(--ultra-hover) !important;
+    }
+
+    &:last-child .MuiTableCell-root {
+      border-bottom: 0 !important;
+    }
+  }
+
+  .MuiDivider-root {
+    border-color: var(--ultra-border) !important;
+  }
+
+  .MuiSwitch-root {
+    width: 42px !important;
+    height: 24px !important;
+
+    .MuiSwitch-track {
+      border-radius: 999px !important;
+      background: color-mix(
+        in srgb,
+        var(--ultra-border-strong) 72%,
+        var(--ultra-surface-muted)
+      ) !important;
+      box-shadow: none !important;
+      opacity: 1 !important;
+    }
+
+    .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track {
+      background: var(--ultra-primary) !important;
+      box-shadow: none !important;
+      opacity: 1 !important;
+    }
+
+    .MuiSwitch-thumb {
+      width: 20px !important;
+      height: 20px !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24) !important;
+    }
+  }
+
+  .theme-mode-switch {
+    padding: 4px !important;
+    border: 1px solid var(--ultra-border) !important;
+    border-radius: 12px !important;
+    background: var(--ultra-surface-muted) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+
+    .MuiButtonGroup-grouped {
+      min-width: 72px !important;
+      border: 0 !important;
+      border-radius: 9px !important;
+      color: var(--text-secondary) !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      font-weight: 650 !important;
+
+      &:hover {
+        color: var(--text-primary) !important;
+        background: var(--ultra-hover) !important;
+      }
+
+      &[data-active='true'] {
+        color: var(--ultra-primary) !important;
+        background: var(--ultra-surface) !important;
+        box-shadow: 0 1px 3px rgba(34, 54, 45, 0.1) !important;
+      }
+    }
+  }
+
+  .Mui-focusVisible,
+  .MuiButtonBase-root.Mui-focusVisible,
+  :is(.MuiButtonBase-root, .MuiOutlinedInput-root, .MuiInputBase-root).Mui-focusVisible {
+    outline: none !important;
+    box-shadow: var(--ultra-focus) !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .layout .layout-content .flux-main .the-content .the-content__page {
+      animation-duration: 0.2s !important;
+    }
+
+    .home-enhanced-card,
+    .flux-dock__item .MuiButtonBase-root {
+      transition: none !important;
+    }
+  }
+}

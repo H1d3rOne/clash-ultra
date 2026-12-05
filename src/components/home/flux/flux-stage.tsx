@@ -35,55 +35,39 @@ import {
   stripRuntimeProfilePrefix,
 } from '@/utils/proxy-runtime-connection'
 
-const spin = keyframes`
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-`
-
 const travel = keyframes`
   from { offset-distance: 0%; }
   to { offset-distance: 100%; }
 `
 
-const catBlink = keyframes`
-  0%, 86%, 100% { transform: scaleY(1); }
-  88% { transform: scaleY(0.08); }
-  90% { transform: scaleY(1); }
-  92% { transform: scaleY(0.14); }
-  94% { transform: scaleY(1); }
-`
-
-const catEyeSparkleBlink = keyframes`
-  0%, 86%, 100% {
-    opacity: 0.78;
-    transform: scaleY(1);
-  }
-  88%, 92% {
-    opacity: 0;
-    transform: scaleY(0.12);
-  }
-  90%, 94% {
-    opacity: 0.78;
-    transform: scaleY(1);
-  }
-`
-
-const catBlinkLine = keyframes`
-  0%, 86%, 90.8%, 94.8%, 100% { opacity: 0; }
-  88.2%, 92.2% { opacity: 0.54; }
-`
+// 海岸线节点色：入口中性、内核品牌、代理暖色、互联网冷色。
+// 默认主题按浅/深模式取色；漫画、赛博朋克、玻璃等预设仍沿用主题令牌。
+const COASTLINE_NODE_PALETTE = {
+  light: {
+    host: '#5F7583',
+    core: '#167C69',
+    proxy: '#B05C3D',
+    internet: '#4A64A8',
+  },
+  dark: {
+    host: '#A6C0CB',
+    core: '#57CDB0',
+    proxy: '#F2A17E',
+    internet: '#9AB4FF',
+  },
+} as const
 
 // viewBox 坐标：宽 1200、竖直中线 160（高 320，preserveAspectRatio none 拉伸填充）
 const VB_W = 1200
 const VB_H = 320
 const VB_MID_Y = 160
-const FLUX_STAGE_HEIGHT = 270
+const FLUX_STAGE_HEIGHT = 272
 // 轨道百分比分布范围
-const TRACK_START = 7
-const TRACK_END = 93
+const TRACK_START = 10
+const TRACK_END = 90
 const FLUX_DOT_DURATION = 3.2
 const PARALLEL_HOST_LEFT = 8
-const PARALLEL_CORE_LEFT = 30
+const PARALLEL_CORE_LEFT = 32
 const PARALLEL_PROXY_CENTER_LEFT = 62
 const PARALLEL_PROXY_BAND_LEFT = 50
 const PARALLEL_PROXY_BAND_RIGHT = 74
@@ -299,13 +283,11 @@ interface OrbProps {
   compact?: boolean
   accent: string
   active?: boolean
-  spinning?: boolean
   onClick?: () => void
   icon: ReactNode
   title: string
   caption: string
   tooltip?: string
-  animated?: boolean
 }
 
 const Orb = ({
@@ -316,13 +298,11 @@ const Orb = ({
   compact,
   accent,
   active,
-  spinning,
   onClick,
   icon,
   title,
   caption,
   tooltip,
-  animated = true,
 }: OrbProps) => {
   const theme = useTheme()
   const isDark = theme.palette.mode === 'dark'
@@ -331,48 +311,9 @@ const Orb = ({
   const showTitle = !ultraDense
   const showCaption = !dense
   const hasText = Boolean(title || caption)
-  const glassLine = alpha(isDark ? '#ffffff' : '#1e2a4a', isDark ? 0.18 : 0.2)
-  const glassHighlight = alpha('#ffffff', isDark ? 0.18 : 0.92)
-  const amber = isDark ? '#ffc76b' : '#d98b1e'
-  const amberGlow = alpha(amber, isDark ? 0.24 : 0.18)
-  const glassTint = alpha(accent, active ? (isDark ? 0.2 : 0.16) : 0.08)
-  const glassShadow = active
-    ? [
-        `inset 0 0 0 1px ${alpha('#ffffff', isDark ? 0.14 : 0.72)}`,
-        `inset ${Math.max(4, size * 0.06)}px ${Math.max(
-          4,
-          size * 0.08,
-        )}px ${Math.max(12, size * 0.2)}px ${alpha('#ffffff', isDark ? 0.13 : 0.58)}`,
-        `inset -${Math.max(8, size * 0.12)}px -${Math.max(
-          10,
-          size * 0.14,
-        )}px ${Math.max(18, size * 0.28)}px ${alpha(accent, isDark ? 0.22 : 0.13)}`,
-        `inset 0 -${Math.max(14, size * 0.22)}px ${Math.max(
-          26,
-          size * 0.48,
-        )}px ${amberGlow}`,
-        `0 ${Math.max(10, size * 0.16)}px ${Math.max(26, size * 0.48)}px ${alpha(
-          accent,
-          isDark ? 0.28 : 0.18,
-        )}`,
-        `0 ${Math.max(8, size * 0.12)}px ${Math.max(24, size * 0.4)}px ${alpha(
-          amber,
-          isDark ? 0.14 : 0.1,
-        )}`,
-        `0 4px 14px ${alpha('#000000', isDark ? 0.34 : 0.1)}`,
-      ].join(', ')
-    : [
-        `inset 0 0 0 1px ${alpha('#ffffff', isDark ? 0.1 : 0.58)}`,
-        `inset ${Math.max(3, size * 0.05)}px ${Math.max(
-          3,
-          size * 0.06,
-        )}px ${Math.max(10, size * 0.18)}px ${alpha('#ffffff', isDark ? 0.1 : 0.46)}`,
-        `inset -${Math.max(6, size * 0.1)}px -${Math.max(
-          8,
-          size * 0.12,
-        )}px ${Math.max(16, size * 0.24)}px ${alpha(accent, isDark ? 0.11 : 0.08)}`,
-        `0 9px 24px ${alpha('#000000', isDark ? 0.28 : 0.08)}`,
-      ].join(', ')
+  const statusColor = active
+    ? theme.palette.success.main
+    : theme.palette.text.disabled
 
   const orb = (
     <Box
@@ -384,17 +325,28 @@ const Orb = ({
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: dense ? 0.85 : compact ? 0.65 : 1.1,
+        gap: dense ? 0.6 : 0.8,
         zIndex: 1,
-        maxWidth: ultraDense ? 76 : dense ? 104 : compact ? 140 : 200,
+        maxWidth: ultraDense ? 72 : dense ? 100 : compact ? 132 : 180,
       }}
     >
       <Box
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick ? 0 : undefined}
         onClick={onClick}
+        onKeyDown={
+          onClick
+            ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onClick()
+                }
+              }
+            : undefined
+        }
         sx={{
           width: size,
           height: size,
-          aspectRatio: '1 / 1',
           flex: '0 0 auto',
           boxSizing: 'border-box',
           borderRadius: '50%',
@@ -403,142 +355,35 @@ const Orb = ({
           justifyContent: 'center',
           position: 'relative',
           cursor: onClick ? 'pointer' : 'default',
-          isolation: 'isolate',
-          overflow: 'visible',
           color: accent,
-          background: isDark
-            ? [
-                `radial-gradient(circle at 27% 16%, ${alpha('#ffffff', 0.42)}, ${alpha('#ffffff', 0.12)} 18%, transparent 36%)`,
-                `radial-gradient(circle at 42% 32%, ${alpha('#ffffff', 0.16)}, transparent 30%)`,
-                `radial-gradient(circle at 70% 78%, ${alpha(amber, active ? 0.26 : 0.15)}, transparent 44%)`,
-                `radial-gradient(circle at 82% 86%, ${alpha(accent, active ? 0.28 : 0.14)}, transparent 46%)`,
-                `conic-gradient(from 215deg at 52% 54%, transparent 0deg, ${alpha(accent, 0.12)} 64deg, ${alpha(amber, 0.16)} 138deg, transparent 228deg, ${alpha('#ffffff', 0.1)} 310deg, transparent 360deg)`,
-                `linear-gradient(145deg, ${alpha('#ffffff', 0.16)}, ${alpha('#ffffff', 0.04)} 45%, ${alpha('#ffffff', 0.09)})`,
-                alpha('#101827', 0.42),
-              ].join(', ')
-            : [
-                `radial-gradient(circle at 27% 15%, ${alpha('#ffffff', 0.98)}, ${alpha('#ffffff', 0.54)} 18%, transparent 38%)`,
-                `radial-gradient(circle at 38% 34%, ${alpha('#ffffff', 0.5)}, transparent 30%)`,
-                `radial-gradient(circle at 70% 78%, ${alpha(amber, active ? 0.28 : 0.16)}, transparent 45%)`,
-                `radial-gradient(circle at 82% 92%, ${alpha(accent, active ? 0.22 : 0.12)}, transparent 48%)`,
-                `conic-gradient(from 215deg at 52% 54%, transparent 0deg, ${alpha(accent, 0.08)} 62deg, ${alpha(amber, 0.18)} 146deg, transparent 230deg, ${alpha('#ffffff', 0.42)} 314deg, transparent 360deg)`,
-                `linear-gradient(145deg, ${alpha('#ffffff', 0.78)}, ${alpha('#ffffff', 0.34)} 52%, ${glassTint})`,
-              ].join(', '),
-          backdropFilter: 'blur(22px) saturate(1.45)',
-          WebkitBackdropFilter: 'blur(22px) saturate(1.45)',
+          backgroundColor: active
+            ? alpha(accent, isDark ? 0.12 : 0.07)
+            : alpha(theme.palette.text.primary, isDark ? 0.04 : 0.025),
           border: '1px solid',
-          borderColor: active ? alpha(accent, isDark ? 0.44 : 0.38) : glassLine,
-          boxShadow: glassShadow,
+          borderColor: active
+            ? alpha(accent, isDark ? 0.34 : 0.28)
+            : alpha(theme.palette.text.primary, isDark ? 0.1 : 0.08),
+          boxShadow: active
+            ? `0 0 0 4px ${alpha(accent, isDark ? 0.05 : 0.04)}, 0 6px 16px ${alpha('#000000', isDark ? 0.16 : 0.05)}`
+            : `0 4px 12px ${alpha('#000000', isDark ? 0.1 : 0.03)}`,
           transition:
-            'transform .25s cubic-bezier(.2,.8,.2,1), border-color .25s ease, box-shadow .25s ease, background .25s ease',
-          '& .flux-stage-orb__icon, & .flux-stage-orb__badge': {
-            zIndex: 3,
-          },
-          '& .flux-stage-orb__lens': {
-            zIndex: 1,
-          },
-          '& .flux-stage-orb__icon': {
-            filter: `drop-shadow(0 2px 4px ${alpha('#000000', isDark ? 0.34 : 0.14)}) drop-shadow(0 0 ${Math.max(8, size * 0.12)}px ${alpha(accent, isDark ? 0.28 : 0.16)})`,
-            textShadow: `0 1px 3px ${alpha('#000000', isDark ? 0.35 : 0.12)}`,
-          },
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            inset: 1,
-            borderRadius: 'inherit',
-            pointerEvents: 'none',
-            zIndex: 0,
-            background: [
-              `radial-gradient(circle at 28% 18%, ${glassHighlight}, ${alpha('#ffffff', isDark ? 0.1 : 0.34)} 24%, transparent 54%)`,
-              `linear-gradient(135deg, ${glassHighlight}, transparent 44%)`,
-              `linear-gradient(315deg, ${alpha(amber, active ? 0.2 : 0.1)}, ${alpha(accent, active ? 0.16 : 0.08)} 42%, transparent 62%)`,
-            ].join(', '),
-            opacity: isDark ? 0.46 : 0.78,
-            maskImage:
-              'radial-gradient(circle at 32% 24%, #000 0 34%, transparent 62%)',
-            WebkitMaskImage:
-              'radial-gradient(circle at 32% 24%, #000 0 34%, transparent 62%)',
-            transition: 'opacity .25s ease',
-          },
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            inset: spinning ? -12 : 3,
-            borderRadius: spinning ? '50%' : 'inherit',
-            pointerEvents: 'none',
-            zIndex: 1,
-            border: spinning
-              ? `1px dashed ${alpha(accent, 0.35)}`
-              : `1px solid ${alpha('#ffffff', isDark ? 0.14 : 0.48)}`,
-            boxShadow: spinning
-              ? `0 0 ${Math.max(18, size * 0.24)}px ${alpha(accent, isDark ? 0.18 : 0.12)}, inset 0 0 ${Math.max(18, size * 0.24)}px ${alpha(amber, isDark ? 0.08 : 0.06)}`
-              : `inset 0 -10px 22px ${alpha(amber, isDark ? 0.12 : 0.08)}, inset 0 8px 18px ${alpha('#ffffff', isDark ? 0.06 : 0.22)}`,
-            animation:
-              spinning && animated ? `${spin} 24s linear infinite` : 'none',
-            '@media (prefers-reduced-motion: reduce)': {
-              animation: 'none',
-            },
-          },
+            'transform .2s ease, border-color .2s ease, box-shadow .2s ease, background-color .2s ease',
           '&:hover': onClick
             ? {
-                transform: 'translateY(-2px) scale(1.06)',
-                borderColor: alpha(accent, isDark ? 0.58 : 0.5),
-                boxShadow: [
-                  `inset 0 0 0 1px ${alpha('#ffffff', isDark ? 0.18 : 0.76)}`,
-                  `inset ${Math.max(5, size * 0.07)}px ${Math.max(
-                    5,
-                    size * 0.09,
-                  )}px ${Math.max(14, size * 0.22)}px ${alpha('#ffffff', isDark ? 0.17 : 0.68)}`,
-                  `inset -${Math.max(9, size * 0.13)}px -${Math.max(
-                    12,
-                    size * 0.16,
-                  )}px ${Math.max(20, size * 0.3)}px ${alpha(accent, isDark ? 0.28 : 0.16)}`,
-                  `inset 0 -${Math.max(16, size * 0.24)}px ${Math.max(
-                    28,
-                    size * 0.5,
-                  )}px ${alpha(amber, isDark ? 0.28 : 0.16)}`,
-                  `0 ${Math.max(14, size * 0.18)}px ${Math.max(
-                    30,
-                    size * 0.54,
-                  )}px ${alpha(accent, isDark ? 0.38 : 0.24)}`,
-                  `0 ${Math.max(8, size * 0.12)}px ${Math.max(
-                    26,
-                    size * 0.42,
-                  )}px ${alpha(amber, isDark ? 0.22 : 0.14)}`,
-                  `0 0 0 5px ${alpha(accent, isDark ? 0.08 : 0.06)}`,
-                ].join(', '),
-                '&::before': {
-                  opacity: isDark ? 0.62 : 0.9,
-                },
+                transform: 'translateY(-2px)',
+                borderColor: alpha(accent, isDark ? 0.55 : 0.45),
+                boxShadow: `0 0 0 5px ${alpha(accent, isDark ? 0.07 : 0.05)}, 0 8px 20px ${alpha('#000000', isDark ? 0.2 : 0.07)}`,
               }
             : {},
+          '&:focus-visible': {
+            outline: `2px solid ${alpha(accent, 0.6)}`,
+            outlineOffset: '4px',
+          },
         }}
       >
         <Box
-          className="flux-stage-orb__lens"
-          sx={{
-            position: 'absolute',
-            inset: Math.max(4, size * 0.08),
-            borderRadius: 'inherit',
-            pointerEvents: 'none',
-            background: [
-              `radial-gradient(circle at 28% 18%, ${alpha('#ffffff', isDark ? 0.36 : 0.86)}, transparent 28%)`,
-              `radial-gradient(circle at 62% 72%, ${alpha(amber, isDark ? 0.2 : 0.16)}, transparent 42%)`,
-              `radial-gradient(circle at 70% 78%, ${alpha(accent, isDark ? 0.16 : 0.1)}, transparent 46%)`,
-              `linear-gradient(150deg, transparent 18%, ${alpha('#ffffff', isDark ? 0.08 : 0.26)} 42%, transparent 58%)`,
-            ].join(', '),
-            boxShadow: [
-              `inset 0 0 ${Math.max(12, size * 0.2)}px ${alpha('#ffffff', isDark ? 0.08 : 0.36)}`,
-              `inset 0 -${Math.max(8, size * 0.13)}px ${Math.max(16, size * 0.24)}px ${alpha(amber, isDark ? 0.12 : 0.1)}`,
-            ].join(', '),
-            mixBlendMode: isDark ? 'screen' : 'soft-light',
-            opacity: active ? 0.78 : 0.58,
-          }}
-        />
-        <Box
           className="flux-stage-orb__icon"
           sx={{
-            position: 'relative',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -546,28 +391,45 @@ const Orb = ({
         >
           {icon}
         </Box>
+        {active && (
+          <Box
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              top: Math.max(3, size * 0.07),
+              right: Math.max(3, size * 0.07),
+              width: dense ? 5 : 7,
+              height: dense ? 5 : 7,
+              borderRadius: '50%',
+              backgroundColor: statusColor,
+              border: `2px solid ${theme.palette.background.paper}`,
+              boxSizing: 'content-box',
+            }}
+          />
+        )}
         {badge && (
           <Box
             className="flux-stage-orb__badge"
             sx={{
               position: 'absolute',
               left: '50%',
-              bottom: dense ? -5 : compact ? -6 : -7,
+              bottom: dense ? -6 : -8,
               transform: 'translateX(-50%)',
-              px: dense ? 0.55 : 0.7,
-              py: 0.15,
-              minWidth: dense ? 28 : compact ? 32 : 36,
+              px: dense ? 0.6 : 0.8,
+              py: 0.2,
+              minWidth: dense ? 26 : 32,
               borderRadius: 999,
-              fontSize: dense ? 8.5 : compact ? 9 : 10,
-              fontWeight: 900,
-              lineHeight: 1.2,
+              fontSize: dense ? 8.5 : 10,
+              fontWeight: 600,
+              lineHeight: 1.3,
               textAlign: 'center',
-              color: isDark ? '#061510' : '#ffffff',
-              backgroundColor: accent,
+              color: isDark ? accent : theme.palette.text.primary,
+              backgroundColor: theme.palette.background.paper,
               border: '1px solid',
-              borderColor: alpha(isDark ? '#ffffff' : '#000000', 0.18),
-              boxShadow: `0 0 14px ${alpha(accent, 0.42)}`,
+              borderColor: alpha(accent, isDark ? 0.3 : 0.22),
+              boxShadow: `0 2px 8px ${alpha('#000000', isDark ? 0.16 : 0.06)}`,
               fontVariantNumeric: 'tabular-nums',
+              whiteSpace: 'nowrap',
             }}
           >
             {badge}
@@ -581,10 +443,15 @@ const Orb = ({
               noWrap
               title={title}
               sx={{
-                fontSize: dense ? 9.5 : compact ? 11.5 : 13,
-                fontWeight: 700,
-                lineHeight: dense ? 1.08 : compact ? 1.2 : 1.35,
-                maxWidth: dense ? 96 : compact ? 140 : 190,
+                fontSize: dense ? 9.5 : compact ? 11 : 12.5,
+                fontWeight: 600,
+                lineHeight: 1.35,
+                maxWidth: dense
+                  ? { xs: 56, sm: 92 }
+                  : compact
+                    ? { xs: 72, sm: 128 }
+                    : { xs: 88, sm: 176 },
+                color: 'text.primary',
               }}
             >
               {title}
@@ -595,12 +462,12 @@ const Orb = ({
               noWrap
               title={caption}
               sx={{
+                mt: 0.25,
                 fontSize: compact ? 9.5 : 10.5,
-                fontWeight: 600,
-                letterSpacing: compact ? '0.25px' : '0.5px',
-                lineHeight: compact ? 1.2 : 1.35,
+                fontWeight: 400,
+                lineHeight: 1.35,
                 color: 'text.secondary',
-                maxWidth: compact ? 140 : 190,
+                maxWidth: compact ? { xs: 72, sm: 128 } : { xs: 88, sm: 176 },
               }}
             >
               {caption}
@@ -631,21 +498,21 @@ const HostIcon = (
     component="svg"
     viewBox="0 0 24 24"
     fill="none"
-    sx={iconSx('currentColor', 30)}
+    sx={iconSx('currentColor', 26)}
   >
     <rect
       x="3"
       y="4"
       width="18"
       height="13"
-      rx="2"
+      rx="2.5"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.5"
     />
     <path
       d="M8 21h8M12 17v4"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.5"
       strokeLinecap="round"
     />
   </Box>
@@ -656,132 +523,73 @@ const NetIcon = (
     component="svg"
     viewBox="0 0 24 24"
     fill="none"
-    sx={iconSx('currentColor', 30)}
+    sx={iconSx('currentColor', 26)}
   >
-    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
     <path
       d="M3 12h18M12 3c3 3.5 3 14 0 18-3-4-3-14.5 0-18z"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.5"
       strokeLinecap="round"
     />
   </Box>
 )
 
-const coreIcon = (color: string, animated = true) => (
-  <Box
-    component="svg"
-    viewBox="0 0 512 512"
-    fill="none"
-    sx={{
-      ...iconSx(color, 54),
-      overflow: 'visible',
-      '& .flux-core-cat-eye': {
-        transformBox: 'fill-box',
-        transformOrigin: 'center',
-        animation: animated
-          ? `${catBlink} 5.4s cubic-bezier(0.42, 0, 0.18, 1) infinite`
-          : 'none',
-      },
-      '& .flux-core-cat-eye--right': {
-        animationDelay: '0.035s',
-      },
-      '& .flux-core-cat-eye-sparkle': {
-        transformBox: 'fill-box',
-        transformOrigin: 'center',
-        animation: animated
-          ? `${catEyeSparkleBlink} 5.4s cubic-bezier(0.42, 0, 0.18, 1) infinite`
-          : 'none',
-      },
-      '& .flux-core-cat-eye-sparkle--right': {
-        animationDelay: '0.035s',
-      },
-      '& .flux-core-cat-blink-line': {
-        animation: animated
-          ? `${catBlinkLine} 5.4s ease-in-out infinite`
-          : 'none',
-      },
-      '& .flux-core-cat-blink-line--right': {
-        animationDelay: '0.035s',
-      },
-      '@media (prefers-reduced-motion: reduce)': {
-        '& .flux-core-cat-eye, & .flux-core-cat-eye-sparkle, & .flux-core-cat-blink-line':
-          {
-            animation: 'none',
-          },
-      },
-    }}
-  >
-    <path
-      fill="currentColor"
-      d="M112 216 L88 88 L200 152 Q256 136 312 152 L424 88 L400 216 Q456 272 440 336 Q416 416 328 440 Q256 464 184 440 Q96 416 72 336 Q56 272 112 216 Z"
+const coreIcon = (color: string) => (
+  <Box component="svg" viewBox="0 0 24 24" fill="none" sx={iconSx(color, 42)}>
+    <rect
+      x="6"
+      y="6"
+      width="12"
+      height="12"
+      rx="3"
+      stroke="currentColor"
+      strokeWidth="1.5"
     />
-    <g fill={alpha('#061510', 0.76)}>
-      <ellipse
-        className="flux-core-cat-eye"
-        cx="192"
-        cy="280"
-        rx="15"
-        ry="22"
-      />
-      <ellipse
-        className="flux-core-cat-eye flux-core-cat-eye--right"
-        cx="320"
-        cy="280"
-        rx="15"
-        ry="22"
-      />
-    </g>
-    <g fill={alpha('#ffffff', 0.82)}>
-      <ellipse
-        className="flux-core-cat-eye-sparkle"
-        cx="186"
-        cy="270"
-        rx="4.2"
-        ry="6.4"
-      />
-      <ellipse
-        className="flux-core-cat-eye-sparkle flux-core-cat-eye-sparkle--right"
-        cx="314"
-        cy="270"
-        rx="4.2"
-        ry="6.4"
-      />
-    </g>
-    <g
-      className="flux-core-cat-blink-lines"
-      stroke={alpha('#061510', 0.58)}
-      strokeWidth="10"
+    <rect
+      x="9.5"
+      y="9.5"
+      width="5"
+      height="5"
+      rx="1.5"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    <path
+      d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"
+      stroke="currentColor"
+      strokeWidth="1.5"
       strokeLinecap="round"
-      fill="none"
-    >
-      <path
-        className="flux-core-cat-blink-line"
-        d="M174 282 Q192 272 210 282"
-      />
-      <path
-        className="flux-core-cat-blink-line flux-core-cat-blink-line--right"
-        d="M302 282 Q320 272 338 282"
-      />
-    </g>
-    <g stroke="currentColor" strokeWidth="16" strokeLinecap="round" fill="none">
-      <path d="M128 328 Q64 320 16 304" />
-      <path d="M128 360 Q64 368 16 384" />
-      <path d="M384 328 Q448 320 496 304" />
-      <path d="M384 360 Q448 368 496 384" />
-    </g>
+    />
   </Box>
 )
 
 const nodeIcon = (color: string, size: number) => (
   <Box component="svg" viewBox="0 0 24 24" fill="none" sx={iconSx(color, size)}>
-    <path
-      d="M5 12.5C7 8 10 6 12 6s5 2 7 6.5"
+    <rect
+      x="4"
+      y="4.5"
+      width="16"
+      height="6"
+      rx="2"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth="1.5"
+    />
+    <rect
+      x="4"
+      y="13.5"
+      width="16"
+      height="6"
+      rx="2"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    <path
+      d="M7.5 7.5h.01M7.5 16.5h.01M11 7.5h6M11 16.5h6"
+      stroke="currentColor"
+      strokeWidth="1.8"
       strokeLinecap="round"
     />
-    <circle cx="12" cy="16" r="2" stroke="currentColor" strokeWidth="1.6" />
   </Box>
 )
 
@@ -791,74 +599,25 @@ const PacketIcon = ({
   delay,
   duration,
   accent,
-  glow,
 }: {
   id: string
   d: string
   delay: number
   duration: number
   accent: string
-  glow: string
+  glow?: string
 }) => (
   <g
     key={`packet-${id}`}
     className="flux-packet"
     style={{
       offsetPath: `path('${d}')`,
-      offsetRotate: 'auto',
       animationDelay: `${delay}s`,
       animationDuration: `${duration}s`,
-      filter: `drop-shadow(0 2px 5px ${glow}) drop-shadow(0 0 10px ${glow})`,
     }}
   >
-    <g className="flux-packet__glyph" transform="translate(-10 -7)">
-      <path
-        d="M2.2 3.8c0-1.15.93-2.08 2.08-2.08h9.2L18 6.25v5.05c0 1.15-.93 2.08-2.08 2.08H4.28A2.08 2.08 0 0 1 2.2 11.3Z"
-        fill={accent}
-        fillOpacity="0.94"
-      />
-      <path
-        d="M13.48 1.72v3.1c0 .8.65 1.43 1.44 1.43H18Z"
-        fill="#fff"
-        fillOpacity="0.42"
-      />
-      <path
-        d="M4.35 4.25h6.2"
-        stroke="#fff"
-        strokeOpacity="0.95"
-        strokeWidth="1.35"
-        strokeLinecap="round"
-      />
-      <path
-        d="M4.35 6.95h2.1M8.05 6.95h2.1M11.75 6.95h2.1"
-        stroke="#fff"
-        strokeOpacity="0.78"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-      />
-      <path
-        d="M4.35 9.55h3.25M9.2 9.55h4.55"
-        stroke="#fff"
-        strokeOpacity="0.88"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-      />
-      <path
-        d="M15 8.55 17.3 10.3 15 12.05"
-        stroke="#fff"
-        strokeOpacity="0.9"
-        strokeWidth="1.15"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M2.95 2.9c3.2-1.05 8.5-.8 11.25.1"
-        stroke="#fff"
-        strokeOpacity="0.34"
-        strokeWidth="1"
-        strokeLinecap="round"
-      />
-    </g>
+    <circle r="6" fill={accent} fillOpacity="0.1" />
+    <circle r="2.6" fill={accent} fillOpacity="0.9" />
   </g>
 )
 
@@ -871,13 +630,11 @@ interface FlowOrb {
   compact?: boolean
   accent: string
   active: boolean
-  spinning?: boolean
   onClick?: () => void
   icon: ReactNode
   title: string
   caption: string
   tooltip?: string
-  animated?: boolean
 }
 
 interface NodeDescriptor {
@@ -938,9 +695,16 @@ export const FluxStage = () => {
     : fullConnections
   const currentProfileUid = profiles?.current ?? ''
 
-  const mint = isDark ? '#5af0c8' : theme.palette.success.main
-  const blue = isDark ? '#5b8cff' : theme.palette.primary.main
-  const purple = isDark ? '#b78cff' : theme.palette.secondary.main
+  const mint = theme.palette.success.main
+  const accent = theme.palette.primary.main
+  const secondary = theme.palette.secondary.main
+  const hasPresetTheme = Boolean(
+    typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-ultra-theme-preset'),
+  )
+  const fluxPalette = hasPresetTheme
+    ? { host: mint, core: mint, proxy: accent, internet: secondary }
+    : COASTLINE_NODE_PALETTE[isDark ? 'dark' : 'light']
 
   const mode = clashConfig?.mode?.toLowerCase() || 'rule'
   const isGlobalMode = mode === 'global'
@@ -1283,14 +1047,14 @@ export const FluxStage = () => {
   const nodeSize = isParallelPortView
     ? parallelProxyMetrics.nodeSize
     : nodeDescriptors.length > 1
-      ? 78
-      : 92
+      ? 72
+      : 80
 
   // 组装流向轨道：本机 → Mihomo 内核 → [节点…] → 互联网
   const hostOrb: FlowOrb = {
     key: 'host',
-    size: 76,
-    accent: mint,
+    size: 64,
+    accent: fluxPalette.host,
     active: isAnyProxyEntryActive,
     icon: HostIcon,
     title: '本机',
@@ -1298,19 +1062,17 @@ export const FluxStage = () => {
   }
   const coreOrb: FlowOrb = {
     key: 'core',
-    size: 108,
-    accent: mint,
+    size: 88,
+    accent: fluxPalette.core,
     active: true,
-    spinning: true,
-    animated: fluxMotionEnabled,
-    icon: coreIcon(mint, fluxMotionEnabled),
+    icon: coreIcon(fluxPalette.core),
     title: 'Mihomo 内核',
     caption: `${coreVersion || '-'} · ${memUsed}${memUnit} · ${connCount} 连接`,
   }
   const internetOrb: FlowOrb = {
     key: 'internet',
-    size: 76,
-    accent: purple,
+    size: 64,
+    accent: fluxPalette.internet,
     active: false,
     icon: NetIcon,
     title: '互联网',
@@ -1325,11 +1087,11 @@ export const FluxStage = () => {
       size: nodeSize,
       badge: n.badge,
       compact: isParallelPortView,
-      accent: blue,
+      accent: fluxPalette.proxy,
       active: n.active,
       onClick: goToNode,
       icon: nodeIcon(
-        blue,
+        fluxPalette.proxy,
         isParallelPortView
           ? Math.max(14, Math.min(30, nodeSize * 0.52))
           : nodeSize > 80
@@ -1379,8 +1141,8 @@ export const FluxStage = () => {
     segments.push({
       id: 'flux-seg-host-core',
       d: buildBeam(hostX, coreX),
-      c0: mint,
-      c1: mint,
+      c0: fluxPalette.host,
+      c1: fluxPalette.core,
       delay: 0,
       duration: FLUX_DOT_DURATION,
     })
@@ -1395,8 +1157,8 @@ export const FluxStage = () => {
         {
           id: `flux-seg-core-proxy-${index}`,
           d: buildProxyBeam(coreX, midY, proxyX, proxyY, 'toProxy', branchSign),
-          c0: mint,
-          c1: blue,
+          c0: fluxPalette.core,
+          c1: fluxPalette.proxy,
           // 内核 → 各代理节点的小球统一从内核球同时发出，
           // 动画时长按路径长度换算，保证速度与「本机 → 内核」一致。
           delay: 0,
@@ -1420,8 +1182,8 @@ export const FluxStage = () => {
             'fromProxy',
             branchSign,
           ),
-          c0: blue,
-          c1: purple,
+          c0: fluxPalette.proxy,
+          c1: fluxPalette.internet,
           // 代理节点 → 互联网的小球也统一同时发出，速度同样保持一致。
           delay: 0,
           duration: getFluxDotDuration(
@@ -1481,130 +1243,238 @@ export const FluxStage = () => {
     <Box
       sx={{
         position: 'relative',
-        height: FLUX_STAGE_HEIGHT,
-        mb: 1.5,
+        height: FLUX_STAGE_HEIGHT + 28,
+        mb: 0.25,
+        px: { xs: 1.5, sm: 2.5 },
+        py: 1,
+        boxSizing: 'border-box',
+        borderRadius: 3,
+        border: '1px solid',
+        borderColor: alpha(theme.palette.text.primary, isDark ? 0.08 : 0.07),
+        backgroundColor: alpha(
+          theme.palette.background.paper,
+          isDark ? 0.76 : 0.92,
+        ),
+        boxShadow: isDark
+          ? '0 12px 32px rgba(0, 0, 0, 0.16)'
+          : '0 8px 24px rgba(15, 23, 42, 0.04)',
         userSelect: 'none',
         overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
       }}
     >
-      {/* 链路光束 */}
       <Box
-        component="svg"
-        viewBox="0 0 1200 320"
-        preserveAspectRatio="none"
         sx={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          zIndex: 0,
-          '& .flux-packet': {
-            animation: fluxMotionEnabled
-              ? `${travel} ${FLUX_DOT_DURATION}s linear infinite`
-              : 'none',
-            transformBox: 'fill-box',
-            transformOrigin: 'center',
-            willChange: fluxMotionEnabled ? 'offset-distance' : 'auto',
-            opacity: fluxMotionEnabled ? 1 : 0,
-            '@media (prefers-reduced-motion: reduce)': {
-              animation: 'none',
-              opacity: 0,
-            },
-          },
-          '& .flux-packet__glyph': {
-            paintOrder: 'stroke',
-            stroke: alpha(theme.palette.common.white, isDark ? 0.18 : 0.62),
-            strokeWidth: 0.65,
-          },
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          px: 0.5,
+          mb: 1,
         }}
       >
-        <defs>
-          {segments.map((s) => (
-            <linearGradient key={s.id} id={s.id} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={s.c0} stopOpacity="0.18" />
-              <stop offset="100%" stopColor={s.c1} stopOpacity="0.7" />
-            </linearGradient>
-          ))}
-        </defs>
-        {segments.map((s) => (
-          <path
-            key={s.id}
-            d={s.d}
-            fill="none"
-            stroke={`url(#${s.id})`}
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
-        {segments.map((s, i) => (
-          <PacketIcon
-            key={`packet-${s.id}`}
-            id={s.id}
-            d={s.d}
-            delay={s.delay ?? -i * 0.8}
-            duration={s.duration ?? FLUX_DOT_DURATION}
-            accent={s.c1}
-            glow={alpha(s.c1, isDark ? 0.56 : 0.34)}
-          />
-        ))}
-      </Box>
-
-      {/* 流向轨道节点 */}
-      {flowOrbs.map((o, i) => (
-        <Orb
-          key={o.key}
-          left={o.left ?? `${orbLeftPercent(i, orbCount)}%`}
-          top={o.top}
-          size={o.size}
-          badge={o.badge}
-          compact={o.compact}
-          accent={o.accent}
-          active={o.active}
-          spinning={o.spinning}
-          onClick={o.onClick}
-          icon={o.icon}
-          title={o.title}
-          caption={o.caption}
-          tooltip={o.tooltip}
-          animated={o.animated ?? fluxMotionEnabled}
-        />
-      ))}
-
-      {/* 出口节点延迟徽章（点击重测） */}
-      {showDelayBadge && (
-        <Tooltip title="点击重新测试出口节点延迟" arrow>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box
-            onClick={handleRetestDelay}
+            aria-hidden
             sx={{
-              position: 'absolute',
-              left: `${exitLeftPercent}%`,
-              top: '20%',
-              transform: 'translate(-50%, -50%)',
-              zIndex: 2,
-              px: 1.6,
-              py: 0.55,
-              borderRadius: 999,
-              cursor: 'pointer',
-              fontSize: 12,
-              fontWeight: 800,
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              backgroundColor: isAnyProxyEntryActive
+                ? theme.palette.success.main
+                : theme.palette.text.disabled,
+              boxShadow: isAnyProxyEntryActive
+                ? `0 0 0 3px ${alpha(theme.palette.success.main, 0.1)}`
+                : 'none',
+            }}
+          />
+          <Typography
+            component="span"
+            sx={{ fontSize: 12, fontWeight: 600, color: 'text.primary' }}
+          >
+            实时链路
+          </Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Typography
+            component="span"
+            sx={{
+              display: { xs: 'none', sm: 'block' },
+              fontSize: 11,
+              color: 'text.secondary',
               fontVariantNumeric: 'tabular-nums',
-              color: delayColor,
-              backgroundColor: alpha(delayColor, isDark ? 0.1 : 0.08),
-              border: `1px solid ${alpha(delayColor, 0.4)}`,
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
-              boxShadow: `0 0 22px ${alpha(delayColor, 0.25)}`,
-              transition: 'box-shadow .2s ease',
-              '&:hover': {
-                boxShadow: `0 0 30px ${alpha(delayColor, 0.45)}`,
-              },
             }}
           >
-            {delayManager.formatDelay(exitDelay)}
+            {connCount} 个活跃连接
+          </Typography>
+          <Box
+            component="span"
+            sx={{
+              px: 1,
+              py: 0.25,
+              borderRadius: 999,
+              fontSize: 10.5,
+              fontWeight: 500,
+              lineHeight: 1.4,
+              color: isDirectMode
+                ? 'text.secondary'
+                : theme.palette.primary.main,
+              backgroundColor: alpha(
+                isDirectMode
+                  ? theme.palette.text.secondary
+                  : theme.palette.primary.main,
+                isDark ? 0.12 : 0.08,
+              ),
+            }}
+          >
+            {modeLabel}
           </Box>
-        </Tooltip>
-      )}
+        </Box>
+      </Box>
+
+      <Box sx={{ position: 'relative', flex: 1, minHeight: 0 }}>
+        <Box
+          component="svg"
+          viewBox="0 0 1200 320"
+          preserveAspectRatio="none"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            zIndex: 0,
+            overflow: 'visible',
+            '& .flux-packet': {
+              animation: fluxMotionEnabled
+                ? `${travel} ${FLUX_DOT_DURATION}s linear infinite`
+                : 'none',
+              transformBox: 'fill-box',
+              transformOrigin: 'center',
+              willChange: fluxMotionEnabled ? 'offset-distance' : 'auto',
+              opacity: fluxMotionEnabled ? 1 : 0,
+              '@media (prefers-reduced-motion: reduce)': {
+                animation: 'none',
+                opacity: 0,
+              },
+            },
+          }}
+        >
+          <defs>
+            {segments.map((s) => (
+              <linearGradient
+                key={`gradient-${s.id}`}
+                id={`flux-link-gradient-${s.id}`}
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="0%"
+              >
+                <stop offset="0%" stopColor={s.c0} />
+                <stop offset="100%" stopColor={s.c1} />
+              </linearGradient>
+            ))}
+          </defs>
+          {segments.map((s) => (
+            <path
+              key={`base-${s.id}`}
+              d={s.d}
+              fill="none"
+              stroke={alpha(theme.palette.text.primary, isDark ? 0.14 : 0.12)}
+              strokeWidth="1.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+          {segments.map((s) => (
+            <path
+              key={`gradient-${s.id}`}
+              d={s.d}
+              fill="none"
+              stroke={`url(#flux-link-gradient-${s.id})`}
+              strokeOpacity={isDark ? 0.42 : 0.3}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+          {segments.map((s, i) => (
+            <PacketIcon
+              key={`packet-${s.id}`}
+              id={s.id}
+              d={s.d}
+              delay={s.delay ?? -i * 0.8}
+              duration={s.duration ?? FLUX_DOT_DURATION}
+              accent={s.c1}
+            />
+          ))}
+        </Box>
+
+        {flowOrbs.map((o, i) => (
+          <Orb
+            key={o.key}
+            left={o.left ?? `${orbLeftPercent(i, orbCount)}%`}
+            top={o.top}
+            size={o.size}
+            badge={o.badge}
+            compact={o.compact}
+            accent={o.accent}
+            active={o.active}
+            onClick={o.onClick}
+            icon={o.icon}
+            title={o.title}
+            caption={o.caption}
+            tooltip={o.tooltip}
+          />
+        ))}
+
+        {showDelayBadge && (
+          <Tooltip title="点击重新测试出口节点延迟" arrow>
+            <Box
+              role="button"
+              tabIndex={0}
+              onClick={handleRetestDelay}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  void handleRetestDelay()
+                }
+              }}
+              sx={{
+                position: 'absolute',
+                left: `${exitLeftPercent}%`,
+                top: '16%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 2,
+                px: 1.1,
+                py: 0.35,
+                borderRadius: 999,
+                cursor: 'pointer',
+                fontSize: 10.5,
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+                color: delayColor,
+                backgroundColor: theme.palette.background.paper,
+                border: `1px solid ${alpha(delayColor, 0.25)}`,
+                boxShadow: `0 2px 8px ${alpha('#000000', isDark ? 0.16 : 0.06)}`,
+                transition:
+                  'border-color .2s ease, box-shadow .2s ease, transform .2s ease',
+                '&:hover': {
+                  transform: 'translate(-50%, calc(-50% - 1px))',
+                  borderColor: alpha(delayColor, 0.45),
+                  boxShadow: `0 4px 12px ${alpha('#000000', isDark ? 0.2 : 0.08)}`,
+                },
+                '&:focus-visible': {
+                  outline: `2px solid ${alpha(delayColor, 0.5)}`,
+                  outlineOffset: '3px',
+                },
+              }}
+            >
+              {delayManager.formatDelay(exitDelay)}
+            </Box>
+          </Tooltip>
+        )}
+      </Box>
     </Box>
   )
 }

@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "支持本地或 WebDAV 方式备份配置文件",
           "openConfDir": "如果软件运行异常，!备份!并删除此文件夹下的所有文件，重启软件",
-          "liteMode": "关闭 GUI 界面，仅保留内核运行"
+          "liteMode": "关闭 GUI 界面，仅保留内核运行",
+          "subscriptionUserAgent": "设置拉取订阅配置时使用的 User-Agent，可隐藏客户端版本信息。留空则恢复默认。"
         },
         "actions": {
           "copyVersion": "复制 Clash Ultra 版本号"
@@ -203,7 +204,8 @@
           "liteModeSettings": "轻量模式设置",
           "exit": "退出",
           "exportDiagnostics": "导出诊断信息",
-          "appVersion": "Clash Ultra 版本"
+          "appVersion": "Clash Ultra 版本",
+          "subscriptionUserAgent": "订阅 User-Agent"
         }
       },
       "theme": {
@@ -643,6 +645,21 @@
         "ipAddress": "IP 地址",
         "macAddress": "MAC 地址"
       }
+    },
+    "userAgent": {
+      "title": "订阅 User-Agent",
+      "description": "选择一个预设标识，或选择「自定义」手动输入。用于向机场请求订阅配置，留空则使用默认的 clash-ultra/v版本 标识。",
+      "fieldLabel": "User-Agent 字符串",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "预设标识",
+      "reset": "恢复默认",
+      "priorityNote": "优先级：单个订阅在编辑页设置的 UA 优先于此处的全局设置。修改后请更新订阅以生效。",
+      "notifications": {
+        "saved": "订阅 User-Agent 已保存"
+      },
+      "defaultOption": "默认（clash-ultra/v版本）",
+      "customOption": "自定义…",
+      "customGroup": "自定义"
     }
   },
   "feedback": {

@@ -66,6 +66,26 @@ export async function reorderProfile(activeId: string, overId: string) {
   })
 }
 
+/** 订阅是否自带规则（仅带规则的订阅可开启双模式） */
+export async function profileHasRules(index: string) {
+  return invoke<boolean>('profile_has_rules', { index })
+}
+
+/** 开启订阅双模式（建立仅有节点的副本） */
+export async function convertToDualMode(index: string) {
+  return invoke<void>('convert_to_dual_mode', { index })
+}
+
+/** 切换订阅双模式形态（原配置 <-> 节点副本） */
+export async function switchDualMode(index: string) {
+  return invoke<void>('switch_dual_mode', { index })
+}
+
+/** 关闭订阅双模式（删除节点副本，回到原配置） */
+export async function disableDualMode(index: string) {
+  return invoke<void>('disable_dual_mode', { index })
+}
+
 export async function updateProfile(index: string, option?: IProfileOption) {
   return invoke<void>('update_profile', { index, option })
 }

@@ -193,6 +193,10 @@ impl Config {
     pub async fn generate() -> Result<()> {
         let (mut config, exists_keys, logs) = enhance::enhance().await?;
 
+        // 把当前订阅保存的节点选择静态写回顶层 select 组的 now，
+        // 保证系统代理 / 虚拟网卡代理在重启、强制重载配置后仍保持用户之前的选择。
+        restore_current_profile_selected_now(&mut config).await;
+
         let verge = Self::app_config().await.latest_arc();
         apply_port_proxies(
             &mut config,
@@ -379,17 +383,26 @@ async fn apply_port_proxies(
             // 这里仅端口化 proxy-groups 与 rules 引用；底层 proxies / providers 仍复用
             // 订阅级前缀后的名称，避免复制大量真实节点。
             let port_ref_map = source_config.map(|source| {
-                let subscription_name = profiles_arc
-                    .get_item(profile_key.as_str())
-                    .ok()
-                    .and_then(|item| item.name.clone())
+                let subscription_item = profiles_arc.get_item(profile_key.as_str()).ok();
+                let subscription_name = subscription_item
+                    .and_then(|profile| profile.name.clone())
                     .or_else(|| item.subscription_name.clone())
                     .unwrap_or_else(|| profile_key.clone());
+                // 端口代理自己保存的选择（端口级组名），优先级最高
                 let item_selected_map = item
                     .selected
                     .as_ref()
                     .map(|selected| selected_entries_to_map(Some(selected.as_slice())))
                     .filter(|selected| !selected.is_empty())
+                    .unwrap_or_default();
+                // 绑定订阅预设的 select 组选择（原始组名/节点名）。
+                // 未绑定端口代理时在节点页预设的节点存于 profile.selected，
+                // 这里作为端口代理没有独立选择时的兜底，兼容旧的 current 订阅选择。
+                let subscription_selected_map = subscription_item
+                    .and_then(|profile| {
+                        let map = selected_entries_to_map(profile.selected.as_deref());
+                        (!map.is_empty()).then_some(map)
+                    })
                     .unwrap_or_else(|| fallback_selected_map.clone());
                 merge_port_scoped_proxy_groups(
                     config,
@@ -398,6 +411,7 @@ async fn apply_port_proxies(
                     source_ref_map,
                     subscription_name.as_str(),
                     &item_selected_map,
+                    &subscription_selected_map,
                     &mut valid,
                 )
             });
@@ -423,6 +437,7 @@ async fn apply_port_proxies(
                         source_config,
                         effective_ref_map,
                         fallback_target.as_str(),
+                        &valid,
                     );
                     listener.insert("rule".into(), rule_name.as_str().into());
                 }
@@ -601,6 +616,7 @@ fn ensure_port_proxy_sub_rule(
     source_config: Option<&Mapping>,
     source_ref_map: Option<&PortProxyRefMap>,
     fallback_target: &str,
+    valid: &HashSet<String>,
 ) {
     if let (Some(source), Some(ref_map)) = (source_config, source_ref_map) {
         merge_port_proxy_sub_rules(config, source, ref_map);
@@ -619,6 +635,12 @@ fn ensure_port_proxy_sub_rule(
     if let Some(ref_map) = source_ref_map {
         rewrite_rule_targets(&mut rules, ref_map);
     }
+    // 规则引用的目标组可能被增强层删除（例如 groups 增强层
+    // `delete: ['全球拦截']`），而规则本身仍保留。改写映射里没有该目标时
+    // rewrite_rule_targets 会跳过，留下内核无法解析的悬空引用，导致整份
+    // 配置验证失败。这里对改写后的规则做兜底：目标既不在有效 outbound
+    // 集合里，就改写到端口自己的首选组，保证配置可验证、可加载。
+    sanitize_rule_targets(&mut rules, valid, fallback_target);
 
     if !rules.iter().any(is_match_rule) {
         rules.push(Value::String(format!("MATCH,{fallback_target}")));
@@ -730,6 +752,85 @@ fn rewrite_rule_string_target(rule: &str, ref_map: &PortProxyRefMap) -> Option<S
     }
 
     changed.then(|| parts.join(",").into())
+}
+
+/// 兜底修正规则目标：若规则引用的 outbound 在有效集合里不存在，改写到
+/// `fallback_target`，避免悬空引用使整份配置验证失败。
+/// 只处理带明确 outbound 目标位置的规则；RULE-SET/SUB-RULE 的目标是
+/// provider / 子规则名，由 rewrite_rule_targets 单独处理，不在此列。
+fn sanitize_rule_targets(rules: &mut [Value], valid: &HashSet<String>, fallback_target: &str) {
+    for rule in rules {
+        match rule {
+            Value::String(text) => {
+                if let Some(next) = sanitize_rule_string_target(text, valid, fallback_target) {
+                    *text = next.into();
+                }
+            }
+            Value::Sequence(items) => {
+                sanitize_rule_sequence_target(items, valid, fallback_target);
+            }
+            Value::Mapping(mapping) => {
+                sanitize_rule_mapping_target(mapping, valid, fallback_target);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn sanitize_rule_string_target(rule: &str, valid: &HashSet<String>, fallback_target: &str) -> Option<String> {
+    let mut parts = split_rule_fields(rule);
+    let rule_type = parts.first().copied()?;
+    if rule_type.eq_ignore_ascii_case("RULE-SET") || rule_type.eq_ignore_ascii_case("SUB-RULE") {
+        return None;
+    }
+    let target_index = rule_target_index(rule_type)?;
+    let target = parts.get(target_index).copied()?;
+    if target.is_empty() || valid.contains(target) {
+        return None;
+    }
+    parts[target_index] = fallback_target;
+    Some(parts.join(",").into())
+}
+
+fn sanitize_rule_sequence_target(items: &mut [Value], valid: &HashSet<String>, fallback_target: &str) {
+    let Some(rule_type) = items.first().and_then(Value::as_str).map(str::to_owned) else {
+        return;
+    };
+    if rule_type.eq_ignore_ascii_case("RULE-SET") || rule_type.eq_ignore_ascii_case("SUB-RULE") {
+        return;
+    }
+    let Some(target_index) = rule_target_index(rule_type.as_str()) else {
+        return;
+    };
+    let Some(target) = items.get(target_index).and_then(Value::as_str) else {
+        return;
+    };
+    if target.is_empty() || valid.contains(target) {
+        return;
+    }
+    if let Some(slot) = items.get_mut(target_index) {
+        *slot = Value::String(fallback_target.to_owned());
+    }
+}
+
+fn sanitize_rule_mapping_target(mapping: &mut Mapping, valid: &HashSet<String>, fallback_target: &str) {
+    let rule_type = mapping.get("type").and_then(Value::as_str).map(str::to_owned);
+    let Some(rule_type) = rule_type else {
+        return;
+    };
+    if rule_type.eq_ignore_ascii_case("RULE-SET") || rule_type.eq_ignore_ascii_case("SUB-RULE") {
+        return;
+    }
+    // mapping 形态的 outbound 目标字段名与 rewrite_rule_mapping_target 对齐。
+    for key in ["proxy", "policy", "target"] {
+        let invalid = mapping
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|target| !target.is_empty() && !valid.contains(target));
+        if invalid {
+            mapping.insert(key.into(), Value::String(fallback_target.to_owned()));
+        }
+    }
 }
 
 fn split_rule_fields(rule: &str) -> Vec<&str> {
@@ -1005,6 +1106,7 @@ fn merge_port_scoped_proxy_groups(
     subscription_ref_map: Option<&PortProxyRefMap>,
     subscription_name: &str,
     selected_map: &HashMap<String, String>,
+    subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
 ) -> PortProxyRefMap {
     let proxy_names = collect_sequence_names(source, "proxies");
@@ -1051,6 +1153,7 @@ fn merge_port_scoped_proxy_groups(
         &ref_map.outbound,
         subscription_name,
         selected_map,
+        subscription_selected_map,
         valid,
     );
 
@@ -1064,6 +1167,7 @@ fn merge_port_scoped_proxy_group_sequence(
     name_map: &HashMap<String, String>,
     subscription_name: &str,
     selected_map: &HashMap<String, String>,
+    subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
 ) {
     let Some(source_items) = source.get("proxy-groups").and_then(|v| v.as_sequence()) else {
@@ -1097,10 +1201,10 @@ fn merge_port_scoped_proxy_group_sequence(
         let Some(mapping) = cloned.as_mapping_mut() else {
             continue;
         };
-        let Some(raw_name) = mapping.get("name").and_then(|name| name.as_str()) else {
+        let Some(raw_name) = mapping.get("name").and_then(|name| name.as_str()).map(str::to_owned) else {
             continue;
         };
-        let Some(port_group_name) = name_map.get(raw_name).cloned() else {
+        let Some(port_group_name) = name_map.get(raw_name.as_str()).cloned() else {
             continue;
         };
 
@@ -1114,7 +1218,19 @@ fn merge_port_scoped_proxy_group_sequence(
         rewrite_group_refs(mapping, "all", name_map);
         rewrite_group_refs(mapping, "use", name_map);
         rewrite_single_group_ref(mapping, "now", name_map);
-        restore_port_scoped_group_now(mapping, port_group_name.as_str(), selected_map);
+        // 端口代理自己的选择优先，否则继承绑定订阅在节点页预设的选择。
+        // 预设保存时用的是原始组名/节点名，这里把节点名映射到订阅级名称后再校验写入。
+        if !restore_port_scoped_group_now(mapping, port_group_name.as_str(), selected_map) {
+            if let Some(saved_now) = subscription_selected_map.get(raw_name.as_str()) {
+                let mapped_now = name_map
+                    .get(saved_now.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| saved_now.clone());
+                if group_accepts_saved_now(mapping, mapped_now.as_str()) {
+                    mapping.insert("now".into(), mapped_now.as_str().into());
+                }
+            }
+        }
         mapping.insert("x-ultra-port-proxy-id".into(), port_proxy_id.into());
         mapping.insert("x-ultra-port-proxy-subscription".into(), subscription_uid.into());
         mapping.insert("x-ultra-port-proxy-scope".into(), scope_prefix.as_str().into());
@@ -1240,29 +1356,96 @@ fn rewrite_single_group_ref(mapping: &mut Mapping, key: &str, name_map: &HashMap
     *value = mapped_name.as_str().into();
 }
 
-fn restore_port_scoped_group_now(mapping: &mut Mapping, group_name: &str, selected_map: &HashMap<String, String>) {
-    let Some(saved_now) = selected_map.get(group_name) else {
-        return;
-    };
-
-    // 只恢复仍然存在于该端口级代理组里的节点，避免订阅更新后留下无效 now。
-    // provider 型代理组的节点由内核运行时展开，YAML 中通常只有 use 字段，
-    // 这里无法静态验证节点列表，因此只要存在 provider 引用就允许恢复保存的 now。
+/// 判断一个代理组是否可以静态恢复保存的 now。
+///
+/// 只恢复仍然存在于该代理组里的节点，避免订阅更新后留下无效 now。
+/// provider 型代理组的节点由内核运行时展开，YAML 中通常只有 use 字段，
+/// 这里无法静态验证节点列表，因此只要存在 provider 引用就允许恢复保存的 now。
+fn group_accepts_saved_now(mapping: &Mapping, saved_now: &str) -> bool {
     let exists_in_proxies = mapping
         .get("proxies")
         .and_then(Value::as_sequence)
-        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(saved_now.as_str())));
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(saved_now)));
     let exists_in_all = mapping
         .get("all")
         .and_then(Value::as_sequence)
-        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(saved_now.as_str())));
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(saved_now)));
     let has_provider_use = mapping
         .get("use")
         .and_then(Value::as_sequence)
         .is_some_and(|items| !items.is_empty());
 
-    if exists_in_proxies || exists_in_all || has_provider_use {
+    exists_in_proxies || exists_in_all || has_provider_use
+}
+
+fn restore_port_scoped_group_now(
+    mapping: &mut Mapping,
+    group_name: &str,
+    selected_map: &HashMap<String, String>,
+) -> bool {
+    let Some(saved_now) = selected_map.get(group_name) else {
+        return false;
+    };
+
+    if group_accepts_saved_now(mapping, saved_now.as_str()) {
         mapping.insert("now".into(), saved_now.as_str().into());
+        true
+    } else {
+        false
+    }
+}
+
+/// 把当前订阅保存的节点选择（profile.selected）静态写回运行时代理组的 now 字段。
+///
+/// 背景：切换 select 组节点只会更新内核运行时状态与 profile.selected，YAML 本身不带 now。
+/// 应用重启 / 强制重载配置（reload_config(true)）时，内核会用 YAML 重新初始化代理组，
+/// mihomo 的 store-selected（cache.db）在 force reload 场景不保证恢复，导致 select 组
+/// 退回第一个节点。端口代理副本组已有 restore_port_scoped_group_now 兜底；这里对
+/// 当前订阅（系统代理 / 虚拟网卡代理使用的顶层组）做同样的静态注入，保证重启后保持选择。
+async fn restore_current_profile_selected_now(config: &mut Mapping) {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let Some(current_uid) = profiles_arc.get_current().cloned() else {
+        return;
+    };
+    let Ok(current_item) = profiles_arc.get_item(&current_uid) else {
+        return;
+    };
+    let selected_map = selected_entries_to_map(current_item.selected.as_deref());
+    apply_saved_now_to_select_groups(config, &selected_map);
+}
+
+/// 将 selected_map（组名 -> 节点名）写入 config 中所有 select 型代理组的 now。
+/// url-test / fallback 等自动选路组不处理；已失效的节点（不在组内）跳过。
+fn apply_saved_now_to_select_groups(config: &mut Mapping, selected_map: &HashMap<String, String>) {
+    if selected_map.is_empty() {
+        return;
+    }
+    let Some(groups) = config.get_mut("proxy-groups").and_then(Value::as_sequence_mut) else {
+        return;
+    };
+
+    for group in groups.iter_mut() {
+        let Some(mapping) = group.as_mapping_mut() else {
+            continue;
+        };
+        // 只处理 select 类代理组；url-test / fallback 等由内核自动选路，不应固定 now。
+        let is_select = mapping
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.eq_ignore_ascii_case("select"));
+        if !is_select {
+            continue;
+        }
+        let Some(name) = mapping.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(saved_now) = selected_map.get(name) else {
+            continue;
+        };
+        if group_accepts_saved_now(mapping, saved_now.as_str()) {
+            mapping.insert("now".into(), saved_now.as_str().into());
+        }
     }
 }
 
@@ -1320,8 +1503,7 @@ fn merge_prefixed_mapping(
 
 async fn read_profile_mapping(item: &PrfItem) -> Result<Mapping> {
     let file = item
-        .file
-        .as_ref()
+        .active_file()
         .ok_or_else(|| anyhow!("failed to get the file field"))?;
     let path = dirs::app_profiles_dir()?.join(file.as_str());
     help::read_mapping(&path).await
@@ -1505,5 +1687,88 @@ mod tests {
         let draft = Draft::new(Box::new(IRuntime::new()));
         let box_iruntime_size = std::mem::size_of_val(&draft);
         assert_eq!(box_iruntime_size, std::mem::size_of::<Draft<Box<IRuntime>>>());
+    }
+
+    fn parse_config(yaml: &str) -> Mapping {
+        serde_yaml_ng::from_str(yaml).expect("valid yaml")
+    }
+
+    fn group_now<'a>(config: &'a Mapping, name: &str) -> Option<&'a str> {
+        config
+            .get("proxy-groups")
+            .and_then(Value::as_sequence)?
+            .iter()
+            .find_map(|g| {
+                let m = g.as_mapping()?;
+                (m.get("name").and_then(Value::as_str) == Some(name))
+                    .then(|| m.get("now").and_then(Value::as_str))
+                    .flatten()
+            })
+    }
+
+    #[test]
+    fn restore_selected_now_into_select_groups() {
+        let mut config = parse_config(
+            r#"
+proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies: [自动选择, 节点A, 节点B]
+  - name: 自动选择
+    type: url-test
+    proxies: [节点A, 节点B]
+  - name: 节点B
+    type: ss
+    server: 1.2.3.4
+    port: 443
+"#,
+        );
+        let mut selected = HashMap::new();
+        selected.insert("节点选择".into(), "节点B".into());
+        // 非 select 组的保存项不应被写入
+        selected.insert("自动选择".into(), "节点A".into());
+
+        apply_saved_now_to_select_groups(&mut config, &selected);
+
+        assert_eq!(group_now(&config, "节点选择"), Some("节点B"));
+        assert_eq!(group_now(&config, "自动选择"), None);
+    }
+
+    #[test]
+    fn restore_selected_now_skips_stale_node() {
+        let mut config = parse_config(
+            r#"
+proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies: [节点A, 节点B]
+"#,
+        );
+        let mut selected = HashMap::new();
+        // 保存的节点已被订阅更新删除，不应写入无效 now
+        selected.insert("节点选择".into(), "已删除节点".into());
+
+        apply_saved_now_to_select_groups(&mut config, &selected);
+
+        assert_eq!(group_now(&config, "节点选择"), None);
+    }
+
+    #[test]
+    fn restore_selected_now_handles_provider_group() {
+        let mut config = parse_config(
+            r#"
+proxy-groups:
+  - name: 节点选择
+    type: select
+    use: [my-provider]
+"#,
+        );
+        let mut selected = HashMap::new();
+        // provider 型组节点运行时展开，YAML 无 proxies/all，仍允许恢复
+        selected.insert("节点选择".into(), "provider节点".into());
+
+        apply_saved_now_to_select_groups(&mut config, &selected);
+
+        assert_eq!(group_now(&config, "节点选择"), Some("provider节点"));
     }
 }

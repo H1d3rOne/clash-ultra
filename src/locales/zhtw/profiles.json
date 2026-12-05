@@ -69,7 +69,9 @@
       "extendScript": "擴充指令碼",
       "openFile": "開啟檔案",
       "update": "更新",
-      "updateViaProxy": "更新（代理）"
+      "updateViaProxy": "更新（代理）",
+      "enableDualMode": "開啟雙模式",
+      "disableDualMode": "關閉雙模式"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "未知",
         "autoUpdateDisabled": "自動更新已停用"
       }
+    },
+    "variant": {
+      "switchToOriginal": "切換到原設定（含規則）",
+      "switchToCopy": "切換到節點副本（預設規則）"
     }
   },
   "modals": {

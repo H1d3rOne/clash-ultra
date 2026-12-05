@@ -199,7 +199,24 @@ export const NoticeManager: React.FC<NoticeManagerProps> = ({ position }) => {
             <Alert
               severity={notice.type}
               variant="filled"
-              sx={{ width: '100%' }}
+              sx={(theme) => {
+                // 主题 CSS 会用 --*-text !important 覆盖 Alert 文字色，
+                // 该变量是为页面画布设计的，与 filled 提示背景撞色时文字会看不清。
+                // 这里按明暗模式强制使用高对比度文字色（浅底深字 / 深底浅字）。
+                const isDark = theme.palette.mode === 'dark'
+                const ink = isDark ? '#f5faf9' : '#102f3c'
+                return {
+                  width: '100%',
+                  // 主题 CSS 用 .MuiSnackbar-root .MuiAlert-root（特异性 0,3,1）
+                  // 覆盖文字色，这里用 &&&&（0,4,0）+ !important 确保压过
+                  '&&&&': {
+                    color: `${ink} !important`,
+                    '& .MuiAlert-message': { color: `${ink} !important` },
+                    '& .MuiAlert-icon': { color: `${ink} !important` },
+                    '& .MuiIconButton-root': { color: `${ink} !important` },
+                  },
+                }
+              }}
               onContextMenu={(event) => {
                 event.preventDefault()
                 event.stopPropagation()

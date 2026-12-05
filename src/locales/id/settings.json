@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Mendukung file konfigurasi cadangan WebDAV",
           "openConfDir": "Jika perangkat lunak berjalan tidak normal, CADANGKAN dan hapus semua file di folder ini lalu mulai ulang perangkat lunak",
-          "liteMode": "Tutup GUI dan biarkan hanya kernel yang berjalan"
+          "liteMode": "Tutup GUI dan biarkan hanya kernel yang berjalan",
+          "subscriptionUserAgent": "Atur User-Agent yang dipakai saat mengambil langganan agar versi klien tersembunyi. Kosongkan untuk mengembalikan ke pengaturan awal."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Keluar",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "Versi Clash Ultra"
+          "appVersion": "Versi Clash Ultra",
+          "subscriptionUserAgent": "User-Agent Langganan"
         }
       },
       "theme": {
@@ -643,6 +645,21 @@
         "ipAddress": "Alamat IP",
         "macAddress": "Alamat MAC"
       }
+    },
+    "userAgent": {
+      "title": "User-Agent Langganan",
+      "description": "Pilih preset atau pilih 'Kustom' untuk mengetik sendiri. Digunakan saat meminta langganan; kosongkan untuk menggunakan identifikasi bawaan clash-ultra/vX.",
+      "fieldLabel": "String User-Agent",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Preset",
+      "reset": "Kembalikan ke awal",
+      "priorityNote": "Prioritas: UA yang diatur pada satu langganan mengesampingkan pengaturan global ini. Perbarui langganan setelah mengubahnya.",
+      "notifications": {
+        "saved": "User-Agent langganan tersimpan"
+      },
+      "defaultOption": "Bawaan (clash-ultra/vX)",
+      "customOption": "Kustom…",
+      "customGroup": "Kustom"
     }
   },
   "feedback": {

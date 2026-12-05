@@ -76,6 +76,8 @@ interface Props {
   profileUid?: string
   readOnly?: boolean
   skipSelectionSave?: boolean
+  /** 预设模式：点击节点只记录到订阅自身，不调用内核运行时 API */
+  presetMode?: boolean
   chainLayout?: 'inline' | 'drawer'
   onProxySelected?: (
     group: IProxyGroupItem,
@@ -278,6 +280,7 @@ export const ProxyGroups = (props: Props) => {
     profileUid,
     readOnly = false,
     skipSelectionSave = false,
+    presetMode = false,
     chainLayout = 'drawer',
     groupBuilderOpen = false,
     groupBuilderProfile,
@@ -727,9 +730,16 @@ export const ProxyGroups = (props: Props) => {
         return
       }
 
-      if (!['Selector', 'URLTest', 'Fallback'].includes(group.type)) return
+      const selectableTypes = presetMode
+        ? ['Selector', 'URLTest', 'Fallback', 'select', 'url-test', 'fallback']
+        : ['Selector', 'URLTest', 'Fallback']
+      if (!selectableTypes.includes(group.type)) return
 
-      handleProxyGroupChange(group, proxy, skipSelectionSave)
+      // 预设模式：该订阅的配置未加载进内核运行时，只记录选择到订阅自身，
+      // 不调用内核 API（否则会误改当前订阅的节点）。
+      if (!presetMode) {
+        handleProxyGroupChange(group, proxy, skipSelectionSave)
+      }
       if (onProxySelected) {
         void Promise.resolve(onProxySelected(group, proxy)).catch((error) => {
           showNotice.error(error)
@@ -740,6 +750,7 @@ export const ProxyGroups = (props: Props) => {
       handleProxyGroupChange,
       isChainMode,
       onProxySelected,
+      presetMode,
       readOnly,
       skipSelectionSave,
       t,

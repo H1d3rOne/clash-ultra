@@ -31,6 +31,14 @@ pub struct PrfItem {
     /// profile file
     pub file: Option<String>,
 
+    /// 双模式：仅有节点的副本配置文件（无 rules / proxy-groups，自动套默认三态模板）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant_file: Option<String>,
+
+    /// 双模式当前激活的形态：None / "original" = 原配置（带规则），"copy" = 节点副本
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_variant: Option<String>,
+
     /// profile description
     #[serde(skip_serializing_if = "Option::is_none")]
     pub desc: Option<String>,
@@ -152,6 +160,25 @@ impl PrfOption {
 }
 
 impl PrfItem {
+    /// 是否已开启双模式（存在节点副本文件）
+    pub fn is_dual_mode(&self) -> bool {
+        self.variant_file.is_some()
+    }
+
+    /// 当前是否激活节点副本形态
+    pub fn is_copy_active(&self) -> bool {
+        self.active_variant.as_deref() == Some("copy")
+    }
+
+    /// 当前形态生效的配置文件名：双模式且激活副本 → 副本文件，否则 → 原文件
+    pub fn active_file(&self) -> Option<&String> {
+        if self.is_copy_active() {
+            self.variant_file.as_ref().or(self.file.as_ref())
+        } else {
+            self.file.as_ref()
+        }
+    }
+
     /// From partial item
     /// must contain `itype`
     pub async fn from(item: &Self, file_data: Option<String>) -> Result<Self> {
@@ -233,6 +260,8 @@ impl PrfItem {
             name: Some(name),
             desc: Some(desc),
             file: Some(file),
+            variant_file: None,
+            active_variant: None,
             url: None,
             selected: None,
             extra: None,
@@ -434,6 +463,8 @@ impl PrfItem {
             name: Some(name),
             desc: desc.cloned(),
             file: Some(file),
+            variant_file: None,
+            active_variant: None,
             url: Some(url.as_str().into()),
             selected: None,
             extra,

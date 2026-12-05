@@ -272,15 +272,19 @@ impl NetworkManager {
 
         let mut headers = HeaderMap::new();
 
-        // 设置 User-Agent
-        if let Some(ua) = user_agent {
-            headers.insert(USER_AGENT, HeaderValue::from_str(ua.as_str())?);
-        } else {
-            headers.insert(
-                USER_AGENT,
-                HeaderValue::from_str(&format!("clash-ultra/v{}", env!("CARGO_PKG_VERSION")))?,
-            );
-        }
+        // 设置 User-Agent：订阅级 UA 优先，其次全局 UA，最后默认
+        let global_ua = Config::app_config()
+            .await
+            .data_arc()
+            .subscription_user_agent
+            .clone()
+            .filter(|ua| !ua.trim().is_empty());
+        let effective_ua = user_agent
+            .filter(|ua| !ua.trim().is_empty())
+            .or(global_ua)
+            .unwrap_or_else(|| format!("clash-ultra/v{}", env!("CARGO_PKG_VERSION")).into());
+
+        headers.insert(USER_AGENT, HeaderValue::from_str(effective_ua.as_str())?);
 
         self.build_client(proxy_url, headers, accept_invalid_certs, timeout_secs, tls_root_mode)
     }

@@ -34,9 +34,11 @@ pub async fn save_profile_file(index: String, file_data: Option<String>) -> CmdR
         let profiles_guard = profiles.latest_arc();
         let item = profiles_guard.get_item(&index).stringify_err()?;
         let is_merge = item.itype.as_ref().is_some_and(|t| t == "merge");
-        let path = item.file.clone().ok_or("file field is null")?;
+        // 保存必须与 read_profile_file 一致，写回当前形态的文件。
+        // 双模式订阅在副本形态下编辑时，应写副本文件而非原配置。
+        let path = item.active_file().ok_or("file field is null")?.clone();
         let is_script = item.itype.as_ref().is_some_and(|t| t == "script") || path.ends_with(".js");
-        let affects_runtime = profile_affects_runtime(&profiles_guard, &index);
+        let affects_runtime = profile_affects_runtime(&profiles_guard, &index).await;
         (path, is_merge, is_script, affects_runtime)
     };
 
@@ -87,7 +89,7 @@ async fn restore_original(file_path: &std::path::Path, original_content: &str) -
     fs::write(file_path, original_content).await.stringify_err()
 }
 
-fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
+pub(crate) async fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
     let Some(current_uid) = profiles.get_current() else {
         return false;
     };
@@ -98,7 +100,7 @@ fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
     let Ok(item) = profiles.get_item(current_uid) else {
         return false;
     };
-    [
+    if [
         item.current_merge().map_or("Merge", String::as_str),
         item.current_script().map_or("Script", String::as_str),
         item.current_rules().map_or("Rules", String::as_str),
@@ -106,6 +108,31 @@ fn profile_affects_runtime(profiles: &IProfiles, index: &str) -> bool {
         item.current_groups().map_or("Groups", String::as_str),
     ]
     .contains(&index)
+    {
+        return true;
+    }
+
+    // 端口代理选中的订阅同样会被合成进内核 runtime 配置
+    // （read_port_proxy_subscription_configs）。切换这类订阅的形态/内容时必须
+    // 重合成内核，否则节点页端口视图读到的 runtime 代理组仍是旧形态，
+    // 与订阅页显示的 active_variant 不一致。
+    let app_config = Config::app_config().await;
+    let app_config_arc = app_config.latest_arc();
+    let affected = app_config_arc.port_proxies.as_ref().is_some_and(|port_proxies| {
+        port_proxies.iter().any(|port_proxy| {
+            if port_proxy.enabled == Some(false) {
+                return false;
+            }
+            port_proxy.subscription_uid.as_deref().is_some_and(|uid| uid == index)
+                || port_proxy
+                    .subscription_uids
+                    .as_ref()
+                    .is_some_and(|uids| uids.iter().any(|uid| uid.as_str() == index))
+        })
+    });
+    drop(app_config_arc);
+    drop(app_config);
+    affected
 }
 
 async fn handle_saved_profile_file(

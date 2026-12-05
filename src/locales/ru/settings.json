@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Поддерживается резервное копирование файлов конфигурации через WebDAV",
           "openConfDir": "Если программа работает неправильно, сделайте резервную копию и удалите все файлы в этой папке, затем перезапустите приложение",
-          "liteMode": "Режим, в котором работает только ядро Clash, а графический интерфейс закрыт"
+          "liteMode": "Режим, в котором работает только ядро Clash, а графический интерфейс закрыт",
+          "subscriptionUserAgent": "Укажите User-Agent для загрузки подписок, чтобы скрыть версию клиента. Оставьте пустым для восстановления значения по умолчанию."
         },
         "actions": {
           "copyVersion": "Копировать версию"
@@ -203,7 +204,8 @@
           "liteModeSettings": "Настройки режима LightWeight",
           "exit": "Выход",
           "exportDiagnostics": "Экспорт диагностической информации",
-          "appVersion": "Версия Clash Ultra"
+          "appVersion": "Версия Clash Ultra",
+          "subscriptionUserAgent": "User-Agent подписки"
         }
       },
       "theme": {
@@ -643,6 +645,21 @@
         "ipAddress": "IP-адрес",
         "macAddress": "MAC-адрес"
       }
+    },
+    "userAgent": {
+      "title": "User-Agent подписки",
+      "description": "Выберите предустановку или «Своя», чтобы ввести значение вручную. Используется при запросе подписки; оставьте пустым для значения по умолчанию clash-ultra/vX.",
+      "fieldLabel": "Строка User-Agent",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Предустановка",
+      "reset": "Восстановить по умолчанию",
+      "priorityNote": "Приоритет: UA, заданный для отдельной подписки, имеет приоритет над этой.global настройкой. После изменения обновите подписки.",
+      "notifications": {
+        "saved": "User-Agent подписки сохранён"
+      },
+      "defaultOption": "По умолчанию (clash-ultra/vX)",
+      "customOption": "Своя…",
+      "customGroup": "Своя"
     }
   },
   "feedback": {

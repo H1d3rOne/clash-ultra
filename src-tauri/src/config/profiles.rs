@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Mapping;
 use smartstring::alias::String;
 use std::{collections::HashSet, sync::LazyLock};
-use tokio::fs;
 
 /// Regex to check profile file names, eg.
 /// R12345678.yaml (remote)
@@ -156,7 +155,7 @@ impl IProfiles {
                 .ok_or_else(|| anyhow::anyhow!("file field is required when file_data is provided"))?;
             let path = dirs::app_profiles_dir()?.join(file.as_str());
 
-            fs::write(&path, file_data.as_bytes())
+            crate::utils::help::write_file_atomic(&path, file_data.as_bytes())
                 .await
                 .with_context(|| format!("failed to write to file \"{file}\""))?;
         }
@@ -211,6 +210,8 @@ impl IProfiles {
                 patch!(each, item, name);
                 patch!(each, item, desc);
                 patch!(each, item, file);
+                patch!(each, item, variant_file);
+                patch!(each, item, active_variant);
                 patch!(each, item, url);
                 patch!(each, item, selected);
                 patch!(each, item, extra);
@@ -224,6 +225,43 @@ impl IProfiles {
 
         self.items = Some(items);
         bail!("failed to find the profile item \"uid:{uid}\"")
+    }
+
+    /// 设置双模式形态。patch! 宏无法写回 None，切换形态需要显式赋值。
+    pub async fn set_active_variant(&mut self, uid: &String, variant: Option<String>) -> Result<()> {
+        let mut items = self.items.take().unwrap_or_default();
+        let mut found = false;
+        for each in items.iter_mut() {
+            if each.uid.as_ref() == Some(uid) {
+                each.active_variant = variant;
+                found = true;
+                break;
+            }
+        }
+        self.items = Some(items);
+        if !found {
+            bail!("failed to find the profile item \"uid:{uid}\"");
+        }
+        self.save_file().await
+    }
+
+    /// 关闭双模式。patch! 宏无法写回 None，必须显式清空两个字段。
+    pub async fn clear_dual_mode(&mut self, uid: &String) -> Result<()> {
+        let mut items = self.items.take().unwrap_or_default();
+        let mut found = false;
+        for each in items.iter_mut() {
+            if each.uid.as_ref() == Some(uid) {
+                each.variant_file = None;
+                each.active_variant = None;
+                found = true;
+                break;
+            }
+        }
+        self.items = Some(items);
+        if !found {
+            bail!("failed to find the profile item \"uid:{uid}\"");
+        }
+        self.save_file().await
     }
 
     /// be used to update the remote item
@@ -257,7 +295,7 @@ impl IProfiles {
 
                         let path = dirs::app_profiles_dir()?.join(file.as_str());
 
-                        fs::write(&path, file_data.as_bytes())
+                        crate::utils::help::write_file_atomic(&path, file_data.as_bytes())
                             .await
                             .with_context(|| format!("failed to write to file \"{file}\""))?;
                     }
@@ -275,20 +313,24 @@ impl IProfiles {
     pub async fn delete_item(&mut self, uid: &String) -> Result<bool> {
         let current = self.current.as_ref().unwrap_or(uid);
         let current = current.clone();
-        let delete_uids = {
+        let (delete_uids, variant_file) = {
             let item = self.get_item(uid)?;
+            let variant_file = item.variant_file.clone();
             let option = item.option.as_ref();
-            option.map_or(Vec::new(), |op| {
-                [
-                    op.merge.clone(),
-                    op.script.clone(),
-                    op.rules.clone(),
-                    op.proxies.clone(),
-                    op.groups.clone(),
-                ]
-                .into_iter()
-                .collect::<Vec<_>>()
-            })
+            (
+                option.map_or(Vec::new(), |op| {
+                    [
+                        op.merge.clone(),
+                        op.script.clone(),
+                        op.rules.clone(),
+                        op.proxies.clone(),
+                        op.groups.clone(),
+                    ]
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                }),
+                variant_file,
+            )
         };
         let mut items = self.items.take().unwrap_or_default();
 
@@ -296,7 +338,10 @@ impl IProfiles {
         if let Some(file) = Self::take_item_file_by_uid(&mut items, Some(uid.as_str())) {
             let _ = dirs::app_profiles_dir()?.join(file.as_str()).remove_if_exists().await;
         }
-
+        // 删除双模式的节点副本文件
+        if let Some(file) = variant_file {
+            let _ = dirs::app_profiles_dir()?.join(file.as_str()).remove_if_exists().await;
+        }
         for delete_uid in delete_uids {
             if let Some(file) = Self::take_item_file_by_uid(&mut items, delete_uid.as_deref()) {
                 let _ = dirs::app_profiles_dir()?.join(file.as_str()).remove_if_exists().await;
@@ -324,7 +369,7 @@ impl IProfiles {
         match (self.current.as_ref(), self.items.as_ref()) {
             (Some(current), Some(items)) => {
                 if let Some(item) = items.iter().find(|e| e.uid.as_ref() == Some(current)) {
-                    let file_path = match item.file.as_ref() {
+                    let file_path = match item.active_file() {
                         Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
                         None => bail!("failed to get the file field"),
                     };
@@ -463,7 +508,10 @@ impl IProfiles {
                 if let Some(file) = &item.file {
                     active_files.insert(file);
                 }
-
+                // 双模式的节点副本文件同样需要保护
+                if let Some(file) = &item.variant_file {
+                    active_files.insert(file);
+                }
                 // 对于主 profile 类型（remote/local），还需要收集其关联的扩展文件
                 if let Some(itype) = &item.itype
                     && (itype == "remote" || itype == "local")

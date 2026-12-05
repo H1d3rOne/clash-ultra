@@ -1,11 +1,16 @@
 use crate::{
     cmd,
-    config::{Config, PrfItem, PrfOption, profiles::profiles_draft_update_item_safe},
+    config::{Config, IProfiles, PrfItem, PrfOption, profiles::profiles_draft_update_item_safe},
     core::{CoreManager, handle, tray, validate::ValidationOutcome},
-    utils::help::{mask_err, mask_url},
+    enhance,
+    utils::{
+        dirs::{self, PathBufExec as _},
+        help::{self, mask_err, mask_url},
+    },
 };
 use anyhow::{Result, bail};
 use clash_ultra_logging::{Type, logging, logging_error};
+use serde_yaml_ng::{Mapping, Value as YamlValue};
 use smartstring::alias::String;
 use tauri::Emitter as _;
 
@@ -194,11 +199,59 @@ pub async fn update_profile(
     is_mannual_trigger: bool,
 ) -> Result<()> {
     logging!(info, Type::Config, "[订阅更新] 开始更新订阅 {}", uid);
+
+    // 双模式形态是用户主动选择，订阅刷新/更新不应改变。
+    // 更新前记录，更新后强制恢复，避免任何覆盖路径重置用户选择。
+    let dual_state = {
+        let profiles = Config::profiles().await;
+        profiles
+            .latest_arc()
+            .get_item(uid)
+            .ok()
+            .map(|item| (item.variant_file.clone(), item.active_variant.clone()))
+    };
+
     let url_opt = should_update_profile(uid, ignore_auto_update).await?;
 
     let should_refresh = match url_opt {
         Some((url, opt)) => {
-            perform_profile_update(uid, &url, opt.as_ref(), option, is_mannual_trigger).await? && auto_refresh
+            let refreshed = perform_profile_update(uid, &url, opt.as_ref(), option, is_mannual_trigger).await?;
+            // 双模式订阅：remote 内容更新后同步重建节点副本，保证两形态同源
+            if let Err(err) = refresh_variant_snapshot(uid).await {
+                logging!(warn, Type::Config, "[双模式] 同步节点副本失败: {err}");
+            }
+            // 恢复用户选择的双模式形态（variant_file 与 active_variant）
+            if let Some((variant_file, active_variant)) = dual_state.clone() {
+                let current = {
+                    let profiles = Config::profiles().await;
+                    profiles
+                        .latest_arc()
+                        .get_item(uid)
+                        .ok()
+                        .map(|item| (item.variant_file.clone(), item.active_variant.clone()))
+                };
+                if current != dual_state {
+                    let restored = Config::profiles()
+                        .await
+                        .with_data_modify(|mut profiles| async move {
+                            let patch = PrfItem {
+                                variant_file: variant_file.clone(),
+                                ..Default::default()
+                            };
+                            profiles.patch_item(uid, &patch).await?;
+                            // patch! 宏无法写回 None，必须显式赋值
+                            profiles.set_active_variant(uid, active_variant.clone()).await?;
+                            Ok((profiles, ()))
+                        })
+                        .await;
+                    if let Err(err) = restored {
+                        logging!(warn, Type::Config, "[双模式] 更新后恢复形态失败: {err}");
+                    } else {
+                        logging!(info, Type::Config, "[双模式] 订阅 {uid} 更新后已恢复原选择形态");
+                    }
+                }
+            }
+            refreshed && auto_refresh
         }
         None => auto_refresh,
     };
@@ -232,4 +285,196 @@ pub async fn update_profile(
 /// 增强配置
 pub async fn enhance_profiles() -> Result<ValidationOutcome> {
     CoreManager::global().update_config_forced().await
+}
+
+// ==================== 双模式（原配置 + 节点副本） ====================
+
+/// 判断订阅是否自带规则（原始文件 + rules seq 覆盖层）。
+/// 只有"有规则"的订阅才允许开启双模式——无规则的本来就在用默认模板，开启无意义。
+pub async fn profile_has_rules(profiles: &IProfiles, item: &PrfItem) -> bool {
+    let Some(file) = item.file.as_ref() else {
+        return false;
+    };
+    let Ok(path) = dirs::app_profiles_dir().map(|dir| dir.join(file.as_str())) else {
+        return false;
+    };
+    let Ok(mapping) = help::read_mapping(&path).await else {
+        return false;
+    };
+    let mapping = apply_seq_override(profiles, item.current_rules(), mapping, "rules").await;
+    mapping
+        .get("rules")
+        .and_then(YamlValue::as_sequence)
+        .is_some_and(|rules| !rules.is_empty())
+}
+
+/// 复用增强层的 seq 应用逻辑
+async fn apply_seq_override(profiles: &IProfiles, seq_uid: Option<&String>, config: Mapping, field: &str) -> Mapping {
+    let Some(seq_uid) = seq_uid else {
+        return config;
+    };
+    let Ok(item) = profiles.get_item(seq_uid) else {
+        return config;
+    };
+    let Some(file) = item.file.as_ref() else {
+        return config;
+    };
+    let Ok(path) = dirs::app_profiles_dir().map(|dir| dir.join(file.as_str())) else {
+        return config;
+    };
+    let Ok(seq) = help::read_seq_map(&path).await else {
+        return config;
+    };
+    enhance::seq::use_seq(seq, config, field)
+}
+
+/// 从原配置构建"仅有节点"的副本：只保留 proxies + proxy-providers，
+/// 并合并 proxies seq 覆盖层。不含 rules / proxy-groups，
+/// 因此 enhance 合成时会自动套用默认三态规则模板。
+async fn build_nodes_snapshot(profiles: &IProfiles, item: &PrfItem) -> Result<Mapping> {
+    let file = item
+        .file
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("failed to get the file field"))?;
+    let path = dirs::app_profiles_dir()?.join(file.as_str());
+    let mapping = help::read_mapping(&path).await?;
+
+    // 合并 proxies seq 覆盖层，保证副本节点与当前编辑结果一致
+    let mapping = apply_seq_override(profiles, item.current_proxies(), mapping, "proxies").await;
+
+    let mut snapshot = Mapping::new();
+    for key in ["proxies", "proxy-providers"] {
+        if let Some(value) = mapping.get(key) {
+            snapshot.insert(YamlValue::String(key.into()), value.clone());
+        }
+    }
+    Ok(snapshot)
+}
+
+/// 开启双模式：为当前带规则订阅（local/remote）建立节点副本。
+/// 开启时默认停在原配置形态（active_variant = None），不切换当前生效配置。
+pub async fn convert_to_dual_mode(uid: &String) -> Result<()> {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let item = profiles_arc.get_item(uid)?.clone();
+
+    if item.itype.as_deref() != Some("local") && item.itype.as_deref() != Some("remote") {
+        bail!("only local or remote profile can enable dual mode");
+    }
+    if item.is_dual_mode() {
+        bail!("dual mode is already enabled");
+    }
+    if !profile_has_rules(&profiles_arc, &item).await {
+        bail!("profile has no rules; already using default rules");
+    }
+
+    let snapshot = build_nodes_snapshot(&profiles_arc, &item).await?;
+    let variant_file: String = format!("{}.nodes.yaml", uid).into();
+    let variant_path = dirs::app_profiles_dir()?.join(variant_file.as_str());
+    let yaml = serde_yaml_ng::to_string(&snapshot)?;
+    help::write_file_atomic(&variant_path, yaml.as_bytes()).await?;
+
+    let patch = PrfItem {
+        variant_file: Some(variant_file),
+        active_variant: None, // 保持原配置形态，开启本身不切换
+        ..Default::default()
+    };
+    drop(profiles_arc);
+    drop(profiles);
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            profiles.patch_item(uid, &patch).await?;
+            Ok((profiles, ()))
+        })
+        .await?;
+
+    logging!(info, Type::Config, "[双模式] 订阅 {uid} 已开启，节点副本已建立");
+    Ok(())
+}
+
+/// 切换双模式形态：original（原配置） <-> copy（节点副本）。
+pub async fn switch_dual_mode(uid: &String) -> Result<()> {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let item = profiles_arc.get_item(uid)?.clone();
+
+    if !item.is_dual_mode() {
+        bail!("dual mode is not enabled for this profile");
+    }
+
+    let next: Option<String> = if item.is_copy_active() {
+        None
+    } else {
+        Some("copy".into())
+    };
+    let next_label = if next.is_some() { "节点副本" } else { "原配置" };
+    drop(profiles_arc);
+    drop(profiles);
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            // patch! 宏无法写回 None，必须用专用方法显式赋值
+            profiles.set_active_variant(uid, next).await?;
+            Ok((profiles, ()))
+        })
+        .await?;
+
+    logging!(info, Type::Config, "[双模式] 订阅 {uid} 切换到 {next_label}");
+    Ok(())
+}
+
+/// 关闭双模式：删除节点副本文件，清空 variant_file / active_variant 字段。
+/// 若当前停在副本形态，关闭后自动回到原配置文件（active_file 回退到 file）。
+pub async fn disable_dual_mode(uid: &String) -> Result<()> {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let item = profiles_arc.get_item(uid)?.clone();
+
+    if item.itype.as_deref() != Some("local") && item.itype.as_deref() != Some("remote") {
+        bail!("only local or remote profile can disable dual mode");
+    }
+    if !item.is_dual_mode() {
+        bail!("dual mode is not enabled for this profile");
+    }
+
+    let variant_file = item.variant_file.clone().unwrap_or_default();
+    if !variant_file.is_empty() {
+        let variant_path = dirs::app_profiles_dir()?.join(variant_file.as_str());
+        let _ = variant_path.remove_if_exists().await;
+    }
+    drop(profiles_arc);
+    drop(profiles);
+    Config::profiles()
+        .await
+        .with_data_modify(|mut profiles| async move {
+            profiles.clear_dual_mode(uid).await?;
+            Ok((profiles, ()))
+        })
+        .await?;
+
+    logging!(info, Type::Config, "[双模式] 订阅 {uid} 已关闭，节点副本已删除");
+    Ok(())
+}
+
+/// remote 订阅更新后，同步重建节点副本，保证两形态同源。
+pub async fn refresh_variant_snapshot(uid: &String) -> Result<()> {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let Ok(item) = profiles_arc.get_item(uid) else {
+        return Ok(());
+    };
+    if !item.is_dual_mode() {
+        return Ok(());
+    }
+    let item = item.clone();
+    let Some(variant_file) = item.variant_file.as_ref() else {
+        return Ok(());
+    };
+    let snapshot = build_nodes_snapshot(&profiles_arc, &item).await?;
+    let variant_path = dirs::app_profiles_dir()?.join(variant_file.as_str());
+    let yaml = serde_yaml_ng::to_string(&snapshot)?;
+    help::write_file_atomic(&variant_path, yaml.as_bytes()).await?;
+    logging!(info, Type::Config, "[双模式] 订阅 {uid} 节点副本已同步");
+    Ok(())
 }

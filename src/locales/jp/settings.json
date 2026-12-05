@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "WebDAVを使用した設定ファイルのバックアップをサポートします。",
           "openConfDir": "アプリケーションが正常に動作しない場合は、このフォルダ内のすべてのファイルを!バックアップ!して削除し、アプリケーションを再起動してください。",
-          "liteMode": "GUIを閉じて、コアのみを実行します。"
+          "liteMode": "GUIを閉じて、コアのみを実行します。",
+          "subscriptionUserAgent": "購読設定の取得時に使用する User-Agent を設定します。空にすると既定値に戻ります。"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "軽量モード設定",
           "exit": "終了",
           "exportDiagnostics": "診断情報をエクスポート",
-          "appVersion": "Clash Ultra バージョン"
+          "appVersion": "Clash Ultra バージョン",
+          "subscriptionUserAgent": "購読 User-Agent"
         }
       },
       "theme": {
@@ -643,6 +645,21 @@
         "ipAddress": "IPアドレス",
         "macAddress": "MACアドレス"
       }
+    },
+    "userAgent": {
+      "title": "購読 User-Agent",
+      "description": "プリセットを選択するか、「カスタム」を選んで手入力してください。サブスクリプションの取得に使用されます。空の場合は既定の clash-ultra/v版 を使用します。",
+      "fieldLabel": "User-Agent 文字列",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "プリセット",
+      "reset": "既定に戻す",
+      "priorityNote": "優先順位：個々の購読で設定した UA がこのグローバル設定より優先されます。変更後は購読を更新してください。",
+      "notifications": {
+        "saved": "購読 User-Agent を保存しました"
+      },
+      "defaultOption": "既定（clash-ultra/v版）",
+      "customOption": "カスタム…",
+      "customGroup": "カスタム"
     }
   },
   "feedback": {

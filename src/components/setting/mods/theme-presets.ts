@@ -11,9 +11,9 @@ export const defaultThemePreset: ThemePreset = {
   id: 'default',
   name: '默认主题',
   description:
-    'Fresh Mint 默认视觉：薄荷青、冰蓝玻璃、清透留白和柔和数字光影。',
-  tags: ['Fresh Mint', '冰玉玻璃', '薄荷青', '默认'],
-  colors: ['#F0FBF8', '#12AFA0', '#68A8FF', '#061414'],
+    'Mist Mint 默认视觉：雾薄荷浅色画布、玻璃白层次、海盐绿交互色与冰川石墨深色模式。',
+  tags: ['Mist Mint', '雾薄荷', '玻璃白', '默认'],
+  colors: ['#F8FCF9', '#2F7D68', '#E7F2EB', '#0D1211'],
   theme: {},
 }
 

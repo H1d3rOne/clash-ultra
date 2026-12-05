@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Unterstützt die Sicherung von Konfigurationsdateien über WebDAV",
           "openConfDir": "Wenn die Software fehlerhaft funktioniert, !sichern Sie! alle Dateien in diesem Verzeichnis, löschen Sie sie und starten Sie die Software neu.",
-          "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen"
+          "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen",
+          "subscriptionUserAgent": "User-Agent für den Abruf von Abonnement-Konfigurationen festlegen. Leer lassen stellt den Standard wieder her."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "Einstellungen für den Leichtgewichtigen Modus",
           "exit": "Beenden",
           "exportDiagnostics": "Diagnoseinformationen exportieren",
-          "appVersion": "Clash-Ultra-Version"
+          "appVersion": "Clash-Ultra-Version",
+          "subscriptionUserAgent": "Abonnement User-Agent"
         }
       },
       "theme": {
@@ -643,6 +645,21 @@
         "ipAddress": "IP-Adresse",
         "macAddress": "MAC-Adresse"
       }
+    },
+    "userAgent": {
+      "title": "Abonnement User-Agent",
+      "description": "Wählen Sie eine Voreinstellung oder „Benutzerdefiniert“, um den Wert selbst einzugeben. Wird für die Abonnementanfrage verwendet; leer lassen für die Standardkennung clash-ultra/vX.",
+      "fieldLabel": "User-Agent-Zeichenfolge",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Voreinstellung",
+      "reset": "Standard wiederherstellen",
+      "priorityNote": "Priorität: Ein für ein einzelnes Abonnement festgelegter UA hat Vorrang vor dieser globalen Einstellung. Aktualisieren Sie Ihre Abonnements nach der Änderung.",
+      "notifications": {
+        "saved": "Abonnement User-Agent gespeichert"
+      },
+      "defaultOption": "Standard (clash-ultra/vX)",
+      "customOption": "Benutzerdefiniert…",
+      "customGroup": "Benutzerdefiniert"
     }
   },
   "feedback": {

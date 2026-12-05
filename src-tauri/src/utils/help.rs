@@ -56,6 +56,19 @@ pub async fn read_seq_map(path: &PathBuf) -> Result<SeqMap> {
     read_yaml(path).await
 }
 
+/// 原子写入文件内容：先写临时文件再 rename，避免读者在「截断→写入」窗口
+/// 读到空内容（订阅刷新时前端读副本会撞上这个窗口，导致代理组解析为空）。
+pub async fn write_file_atomic(path: &PathBuf, data: &[u8]) -> Result<()> {
+    let tmp = path.with_extension(format!("tmp-{}", nanoid!(6)));
+    tokio::fs::write(&tmp, data)
+        .await
+        .with_context(|| format!("failed to write temp file \"{}\"", tmp.display()))?;
+    tokio::fs::rename(&tmp, path)
+        .await
+        .with_context(|| format!("failed to rename temp file to \"{}\"", path.display()))?;
+    Ok(())
+}
+
 /// save the data to the file
 /// can set `prefix` string to add some comments
 pub async fn save_yaml<T: Serialize + Sync>(path: &PathBuf, data: &T, prefix: Option<&str>) -> Result<()> {
@@ -66,9 +79,7 @@ pub async fn save_yaml<T: Serialize + Sync>(path: &PathBuf, data: &T, prefix: Op
         None => data_str,
     };
 
-    tokio::fs::write(path, yaml_str.as_bytes())
-        .await
-        .with_context(|| format!("failed to save file \"{}\"", path.display()))?;
+    write_file_atomic(path, yaml_str.as_bytes()).await?;
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     Ok(())
 }

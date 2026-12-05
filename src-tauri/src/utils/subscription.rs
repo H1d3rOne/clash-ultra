@@ -65,7 +65,57 @@ const PRIVATE_DIRECT_RULES: &[&str] = &[
     "IP-CIDR6,fe80::/10,全球直连,no-resolve",
 ];
 
-pub const DEFAULT_RULE_TEMPLATE: &str = r"proxy-groups:
+pub const DEFAULT_RULE_TEMPLATE: &str = r"dns:
+  enable: true
+  listen: :53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - '*.arpa'
+  - time.*.com
+  - ntp.*.com
+  - time.*.com
+  - +.market.xiaomi.com
+  - localhost.ptlogin2.qq.com
+  - '*.msftncsi.com'
+  - www.msftconnecttest.com
+  default-nameserver:
+  - system
+  - 223.6.6.6
+  - 8.8.8.8
+  - 2400:3200::1
+  - 2001:4860:4860::8888
+  nameserver:
+  - 8.8.8.8
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  fallback: []
+  nameserver-policy: {}
+  proxy-server-nameserver:
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  - tls://223.5.5.5
+  direct-nameserver: []
+  direct-nameserver-follow-policy: false
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+    - 240.0.0.0/4
+    - 0.0.0.0/32
+    domain:
+    - +.google.com
+    - +.facebook.com
+    - +.youtube.com
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -76,7 +126,57 @@ rules:
   - MATCH,节点选择
 ";
 
-pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"proxy-groups:
+pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"dns:
+  enable: true
+  listen: :53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - '*.arpa'
+  - time.*.com
+  - ntp.*.com
+  - time.*.com
+  - +.market.xiaomi.com
+  - localhost.ptlogin2.qq.com
+  - '*.msftncsi.com'
+  - www.msftconnecttest.com
+  default-nameserver:
+  - system
+  - 223.6.6.6
+  - 8.8.8.8
+  - 2400:3200::1
+  - 2001:4860:4860::8888
+  nameserver:
+  - 8.8.8.8
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  fallback: []
+  nameserver-policy: {}
+  proxy-server-nameserver:
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  - tls://223.5.5.5
+  direct-nameserver: []
+  direct-nameserver-follow-policy: false
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+    - 240.0.0.0/4
+    - 0.0.0.0/32
+    domain:
+    - +.google.com
+    - +.facebook.com
+    - +.youtube.com
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -189,11 +289,20 @@ pub fn ensure_default_rule_template_with_template(
         .and_then(YamlValue::as_sequence)
         .is_some_and(|rules| !rules.is_empty());
     if has_rules {
-        return;
+        // 兼容旧版剪贴板导入：这类配置被写死成「节点选择」单组 + 单条
+        // `MATCH,节点选择`，本质上仍是纯节点配置。识别后清掉占位组/规则，
+        // 让它跟纯节点配置一样套用完整默认规则模板。
+        if is_placeholder_single_group_profile(config) {
+            config.remove(YamlValue::String("rules".into()));
+            config.remove(YamlValue::String("proxy-groups".into()));
+        } else {
+            return;
+        }
     }
 
     if !has_outbound_source(config) {
         apply_builtin_default_rule_template(config);
+        ensure_builtin_dns(config);
         return;
     }
 
@@ -202,11 +311,27 @@ pub fn ensure_default_rule_template_with_template(
         .filter(|template| !template.is_empty())
         .unwrap_or(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE);
 
-    if apply_default_rule_template(config, template, extra_rules).is_ok() {
-        return;
+    if apply_default_rule_template(config, template, extra_rules).is_err() {
+        apply_builtin_default_rule_template(config);
     }
 
-    apply_builtin_default_rule_template(config);
+    // DNS 兜底：老用户配置里保存的 default_rule_template 快照可能不含 dns，
+    // 自定义模板也可能没有 dns。套用模板后统一补齐，这样无规则订阅始终
+    // 有一份完整 DNS 配置。订阅自带 dns / 模板自定义 dns 时 or_insert 不覆盖；
+    // DNS 覆写开关打开时仍由 apply_dns_settings 强制覆盖。
+    ensure_builtin_dns(config);
+}
+
+/// 若配置尚无 dns 段，从内置推荐模板解析出 dns 段补入。
+fn ensure_builtin_dns(config: &mut Mapping) {
+    if config.contains_key("dns") {
+        return;
+    }
+    if let Ok(template) = serde_yaml_ng::from_str::<Mapping>(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE)
+        && let Some(dns) = template.get("dns").cloned()
+    {
+        config.insert(YamlValue::String("dns".into()), dns);
+    }
 }
 
 fn apply_builtin_default_rule_template(config: &mut Mapping) {
@@ -772,6 +897,38 @@ fn has_outbound_source(config: &Mapping) -> bool {
     !collect_yaml_named_sequence(config, "proxies").is_empty()
         || !collect_yaml_mapping_keys(config, "proxy-providers").is_empty()
         || first_proxy_group_name(config).is_some()
+}
+
+/// 识别旧版剪贴板导入生成的极简配置：
+/// 仅有 `节点选择` 一个 select 代理组，且 rules 只有一条 `MATCH,节点选择`。
+/// 这类配置本质上是纯节点配置，应交给默认规则模板生成完整规则与代理组。
+fn is_placeholder_single_group_profile(config: &Mapping) -> bool {
+    let rules_ok = config
+        .get("rules")
+        .and_then(YamlValue::as_sequence)
+        .is_some_and(|rules| {
+            rules.len() == 1
+                && rules
+                    .first()
+                    .and_then(YamlValue::as_str)
+                    .is_some_and(|rule| rule.trim() == "MATCH,节点选择")
+        });
+    if !rules_ok {
+        return false;
+    }
+
+    let groups = config
+        .get("proxy-groups")
+        .and_then(YamlValue::as_sequence)
+        .filter(|groups| groups.len() == 1);
+    let Some(groups) = groups else {
+        return false;
+    };
+
+    groups.first().and_then(YamlValue::as_mapping).is_some_and(|group| {
+        group.get("name").and_then(YamlValue::as_str) == Some(DEFAULT_RULE_GROUP_NAME)
+            && group.get("type").and_then(YamlValue::as_str) == Some("select")
+    })
 }
 
 fn first_proxy_group_name(config: &Mapping) -> Option<String> {
@@ -1904,6 +2061,98 @@ fn is_ipv4(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_templates_contain_dns_config() -> Result<(), Box<dyn std::error::Error>> {
+        for template in [DEFAULT_RULE_TEMPLATE, UNIVERSAL_RECOMMENDED_RULE_TEMPLATE] {
+            let parsed = serde_yaml_ng::from_str::<Mapping>(template)?;
+            let dns = parsed
+                .get("dns")
+                .and_then(YamlValue::as_mapping)
+                .ok_or("builtin template missing dns mapping")?;
+            assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+            assert!(
+                dns.get("nameserver")
+                    .and_then(YamlValue::as_sequence)
+                    .is_some_and(|v| !v.is_empty())
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pure_node_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, None, None);
+        let dns = config
+            .get("dns")
+            .and_then(YamlValue::as_mapping)
+            .ok_or("pure node profile should get dns from default template")?;
+        assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+        Ok(())
+    }
+
+    #[test]
+    fn placeholder_clipboard_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - Node A
+rules:
+  - MATCH,节点选择
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, None, None);
+        assert!(config.get("dns").and_then(YamlValue::as_mapping).is_some());
+        let groups = config
+            .get("proxy-groups")
+            .and_then(YamlValue::as_sequence)
+            .ok_or("missing proxy-groups")?;
+        assert!(groups.len() >= 5, "placeholder profile should expand to 5 groups");
+        Ok(())
+    }
+
+    #[test]
+    fn stale_template_snapshot_still_gets_dns() -> Result<(), Box<dyn std::error::Error>> {
+        // 模拟老用户保存的旧模板快照：有完整规则但没有 dns 段
+        let stale_template = r"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - __ALL_PROXIES__
+rules:
+  - MATCH,节点选择
+";
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, Some(stale_template), None);
+        let dns = config
+            .get("dns")
+            .and_then(YamlValue::as_mapping)
+            .ok_or("stale template snapshot should still get dns fallback")?;
+        assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+        Ok(())
+    }
 
     #[test]
     fn normalizes_base64_v2ray_subscription() -> Result<(), Box<dyn std::error::Error>> {

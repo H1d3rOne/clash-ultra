@@ -400,6 +400,11 @@ pub async fn patch_app_config(patch: &IVerge, not_save_file: bool) -> Result<()>
 
 pub async fn fetch_app_config() -> Result<SharedDraft<IVerge>> {
     let draft = Config::app_config().await;
-    let data = draft.data_arc();
+    // 读取最新快照（含尚未 apply 的草稿），而不是已提交快照。
+    // 启用订阅等配置写入会先 edit_draft，随后执行耗时的 CLASH_CONFIG
+    // 更新，最后才 apply。如果此时页面切换触发 get_ultra_config，
+    // data_arc() 会返回过期的已提交数据，覆盖前端缓存，表现为
+    // “订阅启用后切换几次页面又失效”。
+    let data = draft.latest_arc();
     Ok(data)
 }
