@@ -1099,6 +1099,7 @@ fn make_port_proxy_sub_rule_name(item: &IVergePortProxy, sub_rule_name: &str) ->
     format!("{PORT_PROXY_RULE_PREFIX}{id}-{sub_rule_name}").into()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn merge_port_scoped_proxy_groups(
     target: &mut Mapping,
     source: &Mapping,
@@ -1160,6 +1161,7 @@ fn merge_port_scoped_proxy_groups(
     ref_map
 }
 
+#[allow(clippy::too_many_arguments)]
 fn merge_port_scoped_proxy_group_sequence(
     target: &mut Mapping,
     source: &Mapping,
@@ -1220,15 +1222,15 @@ fn merge_port_scoped_proxy_group_sequence(
         rewrite_single_group_ref(mapping, "now", name_map);
         // 端口代理自己的选择优先，否则继承绑定订阅在节点页预设的选择。
         // 预设保存时用的是原始组名/节点名，这里把节点名映射到订阅级名称后再校验写入。
-        if !restore_port_scoped_group_now(mapping, port_group_name.as_str(), selected_map) {
-            if let Some(saved_now) = subscription_selected_map.get(raw_name.as_str()) {
-                let mapped_now = name_map
-                    .get(saved_now.as_str())
-                    .cloned()
-                    .unwrap_or_else(|| saved_now.clone());
-                if group_accepts_saved_now(mapping, mapped_now.as_str()) {
-                    mapping.insert("now".into(), mapped_now.as_str().into());
-                }
+        if !restore_port_scoped_group_now(mapping, port_group_name.as_str(), selected_map)
+            && let Some(saved_now) = subscription_selected_map.get(raw_name.as_str())
+        {
+            let mapped_now = name_map
+                .get(saved_now.as_str())
+                .cloned()
+                .unwrap_or_else(|| saved_now.clone());
+            if group_accepts_saved_now(mapping, mapped_now.as_str()) {
+                mapping.insert("now".into(), mapped_now.as_str().into());
             }
         }
         mapping.insert("x-ultra-port-proxy-id".into(), port_proxy_id.into());
@@ -1655,6 +1657,7 @@ pub enum ConfigType {
     Check,
 }
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use std::mem;
@@ -1709,7 +1712,7 @@ mod tests {
     #[test]
     fn restore_selected_now_into_select_groups() {
         let mut config = parse_config(
-            r#"
+            r"
 proxy-groups:
   - name: 节点选择
     type: select
@@ -1721,7 +1724,7 @@ proxy-groups:
     type: ss
     server: 1.2.3.4
     port: 443
-"#,
+",
         );
         let mut selected = HashMap::new();
         selected.insert("节点选择".into(), "节点B".into());
@@ -1737,12 +1740,12 @@ proxy-groups:
     #[test]
     fn restore_selected_now_skips_stale_node() {
         let mut config = parse_config(
-            r#"
+            r"
 proxy-groups:
   - name: 节点选择
     type: select
     proxies: [节点A, 节点B]
-"#,
+",
         );
         let mut selected = HashMap::new();
         // 保存的节点已被订阅更新删除，不应写入无效 now
@@ -1756,12 +1759,12 @@ proxy-groups:
     #[test]
     fn restore_selected_now_handles_provider_group() {
         let mut config = parse_config(
-            r#"
+            r"
 proxy-groups:
   - name: 节点选择
     type: select
     use: [my-provider]
-"#,
+",
         );
         let mut selected = HashMap::new();
         // provider 型组节点运行时展开，YAML 无 proxies/all，仍允许恢复

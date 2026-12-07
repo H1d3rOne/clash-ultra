@@ -1,4 +1,4 @@
-use super::{CmdResult, StringifyErr};
+use super::{CmdResult, StringifyErr as _};
 use crate::utils::{
     dirs,
     network::{NetworkManager, ProxyType},
@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_yaml_ng::Value;
 use std::string::String as StdString;
 use std::time::UNIX_EPOCH;
-use tokio::{fs, io::AsyncWriteExt};
+use tokio::{fs, io::AsyncWriteExt as _};
 
 const BUILTIN_RULESET_BASE_URL: &str = "https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release";
 const BUILTIN_RULESET_DIR: &str = "ruleset/builtin/loyalsoldier";

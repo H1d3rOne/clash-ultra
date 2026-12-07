@@ -624,9 +624,9 @@ fn should_ensure_builtin_rule_sets(template: &Mapping) -> bool {
 
 fn ensure_builtin_loyalsoldier_rule_providers(template: &mut Mapping) {
     let providers_key = YamlValue::String("rule-providers".into());
-    if !template
+    if template
         .get(&providers_key)
-        .is_some_and(|providers| providers.as_mapping().is_some())
+        .is_none_or(|providers| providers.as_mapping().is_none())
     {
         template.insert(providers_key.clone(), YamlValue::Mapping(Mapping::new()));
     }
@@ -2185,6 +2185,7 @@ fn is_ipv4(value: &str) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -2209,12 +2210,12 @@ mod tests {
     #[test]
     fn pure_node_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
         let mut config = serde_yaml_ng::from_str::<Mapping>(
-            r#"proxies:
+            r"proxies:
   - name: Node A
     type: socks5
     server: 127.0.0.1
     port: 1080
-"#,
+",
         )?;
         ensure_default_rule_template_with_template(&mut config, None, None);
         let dns = config
@@ -2228,7 +2229,7 @@ mod tests {
     #[test]
     fn placeholder_clipboard_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
         let mut config = serde_yaml_ng::from_str::<Mapping>(
-            r#"proxies:
+            r"proxies:
   - name: Node A
     type: socks5
     server: 127.0.0.1
@@ -2240,7 +2241,7 @@ proxy-groups:
       - Node A
 rules:
   - MATCH,节点选择
-"#,
+",
         )?;
         ensure_default_rule_template_with_template(&mut config, None, None);
         assert!(config.get("dns").and_then(YamlValue::as_mapping).is_some());
@@ -2264,12 +2265,12 @@ rules:
   - MATCH,节点选择
 ";
         let mut config = serde_yaml_ng::from_str::<Mapping>(
-            r#"proxies:
+            r"proxies:
   - name: Node A
     type: socks5
     server: 127.0.0.1
     port: 1080
-"#,
+",
         )?;
         ensure_default_rule_template_with_template(&mut config, Some(stale_template), None);
         let dns = config
@@ -2328,7 +2329,7 @@ rules:
     #[test]
     fn migrates_loyalsoldier_http_rule_providers_to_builtin_online_cache() -> Result<(), Box<dyn std::error::Error>> {
         let mut template = serde_yaml_ng::from_str::<Mapping>(
-            r#"rule-providers:
+            r"rule-providers:
   Reject:
     type: http
     behavior: domain
@@ -2336,7 +2337,7 @@ rules:
     url: https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
     path: ./ruleset/reject.yaml
     interval: 86400
-"#,
+",
         )?;
 
         normalize_default_rule_template_mapping(&mut template);
@@ -2352,13 +2353,13 @@ rules:
     #[test]
     fn migrates_builtin_file_rule_provider_to_online_cache() -> Result<(), Box<dyn std::error::Error>> {
         let mut template = serde_yaml_ng::from_str::<Mapping>(
-            r#"rule-providers:
+            r"rule-providers:
   Reject:
     type: file
     behavior: domain
     format: yaml
     path: ./ruleset/builtin/loyalsoldier/reject.yaml
-"#,
+",
         )?;
 
         normalize_default_rule_template_mapping(&mut template);
@@ -2387,7 +2388,7 @@ rules:
     #[test]
     fn normalizes_universal_template_to_include_builtin_rule_sets() -> Result<(), Box<dyn std::error::Error>> {
         let mut template = serde_yaml_ng::from_str::<Mapping>(
-            r#"proxy-groups:
+            r"proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -2408,7 +2409,7 @@ rules:
   - GEOSITE,cn,全球直连
   - GEOIP,CN,全球直连
   - MATCH,节点选择
-"#,
+",
         )?;
 
         normalize_default_rule_template_mapping(&mut template);
@@ -2471,14 +2472,14 @@ rules:
     #[test]
     fn prepends_private_direct_rules_to_templates_with_direct_group() -> Result<(), Box<dyn std::error::Error>> {
         let mut template = serde_yaml_ng::from_str::<Mapping>(
-            r#"proxy-groups:
+            r"proxy-groups:
   - name: 全球直连
     type: select
     proxies:
       - DIRECT
 rules:
   - MATCH,节点选择
-"#,
+",
         )?;
 
         normalize_default_rule_template_mapping(&mut template);

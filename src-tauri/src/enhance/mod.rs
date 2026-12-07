@@ -357,10 +357,8 @@ async fn process_profile_items(
     // 自带规则的订阅保持原合成顺序，rules 增强层在脚本之前生效。
     // 无规则订阅则延后到默认规则模板注入之后再合并，否则 seq 产生的
     // 空/短 rules 会误导模板逻辑，或用户规则会被模板整体覆盖。
-    if original_has_rules {
-        if let Some(seq) = rules_seq.clone() {
-            config = use_seq(seq, config, "rules");
-        }
+    if original_has_rules && let Some(seq) = rules_seq.clone() {
+        config = use_seq(seq, config, "rules");
     }
 
     if let ChainType::Proxies(proxies) = proxies_item.data {

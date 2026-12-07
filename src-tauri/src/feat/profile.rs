@@ -191,6 +191,7 @@ async fn perform_profile_update(
     Ok(is_current)
 }
 
+#[allow(clippy::cognitive_complexity)]
 pub async fn update_profile(
     uid: &String,
     option: Option<&PrfOption>,

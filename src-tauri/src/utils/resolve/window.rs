@@ -118,7 +118,7 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::restored_window_size_is_too_small;
+    use super::{MINIMAL_HEIGHT, MINIMAL_WIDTH, restored_window_size_is_too_small};
 
     #[test]
     fn restored_window_size_rejects_zero_dimensions() {
@@ -128,13 +128,22 @@ mod tests {
 
     #[test]
     fn restored_window_size_rejects_dimensions_below_minimum() {
-        assert!(restored_window_size_is_too_small(519, 700));
-        assert!(restored_window_size_is_too_small(940, 519));
+        assert!(restored_window_size_is_too_small(
+            MINIMAL_WIDTH as u32 - 1,
+            700
+        ));
+        assert!(restored_window_size_is_too_small(
+            940,
+            MINIMAL_HEIGHT as u32 - 1
+        ));
     }
 
     #[test]
     fn restored_window_size_accepts_minimum_or_larger_dimensions() {
-        assert!(!restored_window_size_is_too_small(520, 520));
+        assert!(!restored_window_size_is_too_small(
+            MINIMAL_WIDTH as u32,
+            MINIMAL_HEIGHT as u32
+        ));
         assert!(!restored_window_size_is_too_small(940, 700));
     }
 }

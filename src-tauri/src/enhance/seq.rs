@@ -390,8 +390,8 @@ rules:
 "#;
         let config: Mapping = serde_yaml_ng::from_str(config_str).expect("parse rules config");
         let seq = SeqMap {
-            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())].into(),
-            append: vec![Value::String("DOMAIN,app.com,节点选择".into())].into(),
+            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())],
+            append: vec![Value::String("DOMAIN,app.com,节点选择".into())],
             delete: vec!["DOMAIN,base.com,节点选择".into()],
         };
 
@@ -418,8 +418,8 @@ rules:
 "#;
         let config: Mapping = serde_yaml_ng::from_str(config_str).expect("parse rules config");
         let seq = SeqMap {
-            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())].into(),
-            append: vec![Value::String("DOMAIN,app.com,节点选择".into())].into(),
+            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())],
+            append: vec![Value::String("DOMAIN,app.com,节点选择".into())],
             delete: Vec::new(),
         };
 

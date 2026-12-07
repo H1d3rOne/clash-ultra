@@ -162,7 +162,7 @@ impl PrfOption {
 
 impl PrfItem {
     /// 是否已开启双模式（存在节点副本文件）
-    pub fn is_dual_mode(&self) -> bool {
+    pub const fn is_dual_mode(&self) -> bool {
         self.variant_file.is_some()
     }
 
