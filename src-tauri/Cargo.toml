@@ -1,6 +1,6 @@
 [package]
 name = "clash-ultra"
-version = "1.5.4"
+version = "2.0.0"
 description = "Clash Ultra"
 authors = ["Clash Ultra Contributors"]
 license = "GPL-3.0-only"
