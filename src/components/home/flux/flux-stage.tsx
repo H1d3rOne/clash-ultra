@@ -616,8 +616,26 @@ const PacketIcon = ({
       animationDuration: `${duration}s`,
     }}
   >
-    <circle r="6" fill={accent} fillOpacity="0.1" />
-    <circle r="2.6" fill={accent} fillOpacity="0.9" />
+    <circle r="13" fill={accent} fillOpacity="0.12" />
+    {/* 信封：淡填充信体 + 加粗描边 + V 形翻盖线，线框对比在小尺寸下清晰可辨 */}
+    <g
+      stroke={accent}
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      fill="none"
+    >
+      <rect
+        x="-10.5"
+        y="-7"
+        width="21"
+        height="14"
+        rx="2.2"
+        fill={accent}
+        fillOpacity="0.2"
+      />
+      <path d="M-10.5,-6.2 L0,2.2 L10.5,-6.2" />
+    </g>
   </g>
 )
 

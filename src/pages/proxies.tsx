@@ -746,12 +746,11 @@ const ProxyPage = () => {
     : useRuntimeGroups
       ? (currentProfile ?? activeProfile)
       : activeProfile
+  // 端口视图同样持有 profile，正在被端口代理使用的订阅也要能新增代理组。
+  // 两种视图的 profile 都指向同一订阅，因此共用同一份 groups/proxies 增强层。
   const activeProfileForGroupBuilder =
-    activeView?.type === 'profile'
-      ? activeView.profile
-      : !showProfileTabs && proxyViews[0]?.type === 'profile'
-        ? proxyViews[0].profile
-        : undefined
+    activeView?.profile ??
+    (!showProfileTabs ? proxyViews[0]?.profile : undefined)
   const canBuildProxyGroup = Boolean(
     activeProfileForGroupBuilder?.option?.groups,
   )
@@ -760,6 +759,24 @@ const ProxyPage = () => {
     : !activeProfileForGroupBuilder.option?.groups
       ? '当前订阅缺少代理组增强层'
       : ''
+
+  // 端口视图展示的是带运行时前缀的节点名，直接写进增强层会产生错误引用。
+  // 传给抽屉前先把前缀去掉，保存时写入订阅原始节点名。
+  const groupBuilderAvailableGroups = useMemo(() => {
+    if (activeView?.type !== 'port') return undefined
+    const prefix = activeView.runtimePrefix
+    const stripPrefix = (name: string) =>
+      name.startsWith(prefix) ? name.slice(prefix.length) : name
+    const sourceGroups: IProxyGroupItem[] = overrideGroups ?? []
+    return sourceGroups.map((group: IProxyGroupItem) => ({
+      ...group,
+      name: stripPrefix(group.name),
+      all: (group.all ?? []).map((node: IProxyItem) => ({
+        ...node,
+        name: stripPrefix(node.name),
+      })),
+    }))
+  }, [activeView, overrideGroups])
 
   const handleProfileContentChanged = useCallback(async () => {
     if (!activeProfileForNodeAction) return
@@ -856,17 +873,26 @@ const ProxyPage = () => {
   const handleGroupBuilderSaved = useCallback(async () => {
     if (!activeProfileForGroupBuilder) return
 
-    if (activeProfileForGroupBuilder.uid === currentProfileUid) {
+    const uid = activeProfileForGroupBuilder.uid
+    // 正在被系统/TUN 代理或端口代理应用的订阅要立即重建运行时配置，
+    // 端口代理模式下新增的代理组才能带上对应前缀出现在内核中。
+    if (uid === currentProfileUid || usedProfileUidSet.has(uid)) {
       await enhanceProfiles()
-      return
     }
+
+    if (uid === currentProfileUid) return
 
     const groups = await loadProfileGroups(activeProfileForGroupBuilder)
     setProfileGroupsMap((prev) => ({
       ...prev,
-      [activeProfileForGroupBuilder.uid]: groups,
+      [uid]: groups,
     }))
-  }, [activeProfileForGroupBuilder, currentProfileUid, loadProfileGroups])
+  }, [
+    activeProfileForGroupBuilder,
+    currentProfileUid,
+    loadProfileGroups,
+    usedProfileUidSet,
+  ])
 
   return (
     <BasePage
@@ -1000,6 +1026,7 @@ const ProxyPage = () => {
             presetMode={Boolean(presetModeActiveView)}
             groupBuilderOpen={groupBuilderOpen}
             groupBuilderProfile={activeProfileForGroupBuilder}
+            groupBuilderAvailableGroups={groupBuilderAvailableGroups}
             onGroupBuilderClose={() => setGroupBuilderOpen(false)}
             onGroupBuilderSaved={handleGroupBuilderSaved}
             onProxySelected={

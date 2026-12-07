@@ -86,6 +86,8 @@ interface Props {
   ) => void | Promise<void>
   groupBuilderOpen?: boolean
   groupBuilderProfile?: IProfileItem
+  /** 端口视图下已去掉运行时前缀的代理组，用于写入订阅增强层 */
+  groupBuilderAvailableGroups?: IProxyGroupItem[]
   onGroupBuilderClose?: () => void
   onGroupBuilderSaved?: (groupName: string) => void | Promise<void>
   onProfileContentChanged?: () => void | Promise<void>
@@ -260,6 +262,7 @@ export const ProxyGroups = (props: Props) => {
     chainLayout = 'drawer',
     groupBuilderOpen = false,
     groupBuilderProfile,
+    groupBuilderAvailableGroups,
     onGroupBuilderClose,
     onGroupBuilderSaved,
     onProxySelected,
@@ -1127,7 +1130,7 @@ export const ProxyGroups = (props: Props) => {
       groupsUid={groupBuilderProfile?.option?.groups}
       proxiesUid={groupBuilderProfile?.option?.proxies}
       profileName={groupBuilderProfile?.name || groupBuilderProfile?.uid}
-      availableGroups={availableGroups}
+      availableGroups={groupBuilderAvailableGroups ?? availableGroups}
       onClose={onGroupBuilderClose ?? (() => undefined)}
       onSaved={handleGroupBuilderSaved}
     />

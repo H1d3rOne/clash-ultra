@@ -2332,4 +2332,56 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 - 裸节点 / 多协议 / Base64 节点列表解析通过；5 类订阅链接全部拒绝。
 
 ### 说明
-端口代理模式下节点页 Tab 是 `port` 类型，`activeProfileForGroupBuilder` 为 undefined，“新增代理组”按钮禁用；多个端口代理选同一订阅时会显示多个带端口名的 Tab，但它们共用同一个 `profile.uid` 增强层。当前行为见第 50 章之前的讨论，未在本次改动中放开。
+端口代理模式下节点页 Tab 是 `port` 类型，多个端口代理选同一订阅时会显示多个带端口名的 Tab，但它们共用同一个 `profile.uid` 增强层。使用中的订阅现在也能新增代理组，详见第 50 章。
+
+---
+
+## 第 50 章：应用图标视觉尺寸标准化 + 使用中的订阅支持新增代理组
+
+### 需求
+1. 应用图标（Dock / 任务栏）比系统其他软件大一点，确认 macOS / Windows 常规图标尺寸后调整为正常视觉大小。
+2. 端口代理或系统/TUN 代理正在应用的订阅，节点页该订阅下**要能**点击“新增代理组”（原实现在端口视图下因取不到 profile 而禁用）。
+
+### 常规图标尺寸（确认结果）
+- macOS：`.icns` 包含 16/32/64/128/256/512/1024 px，主图 1024×1024；系统会对画布加圆角遮罩，图形内容需留白。
+- Windows：`.ico` 包含 16/24/32/48/64/128/256 px；各 DPI 档位对应相同视觉尺寸。
+- 本项目保持各文件像素尺寸不变，仅把图形内容缩至原尺寸的 **93%** 并居中，四周增加透明留白，使 Dock / 任务栏中的视觉大小与系统其他应用一致。（先试 100% 偏大、86% 偏小，最终取中间值 93%。）
+
+### 实现
+- `src-tauri/icons/`：重新生成 `icon.png`、`128x128.png`、`128x128@2x.png`、`32x32.png`、`StoreLogo.png`、所有 `Square*Logo.png`，以及 `icon.icns` / `icon.ico`；各 PNG 统一 RGBA（color type 6），容器条目完整（ICNS 10 项、ICO 7 项），图形占比一致（例：512×512 图形边界 476×467+18+27）。
+- `src/pages/proxies.tsx`：
+  - `activeProfileForGroupBuilder` 改为从 `activeView.profile` 取得；`port` 视图同样持有 profile，因此端口代理/系统代理使用中的订阅也能打开“新增代理组”。两种视图指向同一订阅 UID，共用同一份 groups/proxies 增强层。
+  - 新增 `groupBuilderAvailableGroups`：端口视图展示的节点名带运行时前缀（`订阅名(端口) - `），传给抽屉前先去掉前缀，避免把带前缀的名字写入增强层造成无效引用。
+  - `handleGroupBuilderSaved`：保存后若该订阅正被系统/TUN 代理（`uid === currentProfileUid`）或端口代理（`usedProfileUidSet`）应用，调用 `enhanceProfiles()` 重建运行时配置；非当前订阅仍刷新静态组缓存。
+- `src/components/proxy/proxy-groups.tsx`：新增 `groupBuilderAvailableGroups` prop，抽屉优先用它作为可选节点来源。
+
+### 验证
+- `pnpm exec tsc --noEmit` 通过。
+- 所有图标文件像素尺寸与容器条目数量保持不变，图形留白比例一致。
+
+### 说明
+多个端口代理选同一订阅时显示多个带端口名的 Tab，但写入的是同一份增强层；在任一 Tab 新增代理组，其它 Tab 重建运行时后都会看到该组。
+
+---
+
+## 第 51 章：实时链路传输点改为数据包图标
+
+### 需求
+首页“实时链路”光束上沿路径运动的传输点由纯圆点改为数据包小图标，使“本机 → 内核 → 节点 → 互联网”的数据流向更直观。
+
+### 实现
+- `src/components/home/flux/flux-stage.tsx` 的 `PacketIcon`：保留外圈柔光圆与沿路径运动的 `offsetPath` 动画，把原实心圆点（`circle r=2.6`）替换为等距立方体数据包。
+- 尺寸坑：SVG 用 `preserveAspectRatio="none"` 拉伸填充，容器高约 272px / viewBox 高 320（缩放 ≈0.85），首版立方体仅 8×9 单位，渲染后约 6×8 px，看不出形状。改为约 20×20 单位（渲染约 17px），并给三个面加 `strokeWidth=0.8` 的描边勾勒轮廓：
+  - 顶面 `M0,-10 L10,-5 L0,0 L-10,-5 Z`，fillOpacity 1；
+  - 正面 `M-10,-5 L0,0 L0,10 L-10,5 Z`，fillOpacity 0.72；
+  - 侧面 `M0,0 L10,-5 L10,5 L0,10 Z`，fillOpacity 0.46；
+  - 柔光圆半径同步放大到 `r=15`。
+- 三个面使用不同透明度形成立体感；颜色仍沿光束渐变末端的 `accent`，与节点配色一致。运动时长、延迟、暂停/减弱动画逻辑不变。
+
+### 迭代
+- 首版等距立方体被用户评价“太丑”，改为信封图标。
+- 第二版填充信封“一点都不清晰”：信体 / 翻盖三角 / 折线全用同一 `accent`，0.9 填充上叠 0.5 同色三角再描同色线，叠完是纯色块，内部细节糊掉。
+- 最终改为**线框信封**：淡填充信体（`-12,-8` 起 24×16，rx 2.5，fillOpacity 0.2）+ 加粗描边 `strokeWidth=1.8` + V 形翻盖线（`M-12,-7 L0,2.5 L12,-7`），整体 `fill="none"` 仅信体重填淡色。明暗主题下线条与填充对比清晰。柔光圆 `r=15` 保留。
+
+### 验证
+- `pnpm exec tsc --noEmit`、`pnpm run web:build` 通过。
