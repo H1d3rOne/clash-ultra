@@ -19,6 +19,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   AddRounded,
   CloseRounded,
+  ContentPasteRounded,
   DeleteRounded,
   DragIndicatorRounded,
   PlaylistAddRounded,
@@ -46,16 +47,19 @@ import {
   Typography,
   useTheme,
 } from '@mui/material'
+import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { useLockFn } from 'ahooks'
 import yaml from 'js-yaml'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { readProfileFile, saveProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { parseClipboardBareNodes } from '@/utils/clipboard-bare-nodes'
 
 interface ProxyGroupBuilderDrawerProps {
   open: boolean
   groupsUid?: string
+  proxiesUid?: string
   profileName?: string
   availableGroups: IProxyGroupItem[]
   onClose: () => void
@@ -125,11 +129,9 @@ const normalizeDeleteSeq = (input?: unknown): string[] => {
   )
 }
 
-const readGroupsSeqConfig = async (groupsUid: string) => {
-  const content = await readProfileFile(groupsUid)
-  const parsed = yaml.load(
-    content,
-  ) as SeqProfileConfig<IProxyGroupConfig> | null
+const readSeqConfig = async <T,>(uid: string) => {
+  const content = await readProfileFile(uid)
+  const parsed = yaml.load(content) as SeqProfileConfig<T> | null
 
   return {
     prepend: Array.isArray(parsed?.prepend) ? parsed.prepend : [],
@@ -138,11 +140,13 @@ const readGroupsSeqConfig = async (groupsUid: string) => {
   }
 }
 
-const buildGroupsYaml = (
-  prepend: IProxyGroupConfig[],
-  append: IProxyGroupConfig[],
-  deleteList: string[],
-) =>
+const readGroupsSeqConfig = (groupsUid: string) =>
+  readSeqConfig<IProxyGroupConfig>(groupsUid)
+
+const readProxiesSeqConfig = (proxiesUid: string) =>
+  readSeqConfig<IProxyConfig>(proxiesUid)
+
+const buildSeqYaml = <T,>(prepend: T[], append: T[], deleteList: string[]) =>
   yaml.dump(
     {
       prepend,
@@ -201,6 +205,23 @@ const extractAvailableNodes = (groups: IProxyGroupItem[]) => {
 
 const toSelectedId = (name: string) => `${SELECTED_PREFIX}${name}`
 const toAvailableId = (name: string) => `${AVAILABLE_PREFIX}${name}`
+
+const proxyToNodeOption = (proxy: IProxyConfig): ProxyNodeOption => ({
+  name: String(proxy.name ?? '').trim() || '剪贴板节点',
+  type: typeof proxy.type === 'string' ? proxy.type : undefined,
+})
+
+const readClipboardText = async () => {
+  try {
+    return await readText()
+  } catch (error) {
+    try {
+      return await navigator.clipboard.readText()
+    } catch {
+      throw error
+    }
+  }
+}
 
 const getDragData = (event: DragEndEvent) => {
   const activeData = event.active.data.current as
@@ -495,6 +516,7 @@ const DropZone = ({
 export const ProxyGroupBuilderDrawer = ({
   open,
   groupsUid,
+  proxiesUid,
   profileName,
   availableGroups,
   onClose,
@@ -520,6 +542,8 @@ export const ProxyGroupBuilderDrawer = ({
   const [position, setPosition] = useState<InsertPosition>('append')
   const [keyword, setKeyword] = useState('')
   const [selectedNodes, setSelectedNodes] = useState<ProxyNodeOption[]>([])
+  const [clipboardImporting, setClipboardImporting] = useState(false)
+  const [importedProxies, setImportedProxies] = useState<IProxyConfig[]>([])
   const [saving, setSaving] = useState(false)
 
   const selectedNameSet = useMemo(
@@ -558,6 +582,8 @@ export const ProxyGroupBuilderDrawer = ({
     setKeyword('')
     // eslint-disable-next-line @eslint-react/set-state-in-effect
     setSelectedNodes([])
+    // eslint-disable-next-line @eslint-react/set-state-in-effect
+    setImportedProxies([])
   }, [existingGroupNames, open])
 
   const addNode = useCallback((node: ProxyNodeOption, beforeName?: string) => {
@@ -589,6 +615,47 @@ export const ProxyGroupBuilderDrawer = ({
       return additions.length ? [...prev, ...additions] : prev
     })
   }, [filteredNodes])
+
+  const handleImportFromClipboard = useLockFn(async () => {
+    setClipboardImporting(true)
+    try {
+      if (!proxiesUid)
+        throw new Error('当前订阅缺少节点增强层，无法写入剪贴板节点')
+
+      const text = await readClipboardText()
+      if (!text?.trim()) {
+        showNotice.error('剪贴板为空，没有可导入的裸节点')
+        return
+      }
+
+      const usedNames = new Set([
+        ...availableNodes.map((node) => node.name),
+        ...selectedNodes.map((node) => node.name),
+      ])
+      const proxies = parseClipboardBareNodes(text, usedNames)
+      if (proxies.length === 0) {
+        showNotice.error('剪贴板中没有可导入的裸节点，订阅链接不支持在此导入')
+        return
+      }
+
+      const options = proxies.map(proxyToNodeOption)
+      setSelectedNodes((prev) => [...prev, ...options])
+      setImportedProxies((prev) => [
+        ...prev,
+        ...proxies.filter(
+          (proxy) =>
+            !prev.some((item) => item.name === proxyToNodeOption(proxy).name),
+        ),
+      ])
+      showNotice.success(
+        `已从剪贴板导入 ${proxies.length} 个裸节点，保存后同时写入当前订阅`,
+      )
+    } catch (error) {
+      showNotice.error(error)
+    } finally {
+      setClipboardImporting(false)
+    }
+  })
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -635,6 +702,36 @@ export const ProxyGroupBuilderDrawer = ({
       if (selectedNodes.length === 0) throw new Error('请至少加入一个节点')
 
       setSaving(true)
+
+      const selectedNameSet = new Set(selectedNodes.map((node) => node.name))
+      const proxiesToWrite = importedProxies.filter((proxy) =>
+        selectedNameSet.has(proxyToNodeOption(proxy).name),
+      )
+
+      if (proxiesToWrite.length > 0) {
+        if (!proxiesUid)
+          throw new Error('当前订阅缺少节点增强层，无法写入剪贴板节点')
+
+        const proxiesSeq = await readProxiesSeqConfig(proxiesUid)
+        const existingProxyNames = new Set([
+          ...proxiesSeq.prepend.map((proxy) => proxy.name).filter(Boolean),
+          ...proxiesSeq.append.map((proxy) => proxy.name).filter(Boolean),
+        ])
+        const proxiesToAppend = proxiesToWrite.filter(
+          (proxy) => !existingProxyNames.has(proxy.name),
+        )
+        const nextProxiesContent = buildSeqYaml(
+          proxiesSeq.prepend,
+          [...proxiesSeq.append, ...proxiesToAppend],
+          proxiesSeq.delete,
+        )
+        const proxiesSaved = await saveProfileFile(
+          proxiesUid,
+          nextProxiesContent,
+        )
+        if (!proxiesSaved) throw new Error('剪贴板节点写入失败，配置校验未通过')
+      }
+
       const seq = await readGroupsSeqConfig(groupsUid)
       const allExistingNames = new Set([
         ...Array.from(existingGroupNames),
@@ -651,12 +748,17 @@ export const ProxyGroupBuilderDrawer = ({
         position === 'prepend' ? [nextGroup, ...seq.prepend] : seq.prepend
       const nextAppend =
         position === 'append' ? [...seq.append, nextGroup] : seq.append
-      const nextContent = buildGroupsYaml(nextPrepend, nextAppend, seq.delete)
+      const nextContent = buildSeqYaml(nextPrepend, nextAppend, seq.delete)
       const success = await saveProfileFile(groupsUid, nextContent)
       if (!success) throw new Error('代理组保存失败，配置校验未通过')
 
       await onSaved?.(normalizedName)
-      showNotice.success(`已新增代理组「${normalizedName}」`)
+      const importedCount = proxiesToWrite.length
+      showNotice.success(
+        importedCount > 0
+          ? `已新增代理组「${normalizedName}」，并写入 ${importedCount} 个剪贴板裸节点`
+          : `已新增代理组「${normalizedName}」`,
+      )
       onClose()
     } catch (error) {
       showNotice.error(error)
@@ -664,6 +766,8 @@ export const ProxyGroupBuilderDrawer = ({
       setSaving(false)
     }
   })
+
+  const disabledWhileBusy = saving || clipboardImporting
 
   const canAddAll = filteredNodes.some(
     (node) => !selectedNameSet.has(node.name),
@@ -833,14 +937,25 @@ export const ProxyGroupBuilderDrawer = ({
                       {availableNodes.length} 个可用节点
                     </Typography>
                   </Box>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    disabled={!canAddAll || saving}
-                    onClick={addAllFilteredNodes}
-                  >
-                    全部加入
-                  </Button>
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<ContentPasteRounded />}
+                      disabled={disabledWhileBusy || !proxiesUid}
+                      onClick={handleImportFromClipboard}
+                    >
+                      {clipboardImporting ? '导入中…' : '从剪贴板导入'}
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      disabled={!canAddAll || disabledWhileBusy}
+                      onClick={addAllFilteredNodes}
+                    >
+                      全部加入
+                    </Button>
+                  </Stack>
                 </Stack>
 
                 <TextField

@@ -414,10 +414,11 @@
         "autoLogClean": "Limpiar registros automáticamente",
         "autoDelayDetection": "Detección automática de latencia",
         "autoDelayDetectionInterval": "Intervalo de detección automática de latencia",
-        "defaultLatencyTest": "Enlace de prueba de latencia predeterminado",
+        "defaultLatencyTest": "Preajuste de latencia",
+        "defaultLatencyTestUrl": "URL de latencia",
         "defaultLatencyTimeout": "Tiempo de espera de la prueba de latencia",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "Preajuste de velocidad",
+        "defaultSpeedTest": "URL de velocidad",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -441,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "Personalizado",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },

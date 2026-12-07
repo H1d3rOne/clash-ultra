@@ -414,10 +414,11 @@
         "autoLogClean": "自动清理日志",
         "autoDelayDetection": "自动延迟检测",
         "autoDelayDetectionInterval": "自动延迟检测间隔",
-        "defaultLatencyTest": "默认测试链接",
+        "defaultLatencyTest": "测试链接预设",
+        "defaultLatencyTestUrl": "测试链接地址",
         "defaultLatencyTimeout": "测试超时时间",
-        "defaultSpeedTestPreset": "测速地址预设",
-        "defaultSpeedTest": "默认测速链接",
+        "defaultSpeedTestPreset": "测速链接预设",
+        "defaultSpeedTest": "测速链接地址",
         "defaultSpeedTestConcurrency": "测速并发数",
         "defaultSpeedTestTimeout": "测速超时时间"
       },
@@ -441,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "自定义",
-          "recommended": "推荐组合",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "自定义",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },

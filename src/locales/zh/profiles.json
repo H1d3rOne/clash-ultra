@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "编辑节点",
+      "invalidNode": "节点配置无效：必须包含 name 和 type 字段",
       "placeholders": {
         "multiUri": "多条 URI 请使用换行分隔（支持 Base64 编码）"
       },

@@ -1812,7 +1812,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset] .proxy-node-card.Mui-selected::before {
     content: "";
     position: absolute;
@@ -1842,7 +1841,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card.Mui-selected::before {
     background: linear-gradient(180deg, var(--cyber-cyan, #00e5ff), var(--cyber-pink, #ff2bd6));
     box-shadow: 0 0 16px rgba(0, 229, 255, 0.9), 0 0 24px rgba(255, 43, 214, 0.66) !important;
@@ -1890,7 +1888,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="manga"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected::before {
     background: repeating-linear-gradient(180deg, #fff8e8 0 6px, var(--manga-yellow, #facc15) 6px 12px, var(--manga-accent, #ff2f6d) 12px 18px);
     box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.28) !important;
@@ -1952,7 +1949,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="glass"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="glass"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="glass"] .proxy-node-card.Mui-selected::before {
     background: linear-gradient(180deg, var(--glass-blue, #0a84ff), var(--glass-cyan, #64d2ff));
     box-shadow: 0 0 18px color-mix(in srgb, var(--glass-blue, #0a84ff) 62%, transparent) !important;
@@ -5104,8 +5100,7 @@ const TEXT_CONTRAST_GUARD_CSS = `
   )[style*="color: #000000"] {
     color: var(--ultra-readable-primary) !important;
     -webkit-text-fill-color: var(--ultra-readable-primary) !important;
-  }
-`
+  }`
 
 const canUseCssScope = () => {
   if (cssScopeSupport !== null) {
@@ -5695,7 +5690,7 @@ export const useCustomTheme = () => {
               : ''
           }
         }
-      `
+           `
       const legacyGlobalStyles = `
         /* 修复滚动条样式 */
         ::-webkit-scrollbar {

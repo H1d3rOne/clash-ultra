@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Ubah Proksi",
+      "invalidNode": "Konfigurasi node tidak valid: name dan type diperlukan",
       "placeholders": {
         "multiUri": "Gunakan baris baru untuk beberapa URI (mendukung pengkodean Base64)"
       },

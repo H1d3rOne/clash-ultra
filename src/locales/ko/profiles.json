@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "프록시 편집",
+      "invalidNode": "잘못된 노드 설정입니다: name과 type이 필요합니다",
       "placeholders": {
         "multiUri": "여러 URI의 경우 줄바꿈 사용(Base64 인코딩 지원)"
       },

@@ -414,10 +414,11 @@
         "autoLogClean": "پاکسازی خودکار لاگ",
         "autoDelayDetection": "تشخیص تأخیر خودکار",
         "autoDelayDetectionInterval": "فاصله تشخیص تأخیر خودکار",
-        "defaultLatencyTest": "آزمون تأخیر پیش‌فرض",
+        "defaultLatencyTest": "پیش تنظیم تست تأخیر",
+        "defaultLatencyTestUrl": "آدرس تست تأخیر",
         "defaultLatencyTimeout": "زمان انتظار تأخیر پیش‌فرض",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "پیش تنظیم تست سرعت",
+        "defaultSpeedTest": "آدرس تست سرعت",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -441,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "سفارشی",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },

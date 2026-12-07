@@ -414,10 +414,11 @@
         "autoLogClean": "自動清理日誌",
         "autoDelayDetection": "自動延遲偵測",
         "autoDelayDetectionInterval": "自動延遲偵測間隔",
-        "defaultLatencyTest": "預設測試網址",
+        "defaultLatencyTest": "測試連結預設",
+        "defaultLatencyTestUrl": "測試連結網址",
         "defaultLatencyTimeout": "測試逾時",
-        "defaultSpeedTestPreset": "測速網址預設",
-        "defaultSpeedTest": "預設測速網址",
+        "defaultSpeedTestPreset": "測速連結預設",
+        "defaultSpeedTest": "測速連結網址",
         "defaultSpeedTestConcurrency": "測速並發數",
         "defaultSpeedTestTimeout": "測速逾時時間"
       },
@@ -441,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "自訂",
-          "recommended": "推薦組合",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "自訂",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },

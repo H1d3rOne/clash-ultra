@@ -33,6 +33,7 @@
       "sortDefault": "デフォルトでソート",
       "sortDelay": "遅延でソート",
       "sortName": "名前でソート",
+      "sortSpeed": "速度で並べ替え",
       "delayCheckUrl": "遅延テストURL",
       "showBasic": "ノードの詳細を隠す",
       "showDetail": "ノードの詳細を表示する",

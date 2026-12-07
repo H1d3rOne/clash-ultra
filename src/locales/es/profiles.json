@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Editar nodos",
+      "invalidNode": "Configuración de nodo no válida: se requieren name y type",
       "placeholders": {
         "multiUri": "Para múltiples URI, utilice saltos de línea (se admite la codificación Base64)"
       },

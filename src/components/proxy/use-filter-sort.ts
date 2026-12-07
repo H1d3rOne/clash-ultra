@@ -2,10 +2,11 @@ import { useEffect, useMemo, useReducer, useRef } from 'react'
 
 import { useVerge } from '@/hooks/use-app-config'
 import delayManager from '@/services/delay'
+import speedManager from '@/services/speed'
 import { compileStringMatcher } from '@/utils/search-matcher'
 
-// default | delay | alphabet
-export type ProxySortType = 0 | 1 | 2
+// default | delay | alphabet | speed
+export type ProxySortType = 0 | 1 | 2 | 3
 
 export type ProxySearchState = {
   matchCase?: boolean
@@ -210,6 +211,27 @@ function sortProxies(
 
       if (ar !== br) return ar - br
       return av - bv
+    })
+  } else if (sortType === 3) {
+    // 按下载速度降序：有有效测速结果的排前面（快→慢），
+    // 未测/测试中/测速失败统一排到后面，组内按名称稳定排序。
+    const categorizeSpeed = (name: string): [number, number] => {
+      const update = speedManager.getSpeedUpdate(name, groupName)
+      const speed = update?.speedBps
+      if (typeof speed === 'number' && Number.isFinite(speed) && speed > 0) {
+        return [0, -speed] // 降序
+      }
+      if (speed === -2) return [1, 0] // 测试中
+      if (speed === -3) return [3, 0] // 测速失败
+      return [2, 0] // 未测 / -1 / 缓存过期
+    }
+
+    list.sort((a, b) => {
+      const [ar, av] = categorizeSpeed(a.name)
+      const [br, bv] = categorizeSpeed(b.name)
+      if (ar !== br) return ar - br
+      if (av !== bv) return av - bv
+      return a.name.localeCompare(b.name)
     })
   } else {
     list.sort((a, b) => a.name.localeCompare(b.name))

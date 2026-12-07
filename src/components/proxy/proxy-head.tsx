@@ -11,6 +11,7 @@ import {
   WifiTetheringOffRounded,
   SortByAlphaRounded,
   SortRounded,
+  SpeedRounded,
 } from '@mui/icons-material'
 import { Box, IconButton, TextField, SxProps } from '@mui/material'
 import { useEffect, useState } from 'react'
@@ -71,8 +72,7 @@ export const ProxyHead = ({
 
   const { verge } = useVerge()
   const defaultLatencyUrl =
-    verge?.default_latency_test?.trim() ||
-    'http://cp.cloudflare.com/generate_204'
+    verge?.default_latency_test?.trim() || 'https://www.google.com/generate_204'
 
   useEffect(() => {
     delayManager.setUrl(groupName, testUrl?.trim() || url || defaultLatencyUrl)
@@ -136,15 +136,17 @@ export const ProxyHead = ({
             t('proxies.page.tooltips.sortDefault'),
             t('proxies.page.tooltips.sortDelay'),
             t('proxies.page.tooltips.sortName'),
+            t('proxies.page.tooltips.sortSpeed'),
           ][sortType]
         }
         onClick={() =>
-          onHeadState({ sortType: ((sortType + 1) % 3) as ProxySortType })
+          onHeadState({ sortType: ((sortType + 1) % 4) as ProxySortType })
         }
       >
-        {sortType !== 1 && sortType !== 2 && <SortRounded />}
+        {sortType === 0 && <SortRounded />}
         {sortType === 1 && <AccessTimeRounded />}
         {sortType === 2 && <SortByAlphaRounded />}
+        {sortType === 3 && <SpeedRounded />}
       </IconButton>
 
       <IconButton

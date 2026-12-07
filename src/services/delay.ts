@@ -9,6 +9,18 @@ import { debugLog } from '@/utils/debug'
 
 const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
 
+// 后端把内核超时包装成 bail!("delay test timed out after ...")，
+// 前端统一识别这类错误并按 Timeout（delay=0）展示，而不是 Error。
+function isTimeoutError(error: unknown): boolean {
+  if (typeof error === 'string') return /time\s*d?\s*out/i.test(error)
+  if (error instanceof Error) return /time\s*d?\s*out/i.test(error.message)
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string') return /time\s*d?\s*out/i.test(message)
+  }
+  return false
+}
+
 export interface DelayUpdate {
   delay: number
   elapsed?: number
@@ -114,7 +126,7 @@ class DelayManager {
       `[DelayManager] 获取测试URL，组: ${group}, URL: ${url || '未设置'}`,
     )
     // 如果未设置URL，返回默认URL
-    return url || 'http://cp.cloudflare.com/generate_204'
+    return url || 'https://www.google.com/generate_204'
   }
 
   setListener(
@@ -267,7 +279,7 @@ class DelayManager {
       // 确保至少显示500ms的加载动画
       await new Promise((resolve) => setTimeout(resolve, 500))
       console.error(`[DelayManager] 延迟测试出错，代理: ${name}`, error)
-      const delay = 1e6 // error
+      const delay = isTimeoutError(error) ? 0 : 1e6
       const elapsed = Date.now() - startTime
 
       return this.setDelay(name, group, delay, { elapsed })
@@ -307,7 +319,8 @@ class DelayManager {
         }
       } catch (error) {
         console.error(`[DelayManager] 批量测试延迟出错，组: ${group}`, error)
-        names.forEach((name) => this.setDelay(name, group, 1e6))
+        const delay = isTimeoutError(error) ? 0 : 1e6
+        names.forEach((name) => this.setDelay(name, group, delay))
       }
 
       const totalTime = Date.now() - startTime
@@ -343,7 +356,7 @@ class DelayManager {
           `[DelayManager] 批量测试单个代理出错，代理: ${currName}`,
           error,
         )
-        this.setDelay(currName, group, 1e6)
+        this.setDelay(currName, group, isTimeoutError(error) ? 0 : 1e6)
       }
 
       return help()
@@ -377,7 +390,7 @@ class DelayManager {
         return
       }
 
-      this.setDelay(item.proxyName, group, 1e6)
+      this.setDelay(item.proxyName, group, isTimeoutError(item.error) ? 0 : 1e6)
     })
 
     names.forEach((name) => {

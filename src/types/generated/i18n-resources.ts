@@ -340,6 +340,7 @@ export interface TranslationResources {
             append: string
             prepend: string
           }
+          invalidNode: string
           placeholders: {
             multiUri: string
           }
@@ -488,6 +489,7 @@ export interface TranslationResources {
           sortDefault: string
           sortDelay: string
           sortName: string
+          sortSpeed: string
         }
       }
     }
@@ -970,6 +972,7 @@ export interface TranslationResources {
             autoDelayDetectionInterval: string
             autoLogClean: string
             defaultLatencyTest: string
+            defaultLatencyTestUrl: string
             defaultLatencyTimeout: string
             defaultSpeedTest: string
             defaultSpeedTestConcurrency: string
@@ -983,15 +986,25 @@ export interface TranslationResources {
               never: string
               retainDays: string
             }
+            latencyTestPreset: {
+              custom: string
+              google: string
+              googlevideo: string
+              gstatic: string
+              youtube: string
+            }
             proxyLayoutColumns: {
               auto: string
             }
             speedTestPreset: {
-              cachefly: string
-              cloudflare: string
+              cachefly1: string
+              cachefly10: string
+              cachefly100: string
+              cachefly50: string
+              cloudflare10: string
+              cloudflare50: string
+              cloudflare99: string
               custom: string
-              ovh: string
-              recommended: string
             }
           }
           title: string

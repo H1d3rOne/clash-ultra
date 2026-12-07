@@ -10,7 +10,10 @@ import {
   stripUriScheme,
 } from './helpers'
 
-export function URI_HTTP(line: string): IProxyHttpConfig {
+const parseHttpUri = (line: string): IProxyHttpConfig => {
+  // https:// scheme 表示 HTTP over TLS；stripUriScheme 会丢弃 scheme，
+  // 所以这里先单独记住，避免解析出缺 tls 的 http 节点（连 TLS 端口会失败）
+  const isHttpsScheme = /^https:\/\//i.test(line.trimStart())
   const afterScheme = stripUriScheme(
     line,
     ['http', 'https'],
@@ -26,7 +29,7 @@ export function URI_HTTP(line: string): IProxyHttpConfig {
     query: addons,
     fragment: nameRaw,
   } = parseUrlLike(afterScheme, { errorMessage: 'Invalid http uri' })
-  const portNum = parsePortOrDefault(port, 443)
+  const portNum = parsePortOrDefault(port, isHttpsScheme ? 443 : 80)
   const auth = safeDecodeURIComponent(authRaw) ?? authRaw
   const decodedName = decodeAndTrim(nameRaw)
 
@@ -36,6 +39,7 @@ export function URI_HTTP(line: string): IProxyHttpConfig {
     name,
     server,
     port: portNum,
+    ...(isHttpsScheme ? { tls: true } : {}),
   }
   if (auth) {
     const [username, password] = splitOnce(auth, ':')
@@ -65,3 +69,6 @@ export function URI_HTTP(line: string): IProxyHttpConfig {
 
   return proxy
 }
+
+// 保持历史导出名（index.ts 以 http/https 两个 scheme 复用同一解析器）
+export const URI_HTTP = parseHttpUri

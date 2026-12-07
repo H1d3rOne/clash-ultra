@@ -56,6 +56,7 @@ import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyChain } from '@/components/proxy/proxy-chain'
 import { ProxyHead } from '@/components/proxy/proxy-head'
 import { ProxyItemMini } from '@/components/proxy/proxy-item-mini'
+import type { ProxySortType } from '@/components/proxy/use-filter-sort'
 import { SysproxyViewer } from '@/components/setting/mods/sysproxy-viewer'
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
 import { useVerge } from '@/hooks/use-app-config'
@@ -90,7 +91,6 @@ type ProxyMode = 'system' | 'port' | 'tun'
 type ClashMode = 'rule' | 'global' | 'direct'
 type ListenerType = 'mixed' | 'http' | 'socks'
 type PortProxyRouteMode = 'rule' | 'global' | 'direct'
-type PortProxySortType = 0 | 1 | 2
 
 type PortProxyForm = {
   name: string
@@ -173,7 +173,7 @@ type RawProfileConfig = {
 type PortProxyHeadState = {
   open?: boolean
   showType: boolean
-  sortType: PortProxySortType
+  sortType: ProxySortType
   filterText: string
   filterMatchCase?: boolean
   filterMatchWholeWord?: boolean
@@ -1387,6 +1387,33 @@ const PortsPage = () => {
     [],
   )
 
+  // 速度更新（含单节点测速）后，端口代理页与链路组若处于速度排序则触发重排
+  const speedHeadStatesRef = useRef({
+    portProxy: portProxyHeadStates,
+    chainGroup: chainGroupHeadStates,
+  })
+  speedHeadStatesRef.current = {
+    portProxy: portProxyHeadStates,
+    chainGroup: chainGroupHeadStates,
+  }
+  useEffect(() => {
+    const listener = () => {
+      const { portProxy, chainGroup } = speedHeadStatesRef.current
+      Object.entries(portProxy).forEach(([key, state]) => {
+        if (state.sortType === 3) {
+          setPortProxyHeadState(key, { sortType: state.sortType })
+        }
+      })
+      Object.entries(chainGroup).forEach(([key, state]) => {
+        if (state.sortType === 3) {
+          setChainGroupHeadState(key, { sortType: state.sortType })
+        }
+      })
+    }
+    speedManager.addGlobalListener(listener)
+    return () => speedManager.removeGlobalListener(listener)
+  }, [setPortProxyHeadState, setChainGroupHeadState])
+
   const toggleChainGroupExpanded = useCallback((groupName: string) => {
     setExpandedChainGroupNames((prev) => ({
       ...prev,
@@ -1496,6 +1523,29 @@ const PortsPage = () => {
       if (headState.sortType === 2) {
         return [...nodes].sort((a, b) => a.name.localeCompare(b.name))
       }
+      if (headState.sortType === 3) {
+        const categorizeSpeed = (name: string): [number, number] => {
+          const update = speedManager.getSpeedUpdate(name, group.name)
+          const speed = update?.speedBps
+          if (
+            typeof speed === 'number' &&
+            Number.isFinite(speed) &&
+            speed > 0
+          ) {
+            return [0, -speed]
+          }
+          if (speed === -2) return [1, 0]
+          if (speed === -3) return [3, 0]
+          return [2, 0]
+        }
+        return [...nodes].sort((a, b) => {
+          const [ar, av] = categorizeSpeed(a.name)
+          const [br, bv] = categorizeSpeed(b.name)
+          if (ar !== br) return ar - br
+          if (av !== bv) return av - bv
+          return a.name.localeCompare(b.name)
+        })
+      }
       return nodes
     },
     [],
@@ -1517,7 +1567,11 @@ const PortsPage = () => {
   )
 
   const checkPortProxyGroupSpeed = useLockFn(
-    async (group: ProxyNodeGroupForFilter, selectionKey?: string) => {
+    async (
+      group: ProxyNodeGroupForFilter,
+      selectionKey?: string,
+      onDone?: (sortType: ProxySortType) => void,
+    ) => {
       const names = getTestableNodeNames(group.all)
       const selectedNames = selectionKey
         ? getSelectedNodeNames(selectionKey, names)
@@ -1531,6 +1585,7 @@ const PortsPage = () => {
           verge?.default_speed_test_concurrency,
         ),
       )
+      onDone?.(3)
     },
   )
 
@@ -2821,6 +2876,17 @@ const PortsPage = () => {
                                                 checkPortProxyGroupSpeed(
                                                   portProxyGroup,
                                                   portProxySelectionKey,
+                                                  (sortType) => {
+                                                    if (
+                                                      headState.sortType ===
+                                                      sortType
+                                                    ) {
+                                                      setPortProxyHeadState(
+                                                        groupKey,
+                                                        { sortType },
+                                                      )
+                                                    }
+                                                  },
                                                 )
                                               }
                                               selectedCount={getSelectedNodeCount(
@@ -3108,6 +3174,13 @@ const PortsPage = () => {
                                     checkPortProxyGroupSpeed(
                                       group,
                                       chainSelectionKey,
+                                      (sortType) => {
+                                        if (headState.sortType === sortType) {
+                                          setChainGroupHeadState(group.name, {
+                                            sortType,
+                                          })
+                                        }
+                                      },
                                     )
                                   }
                                   selectedCount={getSelectedNodeCount(

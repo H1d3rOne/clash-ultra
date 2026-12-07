@@ -19,17 +19,26 @@ import speedManager, {
   DEFAULT_SPEED_TEST_TIMEOUT,
 } from '@/services/speed'
 
-const SPEED_TEST_PRESETS = {
-  recommended: [
-    'https://speed.cloudflare.com/__down?bytes=50000000',
-    'https://cachefly.cachefly.net/20mb.test',
-    'https://proof.ovh.net/files/10Mb.dat',
-  ].join('\n'),
-  cloudflare: 'https://speed.cloudflare.com/__down?bytes=50000000',
-  cachefly: 'https://cachefly.cachefly.net/20mb.test',
-  ovh: 'https://proof.ovh.net/files/10Mb.dat',
+// v2rayN 内置的延迟测试链接（SpeedPingTestUrl 下拉选项）
+const LATENCY_TEST_PRESETS = {
+  google: 'https://www.google.com/generate_204',
+  gstatic: 'https://www.gstatic.com/generate_204',
+  youtube: 'https://www.youtube.com/generate_204',
+  googlevideo: 'https://www.googlevideo.com/generate_204',
 } as const
 
+// v2rayN 内置的测速链接（SpeedTestUrl 下拉选项）
+const SPEED_TEST_PRESETS = {
+  cloudflare10: 'https://speed.cloudflare.com/__down?bytes=10000000',
+  cloudflare50: 'https://speed.cloudflare.com/__down?bytes=50000000',
+  cloudflare99: 'https://speed.cloudflare.com/__down?bytes=99999999',
+  cachefly1: 'https://cachefly.cachefly.net/1mb.test',
+  cachefly10: 'https://cachefly.cachefly.net/10mb.test',
+  cachefly50: 'https://cachefly.cachefly.net/50mb.test',
+  cachefly100: 'https://cachefly.cachefly.net/100mb.test',
+} as const
+
+type LatencyTestPresetKey = keyof typeof LATENCY_TEST_PRESETS | 'custom'
 type SpeedTestPresetKey = keyof typeof SPEED_TEST_PRESETS | 'custom'
 
 const normalizeSpeedTestValue = (value: string) =>
@@ -38,6 +47,19 @@ const normalizeSpeedTestValue = (value: string) =>
     .map((item) => item.trim())
     .filter(Boolean)
     .join('\n')
+
+const getLatencyTestPresetValue = (value: string): LatencyTestPresetKey => {
+  const normalized = value.trim()
+  if (!normalized) return 'custom'
+
+  const matched = Object.entries(LATENCY_TEST_PRESETS).find(
+    ([, presetValue]) => presetValue === normalized,
+  )
+
+  return (
+    (matched?.[0] as keyof typeof LATENCY_TEST_PRESETS | undefined) ?? 'custom'
+  )
+}
 
 const getSpeedTestPresetValue = (value: string): SpeedTestPresetKey => {
   const normalized = normalizeSpeedTestValue(value)
@@ -67,8 +89,8 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
     proxyLayoutColumn: 6,
     enableAutoDelayDetection: false,
     autoDelayDetectionIntervalMinutes: 5,
-    defaultLatencyTest: '',
-    defaultSpeedTest: '',
+    defaultLatencyTest: LATENCY_TEST_PRESETS.google as string,
+    defaultSpeedTest: SPEED_TEST_PRESETS.cachefly10 as string,
     defaultSpeedTestConcurrency: DEFAULT_SPEED_TEST_CONCURRENCY,
     defaultSpeedTestTimeout: DEFAULT_SPEED_TEST_TIMEOUT,
     autoLogClean: 2,
@@ -89,8 +111,10 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
         enableAutoDelayDetection: verge?.enable_auto_delay_detection ?? false,
         autoDelayDetectionIntervalMinutes:
           verge?.auto_delay_detection_interval_minutes ?? 5,
-        defaultLatencyTest: verge?.default_latency_test || '',
-        defaultSpeedTest: verge?.default_speed_test || '',
+        defaultLatencyTest:
+          verge?.default_latency_test || LATENCY_TEST_PRESETS.google,
+        defaultSpeedTest:
+          verge?.default_speed_test || SPEED_TEST_PRESETS.cachefly10,
         defaultSpeedTestConcurrency: speedManager.normalizeConcurrency(
           verge?.default_speed_test_concurrency,
         ),
@@ -134,6 +158,9 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
     }
   })
 
+  const latencyTestPresetValue = getLatencyTestPresetValue(
+    values.defaultLatencyTest,
+  )
   const speedTestPresetValue = getSpeedTestPresetValue(values.defaultSpeedTest)
 
   return (
@@ -430,6 +457,42 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             title={t('settings.modals.misc.tooltips.defaultLatencyTest')}
             sx={{ opacity: '0.7' }}
           />
+          <Select
+            size="small"
+            sx={{ width: 250, marginLeft: 'auto' }}
+            value={latencyTestPresetValue}
+            onChange={(e) => {
+              const nextPreset = e.target.value as LatencyTestPresetKey
+              if (nextPreset === 'custom') return
+              setValues((v) => ({
+                ...v,
+                defaultLatencyTest: LATENCY_TEST_PRESETS[nextPreset],
+              }))
+            }}
+          >
+            <MenuItem value="custom">
+              {t('settings.modals.misc.options.latencyTestPreset.custom')}
+            </MenuItem>
+            <MenuItem value="google">
+              {t('settings.modals.misc.options.latencyTestPreset.google')}
+            </MenuItem>
+            <MenuItem value="gstatic">
+              {t('settings.modals.misc.options.latencyTestPreset.gstatic')}
+            </MenuItem>
+            <MenuItem value="youtube">
+              {t('settings.modals.misc.options.latencyTestPreset.youtube')}
+            </MenuItem>
+            <MenuItem value="googlevideo">
+              {t('settings.modals.misc.options.latencyTestPreset.googlevideo')}
+            </MenuItem>
+          </Select>
+        </ListItem>
+
+        <ListItem sx={{ padding: '5px 2px' }}>
+          <ListItemText
+            primary={t('settings.modals.misc.fields.defaultLatencyTestUrl')}
+            sx={{ maxWidth: 'fit-content' }}
+          />
           <TextField
             autoComplete="new-password"
             size="small"
@@ -438,7 +501,7 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             spellCheck="false"
             sx={{ width: 250, marginLeft: 'auto' }}
             value={values.defaultLatencyTest}
-            placeholder="http://cp.cloudflare.com/generate_204"
+            placeholder="https://www.google.com/generate_204"
             onChange={(e) =>
               setValues((v) => ({ ...v, defaultLatencyTest: e.target.value }))
             }
@@ -502,29 +565,38 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             <MenuItem value="custom">
               {t('settings.modals.misc.options.speedTestPreset.custom')}
             </MenuItem>
-            <MenuItem value="recommended">
-              {t('settings.modals.misc.options.speedTestPreset.recommended')}
+            <MenuItem value="cloudflare10">
+              {t('settings.modals.misc.options.speedTestPreset.cloudflare10')}
             </MenuItem>
-            <MenuItem value="cloudflare">
-              {t('settings.modals.misc.options.speedTestPreset.cloudflare')}
+            <MenuItem value="cloudflare50">
+              {t('settings.modals.misc.options.speedTestPreset.cloudflare50')}
             </MenuItem>
-            <MenuItem value="cachefly">
-              {t('settings.modals.misc.options.speedTestPreset.cachefly')}
+            <MenuItem value="cloudflare99">
+              {t('settings.modals.misc.options.speedTestPreset.cloudflare99')}
             </MenuItem>
-            <MenuItem value="ovh">
-              {t('settings.modals.misc.options.speedTestPreset.ovh')}
+            <MenuItem value="cachefly1">
+              {t('settings.modals.misc.options.speedTestPreset.cachefly1')}
+            </MenuItem>
+            <MenuItem value="cachefly10">
+              {t('settings.modals.misc.options.speedTestPreset.cachefly10')}
+            </MenuItem>
+            <MenuItem value="cachefly50">
+              {t('settings.modals.misc.options.speedTestPreset.cachefly50')}
+            </MenuItem>
+            <MenuItem value="cachefly100">
+              {t('settings.modals.misc.options.speedTestPreset.cachefly100')}
             </MenuItem>
           </Select>
         </ListItem>
 
-        <ListItem sx={{ padding: '5px 2px', alignItems: 'flex-start' }}>
+        <ListItem sx={{ padding: '5px 2px' }}>
           <ListItemText
             primary={t('settings.modals.misc.fields.defaultSpeedTest')}
-            sx={{ maxWidth: 'fit-content', pt: 1 }}
+            sx={{ maxWidth: 'fit-content' }}
           />
           <TooltipIcon
             title={t('settings.modals.misc.tooltips.defaultSpeedTest')}
-            sx={{ opacity: '0.7', mt: 1 }}
+            sx={{ opacity: '0.7' }}
           />
           <TextField
             autoComplete="new-password"
@@ -532,14 +604,9 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck="false"
-            multiline
-            minRows={3}
-            maxRows={5}
             sx={{ width: 250, marginLeft: 'auto' }}
             value={values.defaultSpeedTest}
-            placeholder={
-              'https://speed.cloudflare.com/__down?bytes=50000000\nhttps://cachefly.cachefly.net/20mb.test'
-            }
+            placeholder="https://cachefly.cachefly.net/10mb.test"
             onChange={(e) =>
               setValues((v) => ({ ...v, defaultSpeedTest: e.target.value }))
             }

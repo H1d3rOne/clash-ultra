@@ -289,9 +289,13 @@ pub async fn enhance_profiles() -> Result<ValidationOutcome> {
 
 // ==================== 双模式（原配置 + 节点副本） ====================
 
-/// 判断订阅是否自带规则（原始文件 + rules seq 覆盖层）。
-/// 只有"有规则"的订阅才允许开启双模式——无规则的本来就在用默认模板，开启无意义。
+/// 判断订阅原始文件是否自带规则。
+///
+/// 这里刻意不应用 rules seq 覆盖层：无规则订阅通过规则编辑器添加的规则属于
+/// 增强层，运行时仍会合并到默认模板中，不应因此变成“自带规则订阅”。
+/// 只有原始文件自带规则才允许开启双模式——无规则的本来就在用默认模板。
 pub async fn profile_has_rules(profiles: &IProfiles, item: &PrfItem) -> bool {
+    let _ = profiles;
     let Some(file) = item.file.as_ref() else {
         return false;
     };
@@ -301,7 +305,6 @@ pub async fn profile_has_rules(profiles: &IProfiles, item: &PrfItem) -> bool {
     let Ok(mapping) = help::read_mapping(&path).await else {
         return false;
     };
-    let mapping = apply_seq_override(profiles, item.current_rules(), mapping, "rules").await;
     mapping
         .get("rules")
         .and_then(YamlValue::as_sequence)

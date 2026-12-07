@@ -63,7 +63,10 @@ export function URI_SS(line: string): IProxyShadowsocksConfig {
   if (portIdx === -1) {
     throw new Error('Invalid ss uri: missing port')
   }
-  const server = serverAndPort.slice(0, portIdx)
+  const server = serverAndPort
+    .slice(0, portIdx)
+    .replace(/^\[/, '')
+    .replace(/\]$/, '')
   const portRaw = serverAndPort.slice(portIdx + 1)
   const port = parseRequiredPort(portRaw, 'Invalid ss uri: invalid port')
 

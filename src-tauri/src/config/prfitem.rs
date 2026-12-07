@@ -2,7 +2,8 @@ use crate::{
     config::profiles,
     utils::{
         dirs, help,
-        network::{NetworkManager, ProxyType},
+        network::{HttpResponse, NetworkManager, ProxyType},
+        subscription::{extract_html_soft_redirect, extract_refresh_header_redirect, resolve_soft_redirect},
         tmpl,
     },
 };
@@ -280,6 +281,67 @@ impl PrfItem {
         })
     }
 
+    /// 下载远程配置，跟随 HTML 软跳转（JS location.replace / meta refresh / Refresh 头）
+    ///
+    /// 部分站点返回 `200 OK` + HTML 跳转页而非标准 3xx，普通 HTTP 客户端不会跟随。
+    /// 检测到跳转页时提取目标地址重新请求，保持同一代理/UA/证书设置。
+    async fn fetch_remote_with_soft_redirects(
+        initial_url: String,
+        proxy_type: ProxyType,
+        timeout: Option<u64>,
+        user_agent: Option<String>,
+        accept_invalid_certs: bool,
+    ) -> Result<HttpResponse> {
+        let mut current_url = initial_url;
+        let mut hops = 0usize;
+        const MAX_SOFT_REDIRECTS: usize = 5;
+
+        loop {
+            let resp = match NetworkManager::new()
+                .get_with_interrupt(
+                    current_url.as_str(),
+                    proxy_type,
+                    timeout,
+                    user_agent.clone(),
+                    accept_invalid_certs,
+                )
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    return Err(e).context("failed to fetch remote profile");
+                }
+            };
+
+            if !resp.status().is_success() {
+                bail!("failed to fetch remote profile with status {}", resp.status())
+            }
+
+            // 优先用 Refresh 响应头，其次解析 HTML body；两者都不存在就是真正的内容
+            let refresh_target = resp
+                .headers()
+                .get("refresh")
+                .and_then(|v| v.to_str().ok())
+                .and_then(extract_refresh_header_redirect);
+            let body_target = resp.text_with_charset().ok().and_then(extract_html_soft_redirect);
+            let target = match refresh_target.or(body_target) {
+                Some(t) => t,
+                None => return Ok(resp),
+            };
+
+            let next_url = resolve_soft_redirect(target.as_str(), current_url.as_str())?;
+            if next_url == current_url {
+                bail!("HTML soft redirect loops back to the same URL: {current_url}");
+            }
+            hops += 1;
+            if hops > MAX_SOFT_REDIRECTS {
+                bail!("too many HTML soft redirects ({MAX_SOFT_REDIRECTS}) while fetching remote profile");
+            }
+            current_url = next_url.into();
+        }
+    }
+
     /// ## Remote type
     /// create a new item from url
     pub async fn from_url(
@@ -312,28 +374,15 @@ impl PrfItem {
 
         let url = fix_dirty_url(url)?;
 
-        // 使用网络管理器发送请求
-        let resp = match NetworkManager::new()
-            .get_with_interrupt(
-                url.as_str(),
-                proxy_type,
-                Some(timeout),
-                user_agent.clone(),
-                accept_invalid_certs,
-            )
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                return Err(e).context("failed to fetch remote profile");
-            }
-        };
-
-        let status_code = resp.status();
-        if !status_code.is_success() {
-            bail!("failed to fetch remote profile with status {status_code}")
-        }
+        // 使用网络管理器发送请求，并跟随 HTML 软跳转（JS / meta refresh）
+        let resp = Self::fetch_remote_with_soft_redirects(
+            url.as_str().into(),
+            proxy_type,
+            Some(timeout),
+            user_agent.clone(),
+            accept_invalid_certs,
+        )
+        .await?;
 
         let header = resp.headers();
 

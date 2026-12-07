@@ -10,7 +10,7 @@ use self::{
     field::{use_keys, use_lowercase, use_sort},
     merge::use_merge,
     script::use_script,
-    seq::{SeqMap, use_seq},
+    seq::{SeqMap, use_rule_seq, use_seq},
     tun::use_tun,
 };
 use crate::utils::{dirs, subscription::ensure_default_rule_template_with_template};
@@ -347,9 +347,20 @@ async fn process_profile_items(
     merge_item: ChainItem,
     script_item: ChainItem,
     profile_name: &String,
-) -> (Mapping, Vec<String>, HashMap<String, ResultLog>) {
-    if let ChainType::Rules(rules) = rules_item.data {
-        config = use_seq(rules, config, "rules");
+    original_has_rules: bool,
+) -> (Mapping, Vec<String>, HashMap<String, ResultLog>, Option<SeqMap>) {
+    let rules_seq = match rules_item.data {
+        ChainType::Rules(seq) => Some(seq),
+        _ => None,
+    };
+
+    // 自带规则的订阅保持原合成顺序，rules 增强层在脚本之前生效。
+    // 无规则订阅则延后到默认规则模板注入之后再合并，否则 seq 产生的
+    // 空/短 rules 会误导模板逻辑，或用户规则会被模板整体覆盖。
+    if original_has_rules {
+        if let Some(seq) = rules_seq.clone() {
+            config = use_seq(seq, config, "rules");
+        }
     }
 
     if let ChainType::Proxies(proxies) = proxies_item.data {
@@ -374,7 +385,9 @@ async fn process_profile_items(
         result_map.insert(script_item.uid, logs);
     }
 
-    (config, exists_keys, result_map)
+    let pending_rules_seq = if original_has_rules { None } else { rules_seq };
+
+    (config, exists_keys, result_map, pending_rules_seq)
 }
 
 async fn merge_default_config(
@@ -626,8 +639,15 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
     let (config, exists_keys, result_map) =
         process_global_items(config, global_merge, global_script, &profile_name).await;
 
+    // 是否在套用用户 rules 增强层之前已有规则。无规则订阅需要把增强层
+    // 延后到默认模板之后合并，否则会被模板整体覆盖。
+    let original_has_rules = config
+        .get("rules")
+        .and_then(Value::as_sequence)
+        .is_some_and(|rules| !rules.is_empty());
+
     // process profile-specific items
-    let (mut config, exists_keys, result_map) = process_profile_items(
+    let (mut config, exists_keys, result_map, pending_rules_seq) = process_profile_items(
         config,
         exists_keys,
         result_map,
@@ -636,6 +656,7 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
         merge_item,
         script_item,
         &profile_name,
+        original_has_rules,
     )
     .await;
 
@@ -644,6 +665,10 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
         default_rule_template.as_deref(),
         default_rule_template_extra_rules.as_deref(),
     );
+
+    if let Some(seq) = pending_rules_seq {
+        config = use_rule_seq(seq, config);
+    }
 
     // 代理组增强层应作用于“基础代理组”之后：
     // - remote 订阅的原始代理组保持只读，只通过 delete 隐藏；

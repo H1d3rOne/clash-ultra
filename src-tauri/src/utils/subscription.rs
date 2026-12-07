@@ -38,6 +38,132 @@ fn is_clash_yaml_mapping(yaml: &Mapping) -> bool {
     yaml.contains_key("proxies") || yaml.contains_key("proxy-providers")
 }
 
+/// 清理 HTML/JS 跳转地址里的转义，如 `https:\/\/example.com` -> `https://example.com`
+fn unescape_redirect_target(raw: &str) -> String {
+    raw.trim()
+        .replace("\\/", "/")
+        .replace("\\'", "'")
+        .replace("\\\"", "\"")
+        .replace("&amp;", "&")
+}
+
+/// 从 `key` 之后取一个单引号或双引号包裹的字符串
+fn quoted_value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find(&key.to_ascii_lowercase()) {
+        let mut rest = text[from + pos + key.len()..].trim_start();
+        if let Some(stripped) = rest.strip_prefix('(') {
+            rest = stripped.trim_start();
+        }
+        if let Some(stripped) = rest.strip_prefix('=') {
+            rest = stripped.trim_start();
+        }
+        if let Some(value) = quoted_string(rest) {
+            return Some(value);
+        }
+        from += pos + key.len();
+    }
+    None
+}
+
+fn quoted_string(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let quote = *bytes.first()?;
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    let mut escaped = false;
+    for (index, byte) in bytes.iter().enumerate().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if *byte == b'\\' {
+            escaped = true;
+            continue;
+        }
+        if *byte == quote {
+            return Some(&text[1..index]);
+        }
+    }
+    None
+}
+
+/// 从 HTML 页面中识别「软跳转」地址。
+///
+/// 有些站点（如 Meta 的 link shim）返回 `200 OK` + HTML，靠 JS / meta refresh 跳转，
+/// HTTP 客户端若只跟随 3xx 会把这段 HTML 当成订阅内容。识别以下形式：
+/// - `document.location.replace("...")` / `window.location.replace('...')`
+/// - `document.location.href = "..."` / `window.location = "..."`
+/// - `<meta http-equiv="refresh" content="0;URL=...">`
+pub fn extract_html_soft_redirect(data: &str) -> Option<String> {
+    for key in [
+        "document.location.replace",
+        "window.location.replace",
+        "location.replace",
+        "document.location.href",
+        "window.location.href",
+        "location.href",
+        "document.location.assign",
+        "window.location.assign",
+        "document.location",
+        "window.location",
+    ] {
+        if let Some(value) = quoted_value_after(data, key) {
+            let value = unescape_redirect_target(value);
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+
+    // meta refresh: content="0;URL=https://..."
+    let lower = data.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find("http-equiv") {
+        let absolute = from + pos;
+        let tag_start = data[..absolute].rfind('<').unwrap_or(0);
+        let tag_end = data[absolute..]
+            .find('>')
+            .map(|offset| absolute + offset + 1)
+            .unwrap_or(data.len());
+        let tag = &data[tag_start..tag_end];
+        if tag.to_ascii_lowercase().contains("refresh")
+            && let Some(content) = quoted_value_after(tag, "content")
+        {
+            let content_lower = content.to_ascii_lowercase();
+            if let Some(url_pos) = content_lower.find("url=") {
+                let target = unescape_redirect_target(&content[url_pos + 4..]);
+                if !target.is_empty() {
+                    return Some(target);
+                }
+            }
+        }
+        from = absolute + 1;
+    }
+
+    None
+}
+
+/// 解析 `Refresh` 响应头里的目标地址，如 `1;URL=https://example.com`
+pub fn extract_refresh_header_redirect(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    let pos = lower.find("url=")?;
+    let target = unescape_redirect_target(&value[pos + 4..]);
+    if target.is_empty() { None } else { Some(target) }
+}
+
+/// 将软跳转目标解析为绝对 http/https URL（相对地址基于当前 URL），拒绝其他 scheme
+pub fn resolve_soft_redirect(target: &str, base: &str) -> Result<String> {
+    let base_url = Url::parse(base).context("invalid redirect base url")?;
+    let joined = base_url.join(target).context("invalid redirect target url")?;
+    match joined.scheme() {
+        "http" | "https" => Ok(joined.to_string()),
+        scheme => bail!("unsupported redirect scheme: {scheme}"),
+    }
+}
+
 pub const DEFAULT_RULE_GROUP_NAME: &str = "节点选择";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXIES: &str = "__ALL_PROXIES__";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXY_PROVIDERS: &str = "__ALL_PROXY_PROVIDERS__";
@@ -2301,6 +2427,44 @@ rules:
         );
         assert!(normalized.find("RULE-SET,Proxy,节点选择").unwrap() < normalized.find("MATCH,节点选择").unwrap());
         assert!(normalized.contains("GEOIP,CN,全球直连,no-resolve"));
+        Ok(())
+    }
+
+    #[test]
+    fn extracts_html_soft_redirects() {
+        let js = r#"<html><body><script>document.location.replace("https:\/\/example.com\/sub.yaml");</script></body></html>"#;
+        assert_eq!(
+            super::extract_html_soft_redirect(js).as_deref(),
+            Some("https://example.com/sub.yaml")
+        );
+
+        let meta = r#"<meta http-equiv="refresh" content="1;URL=https://example.com/a.yaml">"#;
+        assert_eq!(
+            super::extract_html_soft_redirect(meta).as_deref(),
+            Some("https://example.com/a.yaml")
+        );
+
+        let plain_yaml = "proxies:\n  - name: test\nrules: []\n";
+        assert!(super::extract_html_soft_redirect(plain_yaml).is_none());
+    }
+
+    #[test]
+    fn extracts_refresh_header_and_resolves_redirect() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            super::extract_refresh_header_redirect("1;URL=https://example.com/sub.yaml").as_deref(),
+            Some("https://example.com/sub.yaml")
+        );
+        assert!(super::extract_refresh_header_redirect("no redirect here").is_none());
+
+        assert_eq!(
+            super::resolve_soft_redirect("https://example.com/a.yaml", "https://l.meta.ai/?u=x")?,
+            "https://example.com/a.yaml"
+        );
+        assert_eq!(
+            super::resolve_soft_redirect("/a.yaml", "https://l.meta.ai/x")?,
+            "https://l.meta.ai/a.yaml"
+        );
+        assert!(super::resolve_soft_redirect("javascript:alert(1)", "https://l.meta.ai/").is_err());
         Ok(())
     }
 

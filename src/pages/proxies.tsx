@@ -254,7 +254,7 @@ const parseProfileGroups = (parsed: RawProfileConfig): IProxyGroupItem[] => {
     }
   }
 
-  return (parsed?.['proxy-groups'] ?? [])
+  const groups = (parsed?.['proxy-groups'] ?? [])
     .map((group) => {
       const rawNodes = group.proxies ?? group.all ?? group.use ?? []
       const all = rawNodes
@@ -280,6 +280,45 @@ const parseProfileGroups = (parsed: RawProfileConfig): IProxyGroupItem[] => {
       } as IProxyGroupItem
     })
     .filter((group): group is IProxyGroupItem => Boolean(group))
+
+  // 通过「编辑节点」加到 proxies（含增强层）但没被任何 proxy-group 引用的节点，
+  // 在节点页会完全消失（编辑节点面板只取 proxies，所以那边能看到）。
+  // 把这些「孤儿节点」补进第一个 select 组，保证新加节点在节点页可见可选。
+  const referenced = new Set<string>()
+  for (const group of groups) {
+    for (const node of group.all) {
+      if (node?.name) referenced.add(node.name)
+    }
+  }
+  const orphanNames = [...proxyMap.keys()].filter(
+    (name) => !referenced.has(name),
+  )
+  if (orphanNames.length > 0) {
+    const orphanNodes = orphanNames.map((name) => proxyMap.get(name)!)
+    const target = groups.find((group) =>
+      ['select', 'Selector'].includes(group.type),
+    )
+    if (target) {
+      target.all = [...target.all, ...orphanNodes]
+    } else {
+      groups.unshift({
+        name: '节点选择',
+        type: 'select',
+        udp: false,
+        xudp: false,
+        tfo: false,
+        mptcp: false,
+        smux: false,
+        history: [],
+        now: orphanNodes[0]?.name || '',
+        all: orphanNodes,
+        icon: undefined,
+        testUrl: undefined,
+      } as IProxyGroupItem)
+    }
+  }
+
+  return groups
 }
 
 // 把订阅自身保存的 select 组选择（profile.selected）应用到静态解析的代理组，
@@ -340,10 +379,15 @@ const ProxyPage = () => {
   const profileItems = useMemo(() => profiles?.items ?? [], [profiles?.items])
   const currentProfileUid = profiles?.current ?? ''
   // 恢复上次手动选择的标签页；组件卸载重挂（切换菜单页）后仍保持
-  const [activeViewKey, setActiveViewKey] = useState(
-    () => localStorage.getItem(PROXY_ACTIVE_VIEW_STORAGE_KEY) ?? '',
+  const [storedActiveViewKey] = useState(() =>
+    localStorage.getItem(PROXY_ACTIVE_VIEW_STORAGE_KEY),
   )
-  const manualViewSelectRef = useRef(false)
+  const [activeViewKey, setActiveViewKey] = useState(
+    () => storedActiveViewKey ?? '',
+  )
+  // 与 localStorage 恢复的标签页保持一致：已有记忆说明是上次手动选的，
+  // 组件重挂后不能被 preferredViewKey（第一个订阅）覆盖。
+  const manualViewSelectRef = useRef(storedActiveViewKey !== null)
   const [profileGroupsMap, setProfileGroupsMap] = useState<
     Record<string, IProxyGroupItem[]>
   >({})
@@ -578,8 +622,9 @@ const ProxyPage = () => {
   }, [])
 
   useEffect(() => {
-    // 数据尚未就绪时不要重置，避免把恢复的标签页误判为失效
-    if (!profiles) return
+    // profiles 与 verge 都就绪后再判断，避免组件重挂时 verge 晚到，
+    // enabledProfiles 为空导致 showProfileTabs=false 而误清刚恢复的标签页记忆
+    if (!profiles || !verge) return
 
     if (!showProfileTabs) {
       manualViewSelectRef.current = false
@@ -603,6 +648,7 @@ const ProxyPage = () => {
     }
   }, [
     profiles,
+    verge,
     activeViewExists,
     activeViewKey,
     preferredViewKey,

@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Vekil'leri Düzenle",
+      "invalidNode": "Geçersiz düğüm yapılandırması: name ve type gerekli",
       "placeholders": {
         "multiUri": "Birden fazla URI için yeni satırlar kullanın (Base64 kodlaması desteklenir)"
       },

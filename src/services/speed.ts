@@ -24,6 +24,75 @@ class SpeedManager {
   private cache = new Map<string, SpeedUpdate>()
   private listenerMap = new Map<string, (update: SpeedUpdate) => void>()
 
+  // 每个分组的监听（用于排序等需要整表刷新的场景）
+  private groupListenerMap = new Map<string, () => void>()
+  private globalListeners = new Set<() => void>()
+  private pendingGroupUpdates = new Set<string>()
+  private groupFlushScheduled = false
+
+  private scheduleOnNextFrame(run: () => void): void {
+    if (typeof window !== 'undefined') {
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(run)
+        return
+      }
+      if (typeof window.setTimeout === 'function') {
+        window.setTimeout(run, 0)
+        return
+      }
+    }
+    run()
+  }
+
+  private scheduleGroupFlush() {
+    if (this.groupFlushScheduled) return
+    this.groupFlushScheduled = true
+
+    this.scheduleOnNextFrame(() => {
+      this.groupFlushScheduled = false
+      const groups = this.pendingGroupUpdates
+      this.pendingGroupUpdates = new Set()
+      groups.forEach((group) => {
+        const listener = this.groupListenerMap.get(group)
+        if (!listener) return
+        try {
+          listener()
+        } catch (error) {
+          console.error(`[SpeedManager] 通知分组监听器失败: ${group}`, error)
+        }
+      })
+      // 全局监听器（不区分分组），供复合 key 等场景统一刷新
+      this.globalListeners.forEach((listener) => {
+        try {
+          listener()
+        } catch (error) {
+          console.error('[SpeedManager] 通知全局监听器失败', error)
+        }
+      })
+    })
+  }
+
+  private queueGroupNotification(group: string) {
+    this.pendingGroupUpdates.add(group)
+    this.scheduleGroupFlush()
+  }
+
+  setGroupListener(group: string, listener: () => void) {
+    this.groupListenerMap.set(group, listener)
+  }
+
+  removeGroupListener(group: string) {
+    this.groupListenerMap.delete(group)
+  }
+
+  addGlobalListener(listener: () => void) {
+    this.globalListeners.add(listener)
+  }
+
+  removeGlobalListener(listener: () => void) {
+    this.globalListeners.delete(listener)
+  }
+
   normalizeTimeout(timeout?: number) {
     const value = Number(timeout)
     if (!Number.isFinite(value)) return DEFAULT_SPEED_TEST_TIMEOUT
@@ -73,6 +142,7 @@ class SpeedManager {
 
     this.cache.set(key, update)
     this.listenerMap.get(key)?.(update)
+    this.queueGroupNotification(group)
     return update
   }
 

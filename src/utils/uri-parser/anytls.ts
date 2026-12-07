@@ -177,11 +177,37 @@ export function URI_AnyTLS(line: string): IProxyConfig {
     }
   }
 
+  // 与 Trojan 一致：fingerprint 参数若填的是浏览器名（部分分享链接这么写），
+  // 属于 UTLS 指纹，应映射到 client-fingerprint；只有真正的证书 pin（hash）
+  // 才写 fingerprint 字段。
+  const browserFingerprintNames = [
+    'chrome',
+    'firefox',
+    'safari',
+    'edge',
+    'ios',
+    'android',
+    'random',
+    'none',
+    'qlv',
+    'qq',
+    'dw',
+    'firefox-recent',
+  ]
   const fingerprint = params.fingerprint ?? params.hpkp
-  if (fingerprint) {
+  if (
+    fingerprint &&
+    !browserFingerprintNames.includes(fingerprint.trim().toLowerCase())
+  ) {
     proxy.fingerprint = fingerprint
   }
-  const clientFingerprint = params['client-fingerprint'] ?? params.fp
+  const clientFingerprint =
+    params['client-fingerprint'] ??
+    params.fp ??
+    (fingerprint &&
+    browserFingerprintNames.includes(fingerprint.trim().toLowerCase())
+      ? fingerprint
+      : undefined)
   if (clientFingerprint) {
     proxy['client-fingerprint'] = clientFingerprint as ClientFingerprint
   }

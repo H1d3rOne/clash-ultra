@@ -558,6 +558,7 @@ interface IProxyTrojanConfig extends IProxyBaseConfig {
   port?: number
   password?: string
   alpn?: string[]
+  tls?: boolean
   sni?: string
   'skip-cert-verify'?: boolean
   fingerprint?: string

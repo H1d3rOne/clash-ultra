@@ -127,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "ノードを編集",
+      "invalidNode": "ノード設定が無効です：name と type が必要です",
       "placeholders": {
         "multiUri": "複数のURIは改行で区切ってください（Base64エンコードに対応）"
       },
