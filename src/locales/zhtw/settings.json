@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "支援本機或 WebDAV 方式備份配置檔案",
           "openConfDir": "如果軟體執行異常，!備份!並刪除此資料夾下的所有檔案，重新啟動軟體",
-          "liteMode": "關閉圖形介面，僅保留內核執行"
+          "liteMode": "關閉圖形介面，僅保留內核執行",
+          "subscriptionUserAgent": "設定拉取訂閱設定時使用的 User-Agent，可隱藏客戶端版本資訊。留空則還原預設值。"
         },
         "actions": {
           "copyVersion": "複製 Clash Ultra 版本號"
@@ -203,7 +204,8 @@
           "liteModeSettings": "輕量模式設定",
           "exit": "離開",
           "exportDiagnostics": "匯出診斷資訊",
-          "appVersion": "Clash Ultra 版本"
+          "appVersion": "Clash Ultra 版本",
+          "subscriptionUserAgent": "訂閱 User-Agent"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "自動清理日誌",
         "autoDelayDetection": "自動延遲偵測",
         "autoDelayDetectionInterval": "自動延遲偵測間隔",
-        "defaultLatencyTest": "預設測試網址",
+        "defaultLatencyTest": "測試連結預設",
+        "defaultLatencyTestUrl": "測試連結網址",
         "defaultLatencyTimeout": "測試逾時",
-        "defaultSpeedTestPreset": "測速網址預設",
-        "defaultSpeedTest": "預設測速網址",
+        "defaultSpeedTestPreset": "測速連結預設",
+        "defaultSpeedTest": "測速連結網址",
         "defaultSpeedTestConcurrency": "測速並發數",
         "defaultSpeedTestTimeout": "測速逾時時間"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "自訂",
-          "recommended": "推薦組合",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "自訂",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "IP 位址",
         "macAddress": "MAC 位址"
       }
+    },
+    "userAgent": {
+      "title": "訂閱 User-Agent",
+      "description": "選擇一個預設標識，或選擇「自訂」手動輸入。用於向機場請求訂閱設定，留空則使用預設的 clash-ultra/v版本 標識。",
+      "fieldLabel": "User-Agent 字串",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "預設標識",
+      "reset": "還原預設",
+      "priorityNote": "優先順序：單一訂閱在編輯頁設定的 UA 優先於此處的全域設定。修改後請更新訂閱以生效。",
+      "notifications": {
+        "saved": "訂閱 User-Agent 已儲存"
+      },
+      "defaultOption": "預設（clash-ultra/v版本）",
+      "customOption": "自訂…",
+      "customGroup": "自訂"
     }
   },
   "feedback": {

@@ -120,10 +120,28 @@ const ProfileDetails = ({
   }, [current.extra, usedTraffic])
 
   return (
-    <Box>
-      <Stack spacing={2}>
+    <Box
+      sx={{
+        p: 1.5,
+        borderRadius: 2,
+        bgcolor: alpha(theme.palette.primary.main, 0.045),
+        border: '1px solid',
+        borderColor: alpha(theme.palette.primary.main, 0.14),
+      }}
+    >
+      <Stack
+        spacing={1.1}
+        sx={{
+          '& .MuiTypography-body2': { fontSize: 14, lineHeight: 1.5 },
+          '& svg': { fontSize: 19 },
+        }}
+      >
         {current.url && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Stack
+            direction="row"
+            spacing={0.6}
+            sx={{ alignItems: 'center', minWidth: 0 }}
+          >
             <DnsOutlined fontSize="small" color="action" />
             <Typography
               variant="body2"
@@ -190,7 +208,11 @@ const ProfileDetails = ({
         )}
 
         {current.updated && (
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Stack
+            direction="row"
+            spacing={0.6}
+            sx={{ alignItems: 'center', minWidth: 0 }}
+          >
             <UpdateOutlined
               fontSize="small"
               color="action"
@@ -203,6 +225,7 @@ const ProfileDetails = ({
             <Typography
               variant="body2"
               color="text.secondary"
+              noWrap
               sx={{ cursor: 'pointer' }}
               onClick={onUpdateProfile}
             >
@@ -216,9 +239,13 @@ const ProfileDetails = ({
 
         {current.extra && (
           <>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Stack
+              direction="row"
+              spacing={0.6}
+              sx={{ alignItems: 'center', minWidth: 0 }}
+            >
               <SpeedOutlined fontSize="small" color="action" />
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" color="text.secondary" noWrap>
                 {t('shared.labels.usedTotal')}:{' '}
                 <Box component="span" sx={{ fontWeight: 'medium' }}>
                   {parseTraffic(usedTraffic)} /{' '}
@@ -228,9 +255,13 @@ const ProfileDetails = ({
             </Stack>
 
             {current.extra.expire > 0 && (
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Stack
+                direction="row"
+                spacing={0.6}
+                sx={{ alignItems: 'center', minWidth: 0 }}
+              >
                 <EventOutlined fontSize="small" color="action" />
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" noWrap>
                   {t('shared.labels.expireTime')}:{' '}
                   <Box component="span" sx={{ fontWeight: 'medium' }}>
                     {parseExpire(current.extra.expire)}
@@ -238,26 +269,29 @@ const ProfileDetails = ({
                 </Typography>
               </Stack>
             )}
-
-            <Box sx={{ mt: 1 }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ mb: 0.5, display: 'block' }}
-              >
-                {trafficPercentage}%
-              </Typography>
-              <LinearProgress
-                variant="determinate"
-                value={trafficPercentage}
-                sx={{
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: alpha(theme.palette.primary.main, 0.12),
-                }}
-              />
-            </Box>
           </>
+        )}
+
+        {current.extra && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}
+            >
+              {trafficPercentage}%
+            </Typography>
+            <LinearProgress
+              variant="determinate"
+              value={trafficPercentage}
+              sx={{
+                height: 4,
+                borderRadius: 4,
+                flex: 1,
+                backgroundColor: alpha(theme.palette.primary.main, 0.1),
+              }}
+            />
+          </Box>
         )}
       </Stack>
     </Box>
@@ -270,25 +304,47 @@ const EmptyProfile = ({ onClick }: { onClick: () => void }) => {
     <Box
       sx={{
         display: 'flex',
-        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        py: 2.4,
+        gap: 1.25,
+        minHeight: 42,
+        px: 0.5,
+        py: 0.25,
         cursor: 'pointer',
         '&:hover': { bgcolor: 'action.hover' },
         borderRadius: 2,
       }}
       onClick={onClick}
     >
-      <CloudUploadOutlined
-        sx={{ fontSize: 60, color: 'primary.main', mb: 2 }}
-      />
-      <Typography variant="h6" gutterBottom>
-        暂无已启用订阅
-      </Typography>
-      <Typography variant="body2" color="text.secondary">
-        点击前往订阅页面启用或导入订阅
-      </Typography>
+      <Box
+        sx={{
+          width: 34,
+          height: 34,
+          flexShrink: 0,
+          borderRadius: 1.8,
+          display: 'grid',
+          placeItems: 'center',
+          color: 'primary.main',
+          bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+        }}
+      >
+        <CloudUploadOutlined sx={{ fontSize: 20 }} />
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 650, fontSize: 13, lineHeight: 1.45 }}
+        >
+          暂无已启用订阅
+        </Typography>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'block', fontSize: 11, lineHeight: 1.45 }}
+        >
+          点击前往订阅页面启用或导入订阅
+        </Typography>
+      </Box>
     </Box>
   )
 }
@@ -467,9 +523,10 @@ export const HomeProfileCard = ({
       icon={<CloudUploadOutlined />}
       iconColor="info"
       action={cardAction}
+      minHeight={52}
     >
       {profileCount > 0 ? (
-        <Stack spacing={1.25}>
+        <Stack spacing={0.5} sx={{ height: '100%' }}>
           <CarouselViewport>
             <Box
               sx={{
@@ -501,6 +558,7 @@ export const HomeProfileCard = ({
               sx={{
                 alignItems: 'center',
                 justifyContent: 'center',
+                mt: 'auto',
                 pt: 0.25,
               }}
             >
@@ -521,7 +579,7 @@ export const HomeProfileCard = ({
                       border: 0,
                       borderRadius: 999,
                       cursor: 'pointer',
-                      bgcolor: selected ? 'primary.main' : 'action.disabled',
+                      bgcolor: selected ? 'success.main' : 'action.disabled',
                       opacity: selected ? 1 : 0.55,
                       transition: (theme) =>
                         theme.transitions.create(

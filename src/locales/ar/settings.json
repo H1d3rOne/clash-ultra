@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "إذا عمل البرنامج بشكل غير طبيعي، قم بالنسخ الاحتياطي ثم حذف جميع الملفات في هذا المجلد ثم أعد تشغيل البرنامج",
-          "liteMode": "إيقاف الواجهة الرسومية والإبقاء على تشغيل النواة"
+          "liteMode": "إيقاف الواجهة الرسومية والإبقاء على تشغيل النواة",
+          "subscriptionUserAgent": "عيّن وكيل المستخدم المستخدم عند جلب الاشتراكات لإخفاء إصدار العميل. اتركه فارغًا لاستعادة الافتراضي."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "خروج",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "إصدار Clash Ultra"
+          "appVersion": "إصدار Clash Ultra",
+          "subscriptionUserAgent": "وكيل المستخدم للاشتراك"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "تنظيف السجلات تلقائيًا",
         "autoDelayDetection": "اكتشاف التأخير التلقائي",
         "autoDelayDetectionInterval": "الفاصل الزمني لاكتشاف التأخير التلقائي",
-        "defaultLatencyTest": "اختبار التأخير الافتراضي",
+        "defaultLatencyTest": "إعداد مسبق لاختبار التأخير",
+        "defaultLatencyTestUrl": "رابط اختبار التأخير",
         "defaultLatencyTimeout": "مهلة التأخير الافتراضية",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "إعداد مسبق لاختبار السرعة",
+        "defaultSpeedTest": "رابط اختبار السرعة",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "مخصص",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "عنوان IP",
         "macAddress": "عنوان MAC"
       }
+    },
+    "userAgent": {
+      "title": "وكيل المستخدم للاشتراك",
+      "description": "اختر إعدادًا مسبقًا أو «مخصص» لإدخال قيمتك الخاصة. يُستخدم عند طلب الاشتراك؛ اتركه فارغًا لاستخدام المعرّف الافتراضي clash-ultra/vX.",
+      "fieldLabel": "نص وكيل المستخدم",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "إعداد مسبق",
+      "reset": "استعادة الافتراضي",
+      "priorityNote": "الأولوية: وكيل المستخدم المعيّن لاشتراك فردي يتقدم على هذا الإعداد العام. حدّث اشتراكاتك بعد التغيير.",
+      "notifications": {
+        "saved": "تم حفظ وكيل المستخدم للاشتراك"
+      },
+      "defaultOption": "الافتراضي (clash-ultra/vX)",
+      "customOption": "مخصص…",
+      "customGroup": "مخصص"
     }
   },
   "feedback": {

@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "از فایل های پیکربندی پشتیبان WebDAV پشتیبانی می کند",
           "openConfDir": "اگر نرم‌افزار به‌طور غیرعادی اجرا می‌شود، از تمام فایل‌های موجود در این پوشه نسخه پشتیبان تهیه و پاک کنید تا نرم‌افزار را مجدداً راه‌اندازی کنید",
-          "liteMode": "رابط کاربری گرافیکی را ببندید و فقط هسته را در حال اجرا نگه دارید"
+          "liteMode": "رابط کاربری گرافیکی را ببندید و فقط هسته را در حال اجرا نگه دارید",
+          "subscriptionUserAgent": "User-Agent مورد استفاده هنگام دریافت اشتراکها را تنظیم کنید تا نسخه کلاینت پنهان بماند. برای بازگشت به پیشفرض، خالی بگذارید."
         },
         "actions": {
           "copyVersion": "کپی نسخه"
@@ -203,7 +204,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "خروج",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "نسخه Clash Ultra"
+          "appVersion": "نسخه Clash Ultra",
+          "subscriptionUserAgent": "User-Agent اشتراک"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "پاکسازی خودکار لاگ",
         "autoDelayDetection": "تشخیص تأخیر خودکار",
         "autoDelayDetectionInterval": "فاصله تشخیص تأخیر خودکار",
-        "defaultLatencyTest": "آزمون تأخیر پیش‌فرض",
+        "defaultLatencyTest": "پیش تنظیم تست تأخیر",
+        "defaultLatencyTestUrl": "آدرس تست تأخیر",
         "defaultLatencyTimeout": "زمان انتظار تأخیر پیش‌فرض",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "پیش تنظیم تست سرعت",
+        "defaultSpeedTest": "آدرس تست سرعت",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "سفارشی",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "آدرس IP",
         "macAddress": "آدرس MAC"
       }
+    },
+    "userAgent": {
+      "title": "User-Agent اشتراک",
+      "description": "یک پیش تنظیم را انتخاب کنید یا «سفارشی» را برگزیده و مقدار خود را وارد کنید. برای درخواست اشتراک استفاده می‌شود؛ خالی بگذارید تا از شناسه پیش فرض clash-ultra/vX استفاده شود.",
+      "fieldLabel": "رشته User-Agent",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "پیش تنظیم",
+      "reset": "بازگرداندن پیشفرض",
+      "priorityNote": "اولویت: User-Agent تنظیم شده روی یک اشتراکIndividual بر این تنظیم سراسری برتری دارد. پس از تغییر، اشتراکها را بهروزرسانی کنید.",
+      "notifications": {
+        "saved": "User-Agent اشتراک ذخیره شد"
+      },
+      "defaultOption": "پیش فرض (clash-ultra/vX)",
+      "customOption": "سفارشی…",
+      "customGroup": "سفارشی"
     }
   },
   "feedback": {

@@ -549,8 +549,6 @@ html[data-ultra-window-visible='false'] {
 }
 
 // 深色模式全局背景：移除所有页面的网格/斜纹，只保留柔和羽化环境光。
-html[data-ultra-theme-mode='dark'],
-html:not([data-ultra-theme-preset])[data-ultra-theme-mode='dark'],
 html[data-ultra-theme-preset][data-ultra-theme-mode='dark'] {
   body::before {
     background:
@@ -611,8 +609,8 @@ html[data-ultra-theme-preset][data-ultra-theme-mode='dark'] {
 }
 
 // 测试菜单页（/unlock）深色模式：彻底移除纹理条纹，改为分散、低亮度、羽化的环境光。
-html[data-ultra-theme-mode='dark'][data-ultra-active-page='unlock'],
-html[data-ultra-theme-mode='dark']:has(.unlock-page-shell) {
+html[data-ultra-theme-preset][data-ultra-theme-mode='dark'][data-ultra-active-page='unlock'],
+html[data-ultra-theme-preset][data-ultra-theme-mode='dark']:has(.unlock-page-shell) {
   body::before {
     background:
       radial-gradient(circle at 12% 10%, rgba(92, 227, 210, 0.075) 0 10%, transparent 32%),

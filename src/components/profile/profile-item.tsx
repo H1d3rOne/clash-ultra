@@ -5,6 +5,7 @@ import {
   CheckBoxRounded,
   DragIndicatorRounded,
   RefreshRounded,
+  SwapHorizRounded,
 } from '@mui/icons-material'
 import {
   Box,
@@ -14,8 +15,10 @@ import {
   LinearProgress,
   Menu,
   MenuItem,
+  Tooltip,
   Typography,
 } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-shell'
 import { useLockFn } from 'ahooks'
@@ -29,9 +32,13 @@ import { GroupsEditorViewer } from '@/components/profile/groups-editor-viewer'
 import { RulesEditorViewer } from '@/components/profile/rules-editor-viewer'
 import { useEditorDocument } from '@/hooks/use-editor-document'
 import {
+  convertToDualMode,
+  disableDualMode,
   getNextUpdateTime,
+  profileHasRules,
   readProfileFile,
   saveProfileFile,
+  switchDualMode,
   updateProfile,
   viewProfile,
 } from '@/services/cmds'
@@ -60,6 +67,8 @@ interface Props {
   onEdit: () => void
   onSave?: (prev?: string, curr?: string) => void
   onDelete: () => void
+  /** 双模式开启/切换后的刷新回调 */
+  onDualModeChanged?: () => void
   batchMode?: boolean
   isSelected?: boolean
   onSelectionChange?: () => void
@@ -77,6 +86,7 @@ export const ProfileItem = (props: Props) => {
     onEdit,
     onSave,
     onDelete,
+    onDualModeChanged,
     batchMode,
     isSelected,
     onSelectionChange,
@@ -258,6 +268,17 @@ export const ProfileItem = (props: Props) => {
   const hasExtra = !!extra // only subscription url has extra info
   const hasHome = !!itemData.home // only subscription url has home page
 
+  // 双模式入口只对自带规则、且未开启双模式的 local/remote 订阅显示
+  const isMainProfile = itemData.type === 'local' || itemData.type === 'remote'
+  const isDualMode = !!itemData.variant_file
+  const isCopyActive = itemData.active_variant === 'copy'
+  const { data: hasRules = false } = useQuery({
+    queryKey: ['profileHasRules', itemData.uid, itemData.updated],
+    queryFn: () => profileHasRules(itemData.uid),
+    enabled: isMainProfile && !isDualMode,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+
   const { upload = 0, download = 0, total = 0 } = extra ?? {}
   const from = parseUrl(itemData.url)
   const description = itemData.desc
@@ -428,6 +449,32 @@ export const ProfileItem = (props: Props) => {
     }
   })
 
+  // 开启双模式 / 切换形态（右键菜单 + 卡片按钮共用）
+  const enableDualMode = useLockFn(async () => {
+    try {
+      await convertToDualMode(itemData.uid)
+      onDualModeChanged?.()
+    } catch (err) {
+      showNotice.error(String(err))
+    }
+  })
+  const switchMode = useLockFn(async () => {
+    try {
+      await switchDualMode(itemData.uid)
+      onDualModeChanged?.()
+    } catch (err) {
+      showNotice.error(String(err))
+    }
+  })
+  const disableDualModeHandler = useLockFn(async () => {
+    try {
+      await disableDualMode(itemData.uid)
+      onDualModeChanged?.()
+    } catch (err) {
+      showNotice.error(String(err))
+    }
+  })
+
   type ContextMenuItem = {
     label: string
     handler: () => void
@@ -448,8 +495,39 @@ export const ProfileItem = (props: Props) => {
     openFile: 'profiles.components.menu.openFile',
     update: 'profiles.components.menu.update',
     updateViaProxy: 'profiles.components.menu.updateViaProxy',
+    enableDualMode: 'profiles.components.menu.enableDualMode',
+    disableDualMode: 'profiles.components.menu.disableDualMode',
     delete: 'shared.actions.delete',
   } as const
+
+  // 双模式入口：已开启显示「关闭」，未开启且自带规则的主订阅显示「开启」
+  // local / remote 菜单共用，避免本地配置开了双模式却关不掉
+  const dualModeMenu: ContextMenuItem[] = (() => {
+    if (!isMainProfile) return []
+    if (isDualMode) {
+      return [
+        {
+          label: menuLabels.disableDualMode,
+          handler: () => {
+            setAnchorEl(null)
+            void disableDualModeHandler()
+          },
+          disabled: false,
+        } satisfies ContextMenuItem,
+      ]
+    }
+    if (!hasRules) return []
+    return [
+      {
+        label: menuLabels.enableDualMode,
+        handler: () => {
+          setAnchorEl(null)
+          void enableDualMode()
+        },
+        disabled: false,
+      } satisfies ContextMenuItem,
+    ]
+  })()
 
   const urlModeMenu: ContextMenuItem[] = [
     ...(hasHome
@@ -521,6 +599,7 @@ export const ProfileItem = (props: Props) => {
       handler: () => onUpdate(2),
       disabled: false,
     },
+    ...dualModeMenu,
     {
       label: menuLabels.delete,
       handler: () => {
@@ -583,6 +662,7 @@ export const ProfileItem = (props: Props) => {
       handler: onOpenFile,
       disabled: false,
     },
+    ...dualModeMenu,
     {
       label: menuLabels.delete,
       handler: () => {
@@ -780,7 +860,13 @@ export const ProfileItem = (props: Props) => {
 
             <Typography
               sx={{
-                width: batchMode ? 'calc(100% - 56px)' : 'calc(100% - 36px)',
+                width: isDualMode
+                  ? batchMode
+                    ? 'calc(100% - 88px)'
+                    : 'calc(100% - 68px)'
+                  : batchMode
+                    ? 'calc(100% - 56px)'
+                    : 'calc(100% - 36px)',
                 fontSize: '18px',
                 fontWeight: '600',
                 lineHeight: '26px',
@@ -792,6 +878,38 @@ export const ProfileItem = (props: Props) => {
             >
               {name}
             </Typography>
+
+            {/* 双模式形态切换按钮：仅开启双模式的订阅显示 */}
+            {isDualMode && (
+              <Tooltip
+                title={t(
+                  isCopyActive
+                    ? 'profiles.components.variant.switchToOriginal'
+                    : 'profiles.components.variant.switchToCopy',
+                )}
+              >
+                <IconButton
+                  size="small"
+                  title={t(
+                    isCopyActive
+                      ? 'profiles.components.variant.switchToOriginal'
+                      : 'profiles.components.variant.switchToCopy',
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void switchMode()
+                  }}
+                  sx={{
+                    ml: 'auto',
+                    mr: hasUrl ? '28px' : 0,
+                    p: '4px',
+                    color: isCopyActive ? 'primary.main' : 'inherit',
+                  }}
+                >
+                  <SwapHorizRounded fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
           </Box>
 
           {/* only if has url can it be updated */}

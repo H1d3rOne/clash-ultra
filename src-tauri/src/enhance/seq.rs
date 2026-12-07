@@ -148,6 +148,60 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     config
 }
 
+fn is_match_rule(value: &Value) -> bool {
+    let Some(rule) = value.as_str() else {
+        return false;
+    };
+    let rule = rule.trim().to_ascii_uppercase();
+    rule == "MATCH" || rule.starts_with("MATCH,")
+}
+
+/// 无规则订阅在套用默认规则模板后才应用 rules 增强层：
+/// - prepend 放在所有默认规则之前（最高优先级）；
+/// - append 放在第一条 MATCH 之前，即默认规则之后、兜底之前；
+/// - delete 删除默认规则中完全相同的规则项。
+pub fn use_rule_seq(seq: SeqMap, mut config: Mapping) -> Mapping {
+    let SeqMap {
+        prepend,
+        append,
+        delete,
+    } = seq;
+
+    let base_rules = config
+        .remove(Value::String("rules".into()))
+        .and_then(|value| match value {
+            Value::Sequence(items) => Some(items),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let kept: Sequence = base_rules
+        .into_iter()
+        .filter(|item| match item {
+            Value::String(rule) => !delete.iter().any(|deleted| deleted == rule),
+            _ => true,
+        })
+        .collect();
+
+    let mut merged = Sequence::new();
+    merged.extend(prepend);
+
+    match kept.iter().position(is_match_rule) {
+        Some(index) => {
+            merged.extend(kept.iter().take(index).cloned());
+            merged.extend(append);
+            merged.extend(kept.into_iter().skip(index));
+        }
+        None => {
+            merged.extend(kept);
+            merged.extend(append);
+        }
+    }
+
+    config.insert(Value::String("rules".into()), Value::Sequence(merged));
+    config
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,5 +377,66 @@ proxy-groups: "invalid"
         config = use_seq(seq, config, "proxies");
 
         assert_eq!(config.get("proxy-groups").and_then(Value::as_str), Some("invalid"));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    #[allow(clippy::expect_used)]
+    fn test_use_rule_seq_merges_with_default_rules() {
+        let config_str = r#"
+rules:
+  - "DOMAIN,base.com,节点选择"
+  - "MATCH,节点选择"
+"#;
+        let config: Mapping = serde_yaml_ng::from_str(config_str).expect("parse rules config");
+        let seq = SeqMap {
+            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())].into(),
+            append: vec![Value::String("DOMAIN,app.com,节点选择".into())].into(),
+            delete: vec!["DOMAIN,base.com,节点选择".into()],
+        };
+
+        let config = use_rule_seq(seq, config);
+        let rules = config
+            .get("rules")
+            .and_then(Value::as_sequence)
+            .expect("rules should be a sequence");
+        let values: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
+
+        assert_eq!(
+            values,
+            vec!["DOMAIN,pre.com,节点选择", "DOMAIN,app.com,节点选择", "MATCH,节点选择",]
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    #[allow(clippy::expect_used)]
+    fn test_use_rule_seq_appends_when_no_match_rule() {
+        let config_str = r#"
+rules:
+  - "DOMAIN,base.com,节点选择"
+"#;
+        let config: Mapping = serde_yaml_ng::from_str(config_str).expect("parse rules config");
+        let seq = SeqMap {
+            prepend: vec![Value::String("DOMAIN,pre.com,节点选择".into())].into(),
+            append: vec![Value::String("DOMAIN,app.com,节点选择".into())].into(),
+            delete: Vec::new(),
+        };
+
+        let config = use_rule_seq(seq, config);
+        let rules = config
+            .get("rules")
+            .and_then(Value::as_sequence)
+            .expect("rules should be a sequence");
+        let values: Vec<&str> = rules.iter().filter_map(Value::as_str).collect();
+
+        assert_eq!(
+            values,
+            vec![
+                "DOMAIN,pre.com,节点选择",
+                "DOMAIN,base.com,节点选择",
+                "DOMAIN,app.com,节点选择",
+            ]
+        );
     }
 }

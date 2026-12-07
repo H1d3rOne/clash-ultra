@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "支持本地或 WebDAV 方式备份配置文件",
           "openConfDir": "如果软件运行异常，!备份!并删除此文件夹下的所有文件，重启软件",
-          "liteMode": "关闭 GUI 界面，仅保留内核运行"
+          "liteMode": "关闭 GUI 界面，仅保留内核运行",
+          "subscriptionUserAgent": "设置拉取订阅配置时使用的 User-Agent，可隐藏客户端版本信息。留空则恢复默认。"
         },
         "actions": {
           "copyVersion": "复制 Clash Ultra 版本号"
@@ -203,7 +204,8 @@
           "liteModeSettings": "轻量模式设置",
           "exit": "退出",
           "exportDiagnostics": "导出诊断信息",
-          "appVersion": "Clash Ultra 版本"
+          "appVersion": "Clash Ultra 版本",
+          "subscriptionUserAgent": "订阅 User-Agent"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "自动清理日志",
         "autoDelayDetection": "自动延迟检测",
         "autoDelayDetectionInterval": "自动延迟检测间隔",
-        "defaultLatencyTest": "默认测试链接",
+        "defaultLatencyTest": "测试链接预设",
+        "defaultLatencyTestUrl": "测试链接地址",
         "defaultLatencyTimeout": "测试超时时间",
-        "defaultSpeedTestPreset": "测速地址预设",
-        "defaultSpeedTest": "默认测速链接",
+        "defaultSpeedTestPreset": "测速链接预设",
+        "defaultSpeedTest": "测速链接地址",
         "defaultSpeedTestConcurrency": "测速并发数",
         "defaultSpeedTestTimeout": "测速超时时间"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "自定义",
-          "recommended": "推荐组合",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "自定义",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "IP 地址",
         "macAddress": "MAC 地址"
       }
+    },
+    "userAgent": {
+      "title": "订阅 User-Agent",
+      "description": "选择一个预设标识，或选择「自定义」手动输入。用于向机场请求订阅配置，留空则使用默认的 clash-ultra/v版本 标识。",
+      "fieldLabel": "User-Agent 字符串",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "预设标识",
+      "reset": "恢复默认",
+      "priorityNote": "优先级：单个订阅在编辑页设置的 UA 优先于此处的全局设置。修改后请更新订阅以生效。",
+      "notifications": {
+        "saved": "订阅 User-Agent 已保存"
+      },
+      "defaultOption": "默认（clash-ultra/v版本）",
+      "customOption": "自定义…",
+      "customGroup": "自定义"
     }
   },
   "feedback": {

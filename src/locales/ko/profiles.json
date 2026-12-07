@@ -69,7 +69,9 @@
       "extendScript": "스크립트 확장",
       "openFile": "파일 열기",
       "update": "업데이트",
-      "updateViaProxy": "프록시를 통해 업데이트"
+      "updateViaProxy": "프록시를 통해 업데이트",
+      "enableDualMode": "이중 모드 활성화",
+      "disableDualMode": "이중 모드 비활성화"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "알 수 없음",
         "autoUpdateDisabled": "자동 업데이트 비활성화됨"
       }
+    },
+    "variant": {
+      "switchToOriginal": "원본 설정(규칙 포함)으로 전환",
+      "switchToCopy": "노드 복사본(기본 규칙)으로 전환"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "프록시 편집",
+      "invalidNode": "잘못된 노드 설정입니다: name과 type이 필요합니다",
       "placeholders": {
         "multiUri": "여러 URI의 경우 줄바꿈 사용(Base64 인코딩 지원)"
       },

@@ -13,7 +13,8 @@ import {
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import { enhanceProfiles, readProfileFile } from '@/services/cmds'
+import { enhanceProfiles, patchProfile, readProfileFile } from '@/services/cmds'
+import { queryClient } from '@/services/query-client'
 import { UNIVERSAL_RECOMMENDED_RULE_TEMPLATE } from '@/utils/default-rule-template'
 
 type RawProfileConfig = {
@@ -171,20 +172,40 @@ const expandTemplateGroups = (
   }
 }
 
+const isPlaceholderSingleGroupProfile = (parsed: RawProfileConfig) => {
+  const rules = parsed.rules
+  const rulesOk =
+    Array.isArray(rules) &&
+    rules.length === 1 &&
+    String(rules[0]).trim() === 'MATCH,节点选择'
+  if (!rulesOk) return false
+
+  const groups = parsed['proxy-groups']
+  if (!Array.isArray(groups) || groups.length !== 1) return false
+
+  return groups[0]?.name === '节点选择' && groups[0]?.type === 'select'
+}
+
 const applyDefaultRuleTemplateForDisplay = (
   parsed: RawProfileConfig,
   template?: string,
 ) => {
   const hasRules = Array.isArray(parsed.rules) && parsed.rules.length > 0
-  if (hasRules) return parsed
+  // 兼容旧版剪贴板导入：写死的「节点选择」单组 + 单条 MATCH 规则，
+  // 本质上仍是纯节点配置，需展开完整默认规则模板。
+  const placeholder = hasRules && isPlaceholderSingleGroupProfile(parsed)
+  if (hasRules && !placeholder) return parsed
 
   const proxyNames = (parsed.proxies ?? [])
     .map(getNamedItemName)
     .filter((name): name is string => Boolean(name))
   const providerNames = Object.keys(parsed['proxy-providers'] ?? {})
-  const baseGroups = Array.isArray(parsed['proxy-groups'])
-    ? parsed['proxy-groups']
-    : []
+  // 占位配置丢弃写死的单组（模板自带「节点选择」组），避免组名冲突后
+  // 保留一个只有全部节点、没有自动选择/故障转移的旧组。
+  const baseGroups =
+    placeholder || !Array.isArray(parsed['proxy-groups'])
+      ? []
+      : parsed['proxy-groups']
 
   if (
     proxyNames.length === 0 &&
@@ -233,7 +254,7 @@ const parseProfileGroups = (parsed: RawProfileConfig): IProxyGroupItem[] => {
     }
   }
 
-  return (parsed?.['proxy-groups'] ?? [])
+  const groups = (parsed?.['proxy-groups'] ?? [])
     .map((group) => {
       const rawNodes = group.proxies ?? group.all ?? group.use ?? []
       const all = rawNodes
@@ -259,6 +280,68 @@ const parseProfileGroups = (parsed: RawProfileConfig): IProxyGroupItem[] => {
       } as IProxyGroupItem
     })
     .filter((group): group is IProxyGroupItem => Boolean(group))
+
+  // 通过「编辑节点」加到 proxies（含增强层）但没被任何 proxy-group 引用的节点，
+  // 在节点页会完全消失（编辑节点面板只取 proxies，所以那边能看到）。
+  // 把这些「孤儿节点」补进第一个 select 组，保证新加节点在节点页可见可选。
+  const referenced = new Set<string>()
+  for (const group of groups) {
+    for (const node of group.all) {
+      if (node?.name) referenced.add(node.name)
+    }
+  }
+  const orphanNames = [...proxyMap.keys()].filter(
+    (name) => !referenced.has(name),
+  )
+  if (orphanNames.length > 0) {
+    const orphanNodes = orphanNames.map((name) => proxyMap.get(name)!)
+    const target = groups.find((group) =>
+      ['select', 'Selector'].includes(group.type),
+    )
+    if (target) {
+      target.all = [...target.all, ...orphanNodes]
+    } else {
+      groups.unshift({
+        name: '节点选择',
+        type: 'select',
+        udp: false,
+        xudp: false,
+        tfo: false,
+        mptcp: false,
+        smux: false,
+        history: [],
+        now: orphanNodes[0]?.name || '',
+        all: orphanNodes,
+        icon: undefined,
+        testUrl: undefined,
+      } as IProxyGroupItem)
+    }
+  }
+
+  return groups
+}
+
+// 把订阅自身保存的 select 组选择（profile.selected）应用到静态解析的代理组，
+// 让"预设节点"在节点页立即显示为选中态。仅处理 select 组且节点仍在组内。
+const applySelectedToStaticGroups = (
+  groups: IProxyGroupItem[],
+  selected?: Array<{ name?: string; now?: string }>,
+): IProxyGroupItem[] => {
+  if (!selected?.length) return groups
+  const selectedMap = new Map<string, string>()
+  for (const entry of selected) {
+    if (entry.name && entry.now) selectedMap.set(entry.name, entry.now)
+  }
+  if (!selectedMap.size) return groups
+
+  return groups.map((group) => {
+    if (!['select', 'Selector'].includes(group.type)) return group
+    const savedNow = selectedMap.get(group.name)
+    if (!savedNow || !group.all.some((node) => node.name === savedNow)) {
+      return group
+    }
+    return { ...group, now: savedNow }
+  })
 }
 
 const readSeqConfig = async <T,>(uid?: string) => {
@@ -284,6 +367,8 @@ const getPortProxyViewLabel = (
   portProxy: IVergePortProxy,
 ) => `${profile.name || profile.uid}(${getPortProxyDisplayName(portProxy)})`
 
+const PROXY_ACTIVE_VIEW_STORAGE_KEY = 'proxy-active-view-key'
+
 const ProxyPage = () => {
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
@@ -293,8 +378,16 @@ const ProxyPage = () => {
 
   const profileItems = useMemo(() => profiles?.items ?? [], [profiles?.items])
   const currentProfileUid = profiles?.current ?? ''
-  const [activeViewKey, setActiveViewKey] = useState('')
-  const manualViewSelectRef = useRef(false)
+  // 恢复上次手动选择的标签页；组件卸载重挂（切换菜单页）后仍保持
+  const [storedActiveViewKey] = useState(() =>
+    localStorage.getItem(PROXY_ACTIVE_VIEW_STORAGE_KEY),
+  )
+  const [activeViewKey, setActiveViewKey] = useState(
+    () => storedActiveViewKey ?? '',
+  )
+  // 与 localStorage 恢复的标签页保持一致：已有记忆说明是上次手动选的，
+  // 组件重挂后不能被 preferredViewKey（第一个订阅）覆盖。
+  const manualViewSelectRef = useRef(storedActiveViewKey !== null)
   const [profileGroupsMap, setProfileGroupsMap] = useState<
     Record<string, IProxyGroupItem[]>
   >({})
@@ -505,7 +598,10 @@ const ProxyPage = () => {
             groupsSeq,
           ),
         }
-        return parseProfileGroups(effective)
+        return applySelectedToStaticGroups(
+          parseProfileGroups(effective),
+          item.selected,
+        )
       } catch (error) {
         console.error('Failed to read subscription profile:', item.uid, error)
         return []
@@ -526,15 +622,22 @@ const ProxyPage = () => {
   }, [])
 
   useEffect(() => {
+    // profiles 与 verge 都就绪后再判断，避免组件重挂时 verge 晚到，
+    // enabledProfiles 为空导致 showProfileTabs=false 而误清刚恢复的标签页记忆
+    if (!profiles || !verge) return
+
     if (!showProfileTabs) {
       manualViewSelectRef.current = false
+      localStorage.removeItem(PROXY_ACTIVE_VIEW_STORAGE_KEY)
       // eslint-disable-next-line @eslint-react/set-state-in-effect
       setActiveViewKey('')
       return
     }
 
     if (!activeViewExists) {
+      // 恢复的标签页已失效（订阅被删/端口代理变更），回退并清理记忆
       manualViewSelectRef.current = false
+      localStorage.removeItem(PROXY_ACTIVE_VIEW_STORAGE_KEY)
       // eslint-disable-next-line @eslint-react/set-state-in-effect
       setActiveViewKey(preferredViewKey)
       return
@@ -543,7 +646,14 @@ const ProxyPage = () => {
     if (!manualViewSelectRef.current && activeViewKey !== preferredViewKey) {
       setActiveViewKey(preferredViewKey)
     }
-  }, [activeViewExists, activeViewKey, preferredViewKey, showProfileTabs])
+  }, [
+    profiles,
+    verge,
+    activeViewExists,
+    activeViewKey,
+    preferredViewKey,
+    showProfileTabs,
+  ])
 
   useEffect(() => {
     if (!showProfileTabs) {
@@ -582,6 +692,9 @@ const ProxyPage = () => {
     !activeView ||
     activeView.type === 'port' ||
     activeView.profile.uid === currentProfileUid
+  // 非当前订阅、且未绑定端口代理的普通订阅 Tab：走静态解析 + 预设选择模式
+  const presetModeActiveView =
+    activeView?.type === 'profile' && !useRuntimeGroups ? activeView : undefined
   const overrideGroups = useMemo(() => {
     if (!activeView) return undefined
     if (activeView.type === 'port') {
@@ -692,6 +805,54 @@ const ProxyPage = () => {
     [activeView, mutateVerge, patchVerge, verge?.port_proxies],
   )
 
+  // 未绑定端口代理的订阅 Tab：预设节点到该订阅自身的 selected，
+  // 不调用内核 API。该订阅将来被激活或绑到端口代理时由后端注入到 select 组。
+  const handlePresetProxySelected = useCallback(
+    async (group: IProxyGroupItem, proxy: IProxyItem) => {
+      if (
+        presetModeActiveView?.type !== 'profile' ||
+        !group?.name ||
+        !proxy?.name
+      ) {
+        return
+      }
+      const uid = presetModeActiveView.profile.uid
+      const profile = profileItems.find((item) => item.uid === uid)
+      if (!profile) return
+
+      const selected = [...(profile.selected ?? [])]
+      const selectedIndex = selected.findIndex(
+        (entry) => entry.name === group.name,
+      )
+      const nextSelected = { name: group.name, now: proxy.name }
+      if (selectedIndex >= 0) {
+        selected[selectedIndex] = nextSelected
+      } else {
+        selected.push(nextSelected)
+      }
+
+      await patchProfile(uid, { selected })
+      queryClient.setQueryData<IProfilesConfig>(['getProfiles'], (prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items?.map((item) =>
+                item.uid === uid ? { ...item, selected } : item,
+              ),
+            }
+          : prev,
+      )
+      // 立即更新当前静态组的选中态，避免等待重新解析
+      setProfileGroupsMap((prev) => ({
+        ...prev,
+        [uid]: (prev[uid] ?? []).map((item) =>
+          item.name === group.name ? { ...item, now: proxy.name } : item,
+        ),
+      }))
+    },
+    [presetModeActiveView, profileItems],
+  )
+
   const handleGroupBuilderSaved = useCallback(async () => {
     if (!activeProfileForGroupBuilder) return
 
@@ -745,6 +906,7 @@ const ProxyPage = () => {
               value={effectiveActiveViewKey}
               onChange={(_, value) => {
                 manualViewSelectRef.current = true
+                localStorage.setItem(PROXY_ACTIVE_VIEW_STORAGE_KEY, value)
                 setActiveViewKey(value)
               }}
               variant="scrollable"
@@ -758,43 +920,65 @@ const ProxyPage = () => {
                     key={item.key}
                     value={item.key}
                     label={item.label}
-                    sx={
-                      isProfileUsed
-                        ? (theme) => ({
-                            position: 'relative',
-                            mx: 0.25,
-                            borderRadius: '999px',
-                            border: `1px solid ${alpha(theme.palette.success.main, 0.38)}`,
-                            color: `${theme.palette.success.main} !important`,
-                            fontWeight: 800,
-                            background:
-                              theme.palette.mode === 'dark'
-                                ? `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.24)}, ${alpha(theme.palette.success.light, 0.1)})`
-                                : `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.14)}, ${alpha(theme.palette.success.light, 0.08)})`,
-                            boxShadow: `0 8px 20px ${alpha(theme.palette.success.main, 0.12)}`,
-                            '&.Mui-selected': {
-                              color: `${theme.palette.success.main} !important`,
-                              background:
-                                theme.palette.mode === 'dark'
-                                  ? `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.32)}, ${alpha(theme.palette.success.light, 0.14)})`
-                                  : `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.2)}, ${alpha(theme.palette.success.light, 0.12)})`,
-                              boxShadow: `0 10px 24px ${alpha(theme.palette.success.main, 0.2)}`,
+                    sx={(theme) => {
+                      const isDark = theme.palette.mode === 'dark'
+                      const success = theme.palette.success.main
+                      const successLight = theme.palette.success.light
+
+                      return {
+                        position: 'relative',
+                        mx: 0.25,
+                        borderRadius: '999px',
+                        transition:
+                          'background 160ms ease, box-shadow 160ms ease',
+                        ...(isProfileUsed
+                          ? {
+                              border: `1px solid ${alpha(success, isDark ? 0.48 : 0.38)}`,
+                              color: `${success} !important`,
+                              fontWeight: 800,
+                              background: `linear-gradient(135deg, ${alpha(success, isDark ? 0.24 : 0.14)}, ${alpha(successLight, isDark ? 0.1 : 0.08)})`,
+                              boxShadow: `0 8px 20px ${alpha(success, 0.12)}`,
+                            }
+                          : {}),
+                        '&.Mui-selected': {
+                          ...(isProfileUsed
+                            ? {
+                                color: `${success} !important`,
+                                background: `linear-gradient(135deg, ${alpha(success, isDark ? 0.32 : 0.2)}, ${alpha(successLight, isDark ? 0.14 : 0.12)})`,
+                                boxShadow: `0 10px 24px ${alpha(success, 0.2)}`,
+                              }
+                            : {}),
+                        },
+                        '&&:hover': isProfileUsed
+                          ? {
+                              borderColor: alpha(success, isDark ? 0.7 : 0.6),
+                              background: `linear-gradient(135deg, ${alpha(success, isDark ? 0.44 : 0.32)}, ${alpha(successLight, isDark ? 0.24 : 0.18)})`,
+                              boxShadow: `0 12px 28px ${alpha(success, isDark ? 0.28 : 0.2)}`,
+                            }
+                          : {
+                              backgroundColor: alpha(
+                                theme.palette.primary.main,
+                                isDark ? 0.18 : 0.12,
+                              ),
                             },
-                            '&::after': {
-                              content: '""',
-                              position: 'absolute',
-                              left: '50%',
-                              bottom: 4,
-                              width: 6,
-                              height: 6,
-                              borderRadius: '50%',
-                              transform: 'translateX(-50%)',
-                              backgroundColor: theme.palette.success.main,
-                              boxShadow: `0 0 10px ${alpha(theme.palette.success.main, 0.9)}`,
-                            },
-                          })
-                        : undefined
-                    }
+                        ...(isProfileUsed
+                          ? {
+                              '&::after': {
+                                content: '""',
+                                position: 'absolute',
+                                left: '50%',
+                                bottom: 4,
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                transform: 'translateX(-50%)',
+                                backgroundColor: success,
+                                boxShadow: `0 0 10px ${alpha(success, 0.9)}`,
+                              },
+                            }
+                          : {}),
+                      }
+                    }}
                   />
                 )
               })}
@@ -809,10 +993,11 @@ const ProxyPage = () => {
             excludeRuntimeGroupPrefixes={excludeRuntimeGroupPrefixes}
             getGroupDisplayName={getGroupDisplayName}
             profileUid={activeProfileForNodeAction?.uid}
-            readOnly={Boolean(
-              activeView?.type === 'profile' && !useRuntimeGroups,
-            )}
-            skipSelectionSave={activeView?.type === 'port'}
+            readOnly={false}
+            skipSelectionSave={
+              activeView?.type === 'port' || Boolean(presetModeActiveView)
+            }
+            presetMode={Boolean(presetModeActiveView)}
             groupBuilderOpen={groupBuilderOpen}
             groupBuilderProfile={activeProfileForGroupBuilder}
             onGroupBuilderClose={() => setGroupBuilderOpen(false)}
@@ -820,7 +1005,9 @@ const ProxyPage = () => {
             onProxySelected={
               activeView?.type === 'port'
                 ? handlePortViewProxySelected
-                : undefined
+                : presetModeActiveView
+                  ? handlePresetProxySelected
+                  : undefined
             }
             onProfileContentChanged={handleProfileContentChanged}
           />

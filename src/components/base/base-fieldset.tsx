@@ -1,4 +1,4 @@
-import { Box } from '@mui/material'
+import { Box, alpha } from '@mui/material'
 import type { ReactNode } from 'react'
 
 type Props = {
@@ -16,18 +16,20 @@ export const BaseFieldset: React.FC<Props> = ({
   padding,
   children,
 }: Props) => {
-  const fieldsetPadding = padding ?? '15px'
+  const fieldsetPadding = padding ?? '16px'
 
   return (
     <Box
       component="fieldset"
-      sx={{
+      sx={(theme) => ({
         position: 'relative',
-        border: '1px solid #bbb',
-        borderRadius: '5px',
+        minWidth: 0,
+        border: '1px solid',
+        borderColor: alpha(theme.palette.text.primary, 0.14),
+        borderRadius: 2,
         width: width ?? 'auto',
         padding: fieldsetPadding,
-      }}
+      })}
     >
       <Box
         component="legend"
@@ -35,11 +37,12 @@ export const BaseFieldset: React.FC<Props> = ({
           position: 'absolute',
           top: '-10px',
           left: fieldsetPadding,
+          px: 0.75,
           backgroundColor: 'background.paper',
-          backgroundImage:
-            'linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.16))',
-          color: 'text.primary',
-          fontSize: fontSize ?? '1em',
+          color: 'text.secondary',
+          fontSize: fontSize ?? '0.82em',
+          fontWeight: 650,
+          letterSpacing: '0.01em',
         }}
       >
         {label}

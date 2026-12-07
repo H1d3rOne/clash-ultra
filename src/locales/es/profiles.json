@@ -69,7 +69,9 @@
       "extendScript": "Script extendido",
       "openFile": "Abrir archivo",
       "update": "Actualizar",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "Activar modo dual",
+      "disableDualMode": "Desactivar modo dual"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Desconocido",
         "autoUpdateDisabled": "La actualización automática está deshabilitada"
       }
+    },
+    "variant": {
+      "switchToOriginal": "Cambiar a configuración original (con reglas)",
+      "switchToCopy": "Cambiar a copia de nodos (reglas por defecto)"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Editar nodos",
+      "invalidNode": "Configuración de nodo no válida: se requieren name y type",
       "placeholders": {
         "multiUri": "Para múltiples URI, utilice saltos de línea (se admite la codificación Base64)"
       },

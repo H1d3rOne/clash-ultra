@@ -106,7 +106,7 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
     showNotice.error(err)
   }
   const onChangeData = (patch: Partial<IVergeConfig>) => {
-    mutateVerge({ ...verge, ...patch }, false)
+    mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev), false)
   }
 
   return (

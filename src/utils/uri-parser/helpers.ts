@@ -166,7 +166,9 @@ export function parsePortOrDefault(
   port: string | undefined,
   dft: number,
 ): number {
-  return parseInteger(port) ?? dft
+  // 端口必须在 1-65535 范围内；非法端口回退到协议默认值，避免生成
+  // 内核直接拒绝的配置（例如 ?port=99999 曾导致导入后节点不可用）。
+  return parsePortStrict(port) ?? dft
 }
 
 const IP_VERSIONS = [
@@ -225,9 +227,12 @@ export function parseUrlLike(
     throw new Error(options.errorMessage)
   }
 
+  // 分享链接里的 IPv6 通常写成 [2001:db8::1]:443，mihomo 的 server 字段
+  // 需要不带方括号的地址，这里统一去掉包裹括号。
+  const host = groups.host.replace(/^\[/, '').replace(/\]$/, '')
   const result: UrlLikeParts = {
     auth,
-    host: groups.host,
+    host,
     port: groups.port,
     query: groups.query,
     fragment: groups.fragment,

@@ -2,7 +2,8 @@ use crate::{
     config::profiles,
     utils::{
         dirs, help,
-        network::{NetworkManager, ProxyType},
+        network::{HttpResponse, NetworkManager, ProxyType},
+        subscription::{extract_html_soft_redirect, extract_refresh_header_redirect, resolve_soft_redirect},
         tmpl,
     },
 };
@@ -30,6 +31,14 @@ pub struct PrfItem {
 
     /// profile file
     pub file: Option<String>,
+
+    /// 双模式：仅有节点的副本配置文件（无 rules / proxy-groups，自动套默认三态模板）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant_file: Option<String>,
+
+    /// 双模式当前激活的形态：None / "original" = 原配置（带规则），"copy" = 节点副本
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_variant: Option<String>,
 
     /// profile description
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,6 +161,25 @@ impl PrfOption {
 }
 
 impl PrfItem {
+    /// 是否已开启双模式（存在节点副本文件）
+    pub fn is_dual_mode(&self) -> bool {
+        self.variant_file.is_some()
+    }
+
+    /// 当前是否激活节点副本形态
+    pub fn is_copy_active(&self) -> bool {
+        self.active_variant.as_deref() == Some("copy")
+    }
+
+    /// 当前形态生效的配置文件名：双模式且激活副本 → 副本文件，否则 → 原文件
+    pub fn active_file(&self) -> Option<&String> {
+        if self.is_copy_active() {
+            self.variant_file.as_ref().or(self.file.as_ref())
+        } else {
+            self.file.as_ref()
+        }
+    }
+
     /// From partial item
     /// must contain `itype`
     pub async fn from(item: &Self, file_data: Option<String>) -> Result<Self> {
@@ -233,6 +261,8 @@ impl PrfItem {
             name: Some(name),
             desc: Some(desc),
             file: Some(file),
+            variant_file: None,
+            active_variant: None,
             url: None,
             selected: None,
             extra: None,
@@ -249,6 +279,67 @@ impl PrfItem {
             updated: Some(chrono::Local::now().timestamp() as usize),
             file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
         })
+    }
+
+    /// 下载远程配置，跟随 HTML 软跳转（JS location.replace / meta refresh / Refresh 头）
+    ///
+    /// 部分站点返回 `200 OK` + HTML 跳转页而非标准 3xx，普通 HTTP 客户端不会跟随。
+    /// 检测到跳转页时提取目标地址重新请求，保持同一代理/UA/证书设置。
+    async fn fetch_remote_with_soft_redirects(
+        initial_url: String,
+        proxy_type: ProxyType,
+        timeout: Option<u64>,
+        user_agent: Option<String>,
+        accept_invalid_certs: bool,
+    ) -> Result<HttpResponse> {
+        let mut current_url = initial_url;
+        let mut hops = 0usize;
+        const MAX_SOFT_REDIRECTS: usize = 5;
+
+        loop {
+            let resp = match NetworkManager::new()
+                .get_with_interrupt(
+                    current_url.as_str(),
+                    proxy_type,
+                    timeout,
+                    user_agent.clone(),
+                    accept_invalid_certs,
+                )
+                .await
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    return Err(e).context("failed to fetch remote profile");
+                }
+            };
+
+            if !resp.status().is_success() {
+                bail!("failed to fetch remote profile with status {}", resp.status())
+            }
+
+            // 优先用 Refresh 响应头，其次解析 HTML body；两者都不存在就是真正的内容
+            let refresh_target = resp
+                .headers()
+                .get("refresh")
+                .and_then(|v| v.to_str().ok())
+                .and_then(extract_refresh_header_redirect);
+            let body_target = resp.text_with_charset().ok().and_then(extract_html_soft_redirect);
+            let target = match refresh_target.or(body_target) {
+                Some(t) => t,
+                None => return Ok(resp),
+            };
+
+            let next_url = resolve_soft_redirect(target.as_str(), current_url.as_str())?;
+            if next_url == current_url {
+                bail!("HTML soft redirect loops back to the same URL: {current_url}");
+            }
+            hops += 1;
+            if hops > MAX_SOFT_REDIRECTS {
+                bail!("too many HTML soft redirects ({MAX_SOFT_REDIRECTS}) while fetching remote profile");
+            }
+            current_url = next_url.into();
+        }
     }
 
     /// ## Remote type
@@ -283,28 +374,15 @@ impl PrfItem {
 
         let url = fix_dirty_url(url)?;
 
-        // 使用网络管理器发送请求
-        let resp = match NetworkManager::new()
-            .get_with_interrupt(
-                url.as_str(),
-                proxy_type,
-                Some(timeout),
-                user_agent.clone(),
-                accept_invalid_certs,
-            )
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                return Err(e).context("failed to fetch remote profile");
-            }
-        };
-
-        let status_code = resp.status();
-        if !status_code.is_success() {
-            bail!("failed to fetch remote profile with status {status_code}")
-        }
+        // 使用网络管理器发送请求，并跟随 HTML 软跳转（JS / meta refresh）
+        let resp = Self::fetch_remote_with_soft_redirects(
+            url.as_str().into(),
+            proxy_type,
+            Some(timeout),
+            user_agent.clone(),
+            accept_invalid_certs,
+        )
+        .await?;
 
         let header = resp.headers();
 
@@ -434,6 +512,8 @@ impl PrfItem {
             name: Some(name),
             desc: desc.cloned(),
             file: Some(file),
+            variant_file: None,
+            active_variant: None,
             url: Some(url.as_str().into()),
             selected: None,
             extra,

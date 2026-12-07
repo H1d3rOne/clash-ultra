@@ -556,7 +556,9 @@ export const CurrentProxyCard = () => {
 
       ;(proxies.groups || [])
         .filter((g: { type?: string }) => g?.type === 'Selector')
-        .forEach((selectorGroup: any) => registerGroup(selectorGroup))
+        .forEach((selectorGroup: any) => {
+          registerGroup(selectorGroup)
+        })
 
       const filteredGroups = Array.from(groupsMap.values())
 
@@ -1218,13 +1220,11 @@ export const CurrentProxyCard = () => {
                   >
                     <Box
                       sx={{
-                        p: 1.25,
-                        borderRadius: 1.5,
-                        bgcolor: alpha(theme.palette.success.main, 0.06),
-                        border: `1px solid ${alpha(
-                          theme.palette.success.main,
-                          0.16,
-                        )}`,
+                        p: 1.5,
+                        borderRadius: 2,
+                        bgcolor: 'background.paper',
+                        border: '1px solid',
+                        borderColor: alpha(theme.palette.text.primary, 0.07),
                       }}
                     >
                       <Stack spacing={1}>
@@ -1355,13 +1355,13 @@ export const CurrentProxyCard = () => {
           )}
         </Stack>
       ) : !isAnyProxyEntryActive ? (
-        <Box sx={{ textAlign: 'center', py: 4 }}>
+        <Box sx={{ textAlign: 'center', py: 0.5 }}>
           <Typography variant="body1" color="text.secondary">
             {t('home.components.currentProxy.labels.noActiveNode')}
           </Typography>
         </Box>
       ) : isCoreDataPending ? (
-        <Box sx={{ py: 4 }} />
+        <Box sx={{ py: 0.5 }} />
       ) : (
         <Box>
           {/* 代理节点信息显示 */}
@@ -1370,11 +1370,12 @@ export const CurrentProxyCard = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              p: 1,
-              mb: 2,
-              borderRadius: 1,
-              bgcolor: alpha(theme.palette.primary.main, 0.05),
-              border: `1px solid ${alpha(theme.palette.primary.main, 0.1)}`,
+              p: 1.25,
+              mb: 1.25,
+              borderRadius: 2,
+              bgcolor: alpha(theme.palette.primary.main, 0.045),
+              border: '1px solid',
+              borderColor: alpha(theme.palette.primary.main, 0.14),
             }}
           >
             <Box>
@@ -1476,12 +1477,7 @@ export const CurrentProxyCard = () => {
               )}
           </Box>
           {/* 代理组选择器 */}
-          <FormControl
-            fullWidth
-            variant="outlined"
-            size="small"
-            sx={{ mb: 1.5 }}
-          >
+          <FormControl fullWidth variant="outlined" size="small" sx={{ mb: 1 }}>
             <InputLabel id="proxy-group-select-label">
               {t('home.components.currentProxy.labels.group')}
             </InputLabel>

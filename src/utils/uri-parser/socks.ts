@@ -26,7 +26,7 @@ export function URI_SOCKS(line: string): IProxySocks5Config {
     query: addons,
     fragment: nameRaw,
   } = parseUrlLike(afterScheme, { errorMessage: 'Invalid socks uri' })
-  const portNum = parsePortOrDefault(port, 443)
+  const portNum = parsePortOrDefault(port, 1080)
 
   const auth = safeDecodeURIComponent(authRaw) ?? authRaw
   const decodedName = decodeAndTrim(nameRaw)

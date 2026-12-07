@@ -69,7 +69,9 @@
       "extendScript": "Perluas Skrip",
       "openFile": "Buka Berkas",
       "update": "Perbarui",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "Aktifkan mode ganda",
+      "disableDualMode": "Nonaktifkan mode ganda"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Unknown",
         "autoUpdateDisabled": "Auto update disabled"
       }
+    },
+    "variant": {
+      "switchToOriginal": "Beralih ke konfigurasi asli (dengan aturan)",
+      "switchToCopy": "Beralih ke salinan node (aturan bawaan)"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Ubah Proksi",
+      "invalidNode": "Konfigurasi node tidak valid: name dan type diperlukan",
       "placeholders": {
         "multiUri": "Gunakan baris baru untuk beberapa URI (mendukung pengkodean Base64)"
       },

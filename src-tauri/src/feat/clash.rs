@@ -412,7 +412,7 @@ pub async fn test_proxy_delay_batch(
     let actual_concurrency = concurrency.unwrap_or(10).clamp(1, 10);
     let test_url = url
         .filter(|item| !item.trim().is_empty())
-        .unwrap_or_else(|| "http://cp.cloudflare.com/generate_204".into());
+        .unwrap_or_else(|| "https://www.google.com/generate_204".into());
     let proxy_names = dedup_proxy_names(proxy_names);
 
     if proxy_names.is_empty() {
@@ -445,7 +445,7 @@ pub async fn test_proxy_delay_batch(
             let test_url = test_url.clone();
             async move {
                 let proxy_name = listener.proxy_name.clone();
-                match run_proxy_delay_request(listener.port, &test_url, timeout).await {
+                match run_core_delay_request(&listener.target_name, &test_url, timeout).await {
                     Ok(result) => {
                         logging!(
                             info,
@@ -520,11 +520,7 @@ async fn resolve_speed_test_urls(url: Option<String>) -> Vec<String> {
     dedup_speed_test_urls(urls)
 }
 
-const DEFAULT_SPEED_TEST_URLS: &[&str] = &[
-    "https://speed.cloudflare.com/__down?bytes=50000000",
-    "https://cachefly.cachefly.net/20mb.test",
-    "https://proof.ovh.net/files/10Mb.dat",
-];
+const DEFAULT_SPEED_TEST_URLS: &[&str] = &["https://cachefly.cachefly.net/10mb.test"];
 
 fn normalize_speed_test_urls(input: &str) -> Vec<String> {
     input
@@ -965,75 +961,27 @@ async fn run_proxy_speed_download(
     })
 }
 
-async fn run_proxy_delay_request(port: u16, url: &str, timeout: Duration) -> anyhow::Result<ProxyDelayTestResult> {
-    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))?;
-    let client = reqwest::Client::builder()
-        .proxy(proxy)
-        .connect_timeout(std::cmp::min(timeout, Duration::from_secs(10)))
-        .redirect(reqwest::redirect::Policy::none())
-        .no_gzip()
-        .no_brotli()
-        .no_zstd()
-        .no_deflate()
-        .build()?;
-
-    let start = Instant::now();
-    let head = client
-        .head(url)
-        .header(reqwest::header::CACHE_CONTROL, "no-cache")
-        .header(reqwest::header::ACCEPT_ENCODING, "identity")
-        .header(reqwest::header::USER_AGENT, "Clash-Ultra-Delay-Test/1.0")
-        .send();
-
-    match tokio::time::timeout(timeout, head).await {
-        Ok(Ok(response)) if response.status().as_u16() < 500 => {
-            let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
-            return Ok(ProxyDelayTestResult {
-                delay: elapsed_ms.min(u32::MAX as u64) as u32,
-                elapsed_ms,
-            });
-        }
-        Ok(Ok(response)) => {
-            logging!(
-                debug,
-                Type::Core,
-                "Proxy delay HEAD returned status {}, fallback to GET: {}",
-                response.status(),
-                url
-            );
-        }
-        Ok(Err(err)) => {
-            logging!(
-                debug,
-                Type::Core,
-                "Proxy delay HEAD failed, fallback to GET: {} => {}",
-                url,
-                err
-            );
-        }
-        Err(_) => bail!("delay test timed out after {}ms: {url}", timeout.as_millis()),
-    }
-
-    let get = client
-        .get(url)
-        .header(reqwest::header::CACHE_CONTROL, "no-cache")
-        .header(reqwest::header::ACCEPT_ENCODING, "identity")
-        .header(reqwest::header::RANGE, "bytes=0-0")
-        .header(reqwest::header::USER_AGENT, "Clash-Ultra-Delay-Test/1.0")
-        .send();
-    let response = tokio::time::timeout(timeout, get)
+async fn run_core_delay_request(
+    target_name: &str,
+    url: &str,
+    timeout: Duration,
+) -> anyhow::Result<ProxyDelayTestResult> {
+    // 直接走 mihomo 内核原生 delay API：
+    // - 与 runtime 节点测速、v2rayN 使用同一口径（内核 unified-delay 连测两次取第二次）
+    // - 握手开销不计入延迟，不需要本地 listener 中转或 reqwest 预热
+    // - 静态/未激活订阅节点已由 add_test_listeners 以临时名注入内核，可直接被测
+    let timeout_ms = timeout.as_millis().clamp(1, u32::MAX as u128) as u32;
+    let result = handle::Handle::mihomo()
         .await
-        .with_context(|| format!("delay test timed out after {}ms: {url}", timeout.as_millis()))?
-        .with_context(|| format!("failed to request delay test url: {url}"))?;
-
-    if response.status().as_u16() >= 500 {
-        bail!("delay test url returned status {}", response.status());
+        .delay_proxy_by_name(target_name, url, timeout_ms)
+        .await
+        .with_context(|| format!("core delay test failed for {target_name}"))?;
+    if result.delay == 0 {
+        bail!("delay test timed out after {}ms: {url}", timeout.as_millis());
     }
-
-    let elapsed_ms = start.elapsed().as_millis().max(1) as u64;
     Ok(ProxyDelayTestResult {
-        delay: elapsed_ms.min(u32::MAX as u64) as u32,
-        elapsed_ms,
+        delay: result.delay,
+        elapsed_ms: result.delay as u64,
     })
 }
 

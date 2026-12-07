@@ -384,6 +384,20 @@ default_rule_template_extra_rules:
 
 不要在设置页再提供单独的“用户补充规则”入口，避免与“最终生效模板 = 基础模板 + 补充规则层”的模型割裂。连接页、测试页添加的规则仍写入 `default_rule_template_extra_rules`，并在规则页“默认规则模板”弹窗的“用户补充规则”Tab 中统一管理。
 
+### 无规则订阅的 rules 增强层
+无规则订阅同样支持订阅右键“编辑规则”，该增强层单独保存，不写回原订阅文件：
+
+- 原始配置已有 `rules`：保持原有顺序，rules 增强层在增强链前半段应用（脚本可见）。
+- 原始配置没有 `rules`：先套用默认规则模板生成基础 `rules`，再合并 rules 增强层，避免被模板整体覆盖。
+- 增强层只影响当前 profile 的运行时合成结果，不写回原订阅文件，也不修改全局默认规则模板或 `default_rule_template_extra_rules`。
+- `profile_has_rules()` 只看原始订阅文件，不应用 rules 增强层。无规则订阅即使添加了自定义规则，仍按“默认规则模板 + 增强层”模型处理，不会因此变成可开启双模式的“自带规则订阅”。
+- 合并顺序：
+  - `prepend`：放在默认规则最前面，优先级最高；
+  - `append`：放在第一条 `MATCH` 之前，即默认规则之后、兜底之前；没有 `MATCH` 时放到末尾；
+  - `delete`：删除默认规则中完全相同的规则项。
+
+这样既能用“置顶添加”覆盖默认 GEOSITE/GEOIP 规则，也能用“尾部添加”只调整兜底前的行为。
+
 ### 代理组增强层
 
 订阅的“编辑代理组”采用与默认规则模板一致的分层模型，避免把可更新的基础内容改写为用户内容：
@@ -394,6 +408,8 @@ default_rule_template_extra_rules:
 - **用户代理组增强层**：
   - 保存到订阅选项对应的 groups 增强文件，沿用 `prepend` / `append` / `delete` 结构。
   - 用户新增的代理组写入 `prepend` 或 `append`，可以编辑、删除、拖拽排序。
+  - 节点页“新增代理组”抽屉支持“从剪贴板导入”：只接受裸节点分享链接（含 Base64 裸节点列表与裸 http(s) 端点），拒绝普通订阅 URL、URL 编码订阅、Base64 订阅、`clash://` 软跳转和 HTML 软跳转。
+  - 剪贴板导入的节点在保存时写入当前订阅的 proxies 增强层，并自动加入新建代理组；从代理组中移除后不再写入。基础代理组和原订阅文件仍不被改写。
   - 基础代理组不能编辑；删除动作只写入 `delete`，表示隐藏，不改原订阅或内置模板；再次点击可还原。
 - **最终有效代理组**：
   - 运行时顺序为 `prepend + 基础代理组过滤 delete + append`。
@@ -856,6 +872,7 @@ pub rule_template_items: Option<Vec<IRuleTemplateItem>>;
 pub enable_auto_light_weight_mode: Option<bool>;
 pub auto_light_weight_minutes: Option<u64>;
 pub enable_ui_lightweight_optimizations: Option<bool>;
+pub subscription_user_agent: Option<String>;
 ```
 
 字段说明：
@@ -868,6 +885,7 @@ pub enable_ui_lightweight_optimizations: Option<bool>;
 - `port_proxies[].selected`：端口代理自己的代理组选择状态，`name` / `now` 使用运行时端口级名称，避免污染订阅自身的 `profiles.current.selected`。
 - `enable_auto_light_weight_mode` / `auto_light_weight_minutes`：窗口关闭后自动进入轻量模式的开关与延迟。
 - `enable_ui_lightweight_optimizations`：UI 轻量优化开关，默认 `true`，控制前端高频刷新、连接数据摘要和部分非必要动效，不影响代理核心功能。
+- `subscription_user_agent`：全局订阅 User-Agent。设置后作为所有订阅拉订阅时的 UA fallback（订阅级 UA 优先于它），详见第 23 章。
 
 相关文件：
 
@@ -1188,3 +1206,1130 @@ ultra-mihomo-alpha
 - 历史更新日志 `docs/Changelog.history.md` 中的旧项目记录。
 
 已清理用户可见 README/docs 中的旧项目致谢条目、上游推广段落、发布通知中的旧推广域名，以及托盘/页面版本字段中的 `vergeVersion` 内部 key，统一改为 `appVersion`；设置页 i18n 分组从 `settings.components.verge` 改为 `settings.components.app`。旧上游配置文件名和旧核心名迁移兼容已移除。
+
+
+## 22. 双模式（原配置 + 节点副本）
+
+### 目标
+
+让用户可以对**任意自带规则的订阅**（local 或 remote）一键开启双模式：保留原配置不动，同时建立一个**只有节点、不带规则**的副本。开启后可以用卡片上的两个反向箭头按钮在两个形态间自由切换。
+
+判断标准只有一个：**订阅原始文件里有没有非空 `rules`**（不把 rules seq 增强层算入）。无规则订阅即使为运行时合成添加了自定义规则增强层，也仍按默认模板模型处理，无需也不允许开启双模式。
+
+### 核心原理：切换的本质是"换源文件"，不是"改规则"
+
+理解双模式的关键是：**它不改写任何规则，也不修改 enhance 合成链，只是在读取订阅时多了一次"选文件"的动作。**
+
+这套机制能成立，依赖项目已有的一个既定行为——`ensure_default_rule_template_with_template()`：
+
+- 当 enhance 合成时检测到**最终配置里没有 `rules`**，就自动套用默认三态规则模板（节点选择 / 自动选择 / 故障转移 / 全球直连 / 全球拦截，自带 rule-providers）。
+- 因此，只要准备一份"只有节点、没有 rules"的 YAML，让它参与正常合成，就自然得到"默认三态规则"形态，无需任何额外开关。
+
+于是双模式被拆成两件独立的事：
+
+1. **造一个无规则文件**：节点副本（`<uid>.nodes.yaml`），只保留 `proxies` + `proxy-providers`。
+2. **决定读哪个文件**：原文件 → 原规则体系；副本文件 → 无 rules → 合成时自动套默认模板。
+
+切换形态 = 把读取指针从原文件挪到副本文件，除此之外什么都不做。这也是为什么它能做到"随时切回、两边节点同源"——因为规则从未被破坏，只是切换了输入。
+
+### 数据模型
+
+`PrfItem` 新增两个可选字段：
+
+| 字段 | 含义 |
+|---|---|
+| `variant_file: Option<String>` | 节点副本文件名。存在即表示已开启双模式 |
+| `active_variant: Option<String>` | 当前形态：`None` = 原配置，`Some("copy")` = 节点副本 |
+
+前端对应 `IProfileItem.variant_file` / `active_variant`。旧数据缺省为未开启，完全兼容。
+
+关键读取入口是 `PrfItem::active_file()`：
+
+```rust
+pub fn active_file(&self) -> Option<&String> {
+    if self.is_copy_active() {              // active_variant == Some("copy")
+        self.variant_file.as_ref().or(self.file.as_ref())  // 副本优先，缺失时兜底原文件
+    } else {
+        self.file.as_ref()                  // 原配置
+    }
+}
+```
+
+所有"读订阅内容"的路径统一走它，这是形态切换能一处生效的根本保证：
+
+- `config/profiles.rs current_mapping()`：主页当前配置
+- `config/config.rs read_profile_mapping()`：端口代理订阅
+- `cmd/profile.rs read_profile_file()` / `view_profile()`：节点页代理组、查看/编辑页
+- `cmd/save_profile.rs save_profile_file()`：编辑保存也写回当前形态文件（否则会出现"编辑默认规则却改到原配置"的错位）
+
+副本由 `build_nodes_snapshot()` 从原配置提取 `proxies` + `proxy-providers` 生成，**并合并 proxies seq 覆盖层**，保证副本节点与用户当前编辑结果一致。remote 订阅更新成功后调用 `refresh_variant_snapshot()` 重建副本，保证两形态节点同源。
+
+### 命令与刷新分流
+
+后端四个命令：
+
+- `profile_has_rules(index) -> bool`：只读原始文件，判断 `rules` 是否非空；不合并 rules seq 增强层。供前端决定是否显示「开启双模式」入口。
+- `convert_to_dual_mode(index)`：建立节点副本并写入 `variant_file`，要求订阅自带规则。**开启时默认停在原配置形态**（`active_variant = None`），开启动作本身不切换当前生效配置。
+- `switch_dual_mode(index)`：在 `None`（原配置）与 `Some("copy")`（副本）之间切换 `active_variant`。
+- `disable_dual_mode(index)`：**关闭双模式**。删除 `<uid>.nodes.yaml` 副本文件，并把 `variant_file` / `active_variant` 两个字段都显式清空为 `None`。若当前停在副本形态，关闭后 `active_file()` 自动回退到原配置文件，即"回到原配置（带规则）"。要求订阅已开启双模式。
+
+**刷新分流机制（重要）**：双模式是**订阅配置自身**的属性，与"当前正在使用哪个订阅"（`current` / `profiles.current`）无关。命令层用 `profile_affects_runtime(&profiles, &index).await` 判断该订阅是否影响当前运行配置。判断范围包括三类：
+
+1. 该订阅就是当前运行订阅（`current`）；
+2. 该订阅是 `current` 的 merge / script / rules / proxies / groups 覆盖层；
+3. **该订阅被某个启用中的端口代理选中**（`port_proxies[].subscriptionUid` / `subscriptionUids`）——这类订阅虽非 current，但会被 `read_port_proxy_subscription_configs()` 合成进内核 runtime 配置，形态变化必须重合成，否则节点页端口视图读到的 runtime 代理组仍是旧形态。
+
+分流处理：
+
+| 情况 | 处理 |
+|---|---|
+| `affects_runtime = true`（含端口代理选中的订阅） | `update_config_forced()` 强制重合成 + `refresh_clash()` 刷新内核 |
+| `affects_runtime = false` | 不碰内核（避免误伤运行中的配置） |
+
+**两个分支都会发 `notify_profile_changed(&index)`**：订阅列表据此刷新 `active_variant`、节点页缓存失效后按 `active_file()` 重新解析代理组。`refresh_clash` 事件只 revalidate runtime 类数据（getProxies 等），不含 getProfiles，所以不能替代 `notify_profile_changed`——两者缺一不可。
+
+这条链路是多次踩坑后补上的：早期无条件刷新内核会误伤运行中的配置；后来只通知不重合成，导致"端口代理选中的订阅切换形态后，订阅页显示原配置、节点页端口视图却仍是默认规则组"。现在既按"是否进入内核"精确重合成，又统一发通知保证所有读取点同步。形态本身由 `set_active_variant()` 显式写回，只有切换命令/开启命令/订阅更新恢复三处会改，访问网站等运行时行为不会改变形态。
+
+### 为什么切回原配置 / 关闭双模式曾会"卡死"：`patch!` 宏与 `None`
+
+`patch_item` 依赖 `patch!` 宏按字段逐项覆盖，但它**无法把有值字段写回 `None`**（缺省字段会被跳过）。而"切回原配置"需要把 `active_variant` 从 `Some("copy")` 写回 `None`，"关闭双模式"更要把 `variant_file` 和 `active_variant` **两个字段都清空**。
+
+解决办法是专用方法 `IProfiles::set_active_variant(uid, Option<String>)`：
+
+```rust
+pub async fn set_active_variant(&mut self, uid: &str, value: Option<String>) -> Result<()> {
+    // 显式赋值，即使 value 为 None 也写回
+    ...
+    each.active_variant = value;
+    ...
+}
+```
+
+关闭双模式需要同时清空两个字段，用 `IProfiles::clear_dual_mode(uid)`——同样是显式赋值 `each.variant_file = None; each.active_variant = None;` 后 `save_file()`。
+
+`switch_dual_mode()`、`disable_dual_mode()` 和订阅更新后的形态恢复都必须走这些专用方法，不能用 `patch_item`。这是本项目所有"需要把可选字段清空"场景的通用注意点。
+
+### 订阅更新时如何保住用户选择
+
+用户选的形态属于"主动选择"，订阅刷新/更新不应改变它。但 `perform_profile_update()` 会重写订阅 item，存在覆盖字段的风险。
+
+`update_profile()` 的处理是**先记录、后恢复**：
+
+1. 更新前记录 `(variant_file, active_variant)`；
+2. 下载写回 + `refresh_variant_snapshot()` 重建副本之后，重新读取当前形态；
+3. 若与记录不一致，用 `patch_item`（恢复 `variant_file`）+ `set_active_variant`（恢复 `active_variant`，可为 `None`）显式写回。
+
+这样无论更新走哪条路径（正常 / Clash 代理 / 系统代理），用户选的形态都能保住。
+
+### 节点页代理组为什么会跟着变：`notify_profile_changed`
+
+节点页的代理组有两条完全不同的数据源：
+
+| 订阅 | 代理组来源 |
+|---|---|
+| 当前使用的订阅 | 内核 runtime 代理组（`getProxies`） |
+| 其他订阅（双模式订阅多数属于这种） | 前端读该订阅**当前形态文件**，套默认模板模拟解析 |
+
+对非当前订阅，`switch_dual_mode()` 走的是"只发通知、不碰内核"分支。前端 `app-data-provider` 收到 `notify_profile_changed` 后 invalidate `getProfiles` → `profileItems` 更新 → `loadProfileGroups` 重新读 `active_file()` 并套模板 → 代理组随形态更新。这就是必须补发通知的原因：光改后端字段，节点页的缓存不会可靠失效。
+
+### 前端
+
+- 右键菜单（local / remote 共用同一份 `dualModeMenu`，避免本地配置开了关不掉）：自带规则、未开启双模式的主订阅显示「开启双模式」；**已开启双模式的订阅显示「关闭双模式」**。两者互斥，同一时刻只出现一个。
+- 卡片标题行：**仅已开启双模式的订阅**显示两个反向箭头（`SwapHorizRounded`）切换按钮。鼠标悬停有 tooltip：当前是原配置时提示「切换到节点副本（默认规则）」，当前是副本时提示「切换到原配置（带规则）」。按钮在副本形态下高亮为 primary。
+- 页内回调 `onDualModeChanged` 只做 `mutateProfiles()` 刷新订阅列表，**不主动碰内核**；内核刷新与否完全由上面的后端分流决定。
+- 删除订阅时同时清理 `variant_file` 指向的副本；`get_all_active_files()` 把 `variant_file` 纳入保护集合，避免文件清理误删副本。
+
+### 与"改类型 remote→local"的区别
+
+改类型是单向的"断网固化"：切断更新源、规则原样保留、不能切回。双模式是两个配置并存：订阅类型与 URL 都不变，remote 照常更新，随时一键在"原规则体系"与"默认三态规则"之间来回切换。
+
+### 相关文件
+
+- `src-tauri/src/config/prfitem.rs`（`active_file` / `is_dual_mode` / `is_copy_active`）
+- `src-tauri/src/config/profiles.rs`（`set_active_variant` / `clear_dual_mode` / `current_mapping` / `get_all_active_files`）
+- `src-tauri/src/config/config.rs`（`read_profile_mapping`）
+- `src-tauri/src/feat/profile.rs`（`profile_has_rules` / `build_nodes_snapshot` / `convert_to_dual_mode` / `switch_dual_mode` / `disable_dual_mode` / `refresh_variant_snapshot` / `update_profile` 形态保护）
+- `src-tauri/src/cmd/profile.rs`（命令 + 刷新分流 + 通知）
+- `src-tauri/src/cmd/save_profile.rs`（保存走 `active_file()`）
+- `src/components/profile/profile-item.tsx`、`src/pages/profiles.tsx`（右键入口 + 卡片按钮）
+- `src/pages/proxies.tsx`（节点页按形态解析代理组）
+- `src/types/global.d.ts`、`src/locales/*/profiles.json`
+
+## 23. 订阅 User-Agent 设置
+
+### 背景：机场凭什么认出客户端
+
+改 UA 之前先厘清"识别"这件事。机场侧（v2board / xboard 等面板，或其前置的 Cloudflare）主要靠三条独立通道判断客户端身份，UA 只是其中最容易改的一条：
+
+| 阶段 | 暴露的信息 | 本项目位置 |
+|---|---|---|
+| 拉订阅 | `clash-ultra/vX` 明文 User-Agent | `utils/network.rs` |
+| 拉订阅 | rustls 的 TLS 握手指纹（JA3/JA4）+ 固定 HTTP 头顺序 | `utils/network.rs build_client()` |
+| 测速 / 延迟测试 | `Clash-Ultra-Speed-Test/1.0` / `Clash-Ultra-Delay-Test/1.0` | `feat/clash.rs` |
+| 连节点 | Go `crypto/tls` 指纹（未设 `client-fingerprint` 时） | mihomo 内核 |
+
+所以 UA 设置解决的是"明文自报家门"这一项；TLS/HTTP 指纹不是 UA 能覆盖的（见文末边界）。
+
+### 核心机制：UA 优先级链
+
+默认 UA 是 `"clash-ultra/v{}"`，版本号来自 `env!("CARGO_PKG_VERSION")`（`Cargo.toml`，编译期写死）。它会明文出现在每一次订阅请求里。
+
+新增的 `subscription_user_agent` 让全局 UA 可配置，最终生效值按**三级优先级**决定（`utils/network.rs`，构造请求头处）：
+
+```rust
+let global_ua = Config::app_config().await.data_arc()
+    .subscription_user_agent.clone()
+    .filter(|ua| !ua.trim().is_empty());
+
+let effective_ua = user_agent                       // ① 订阅级 UA（编辑订阅单独设置）
+    .filter(|ua| !ua.trim().is_empty())
+    .or(global_ua)                                  // ② 全局 UA（本次新增的设置项）
+    .unwrap_or_else(|| default_ua);                  // ③ 默认 clash-ultra/vX
+```
+
+几个原理性要点：
+
+- **订阅级优先于全局**：某个订阅在编辑页单独填过 UA，仍以它为准；全局设置只作为 fallback，不会覆盖订阅级配置。
+- **空串 = 未设置**：`.filter(|ua| !ua.trim().is_empty())` 把空白当作未设置，因此"恢复默认"的实现就是把该项清空（写空串），而非写死默认字符串。
+- **编译期默认值**：③ 级不落盘，始终用当前版本号的 `env!` 值，所以升级版本后默认 UA 自动跟着变。
+- **该 UA 只用于拉订阅**：`build_headers()` 产物进入 `build_client()`，作用于订阅下载请求；内核连节点、测速请求各有自己的 UA，不在本设置范围内。
+
+实现上有一处 Rust 细节：不能在 `or_else` 闭包里 `await`，所以全局配置是**先同步取出 `global_ua`，再用 `or(global_ua)` 组合**。
+
+### 配置存取
+
+- 后端字段：`IVerge.subscription_user_agent: Option<String>`，位于 `config/app_config.rs`；在 `patch_verge()` 里用 `patch!(subscription_user_agent)` 注册，因此前端 `patchVerge({ subscription_user_agent })` 即可保存并落盘。
+- 前端类型：`IVergeConfig.subscription_user_agent?: string`（`src/types/global.d.ts`）。
+- 保存链路与项目其他应用配置一致：`patchVerge` → 后端 `patch_verge` → `patch!` 写字段 → 配置持久化。
+
+### 前端交互
+
+入口在「设置 → Clash Ultra 高级设置 → 订阅 User-Agent」（「当前配置」下方）。对话框 `components/setting/mods/user-agent-viewer.tsx`：
+
+- **分组下拉框**内置预设：
+  - Clash Ultra（默认 / 清空）
+  - Clash（Verge Rev、for Windows、for Android、Meta for Android、ClashX、Meta/mihomo）
+  - V2Ray（v2rayNG、v2rayN、V2rayU）
+  - sing-box（桌面、Android）
+  - Browser（Chrome / Firefox / Safari / Edge 的 Win / macOS / Android / iOS）
+  - Other（Shadowrocket、Stash）
+  - 自定义
+- **可编辑文本框**：选预设自动填入对应 UA；手动编辑则把下拉切到"自定义"；重新打开时若当前值匹配某预设会自动选中，否则显示"自定义"。
+- **恢复默认**：清空文本框（写空串），回到 ③ 级默认值。
+- 预设里的版本号是有代表性的固定值，需要别的版本直接在文本框改。
+- 多语言：13 个语言的 `settings.json` 在 `modals.userAgent` 下新增 `defaultOption` / `customOption` / `customGroup` 等文案，并用 `scripts/generate-i18n-keys.mjs` 重新生成 i18n 类型。
+
+### 边界与后续
+
+UA 只是一层"弱指纹"，且是可伪造的字符串。如果把 UA 换成 Chrome，但握手仍是 rustls 的 JA3/JA4、HTTP/2 SETTINGS 仍是 reqwest 默认序列，Cloudflare 一类前置仍然能识别为"非浏览器客户端"。
+
+若后续需要更彻底的伪装，方向是给订阅请求加浏览器式 TLS/HTTP2 指纹（如切换 TLS 后端或用 utls 类库控制 ClientHello），但这属于 HTTP 客户端层改造，与 UA 配置相互独立。
+
+### 相关文件
+
+- `src-tauri/src/config/app_config.rs`（`subscription_user_agent` 字段 + `patch_verge`）
+- `src-tauri/src/utils/network.rs`（UA 优先级链 + `build_client`）
+- `src/types/global.d.ts`
+- `src/components/setting/mods/user-agent-viewer.tsx`
+- `src/components/setting/setting-app-advanced.tsx`（入口）
+- `src/locales/*/settings.json`
+
+## 24. 默认规则模板内置 DNS 配置
+
+导入的 `local` 配置和**不带规则的 `remote` 订阅**本身没有 `dns:` 段。为了让这类订阅在「DNS 覆写」开关未打开时也有一份完整、可控的 DNS 配置，内置默认规则模板自带了一份 DNS 配置，并与 DNS 覆写（`dns_config.yaml`）的 `dns` 段保持一致。
+
+### 背景与问题
+
+DNS 在本项目有两条来源：
+
+| 来源 | 配置位置 | 生效条件 |
+| --- | --- | --- |
+| 订阅自带 DNS | 订阅 YAML 的 `dns:` 段 | 订阅文件本身带 dns |
+| DNS 覆写 | `dns_config.yaml` 的 `dns` 段 | 「设置 → Clash」的 `enable_dns_settings` 开关打开 |
+
+纯节点 local 配置和无规则 remote 订阅两条都没有：既不带 dns，覆写开关也可能没开，导致运行时配置完全没有 dns 段，DNS 解析全靠内核默认值兜底——不可控。修复方式是把 DNS 配置作为**模板的一部分**随默认规则模板一起注入。
+
+### 机制与优先级
+
+内置 DNS 配置（fake-ip 模式，含 `nameserver` / `proxy-server-nameserver` / `fallback-filter` 等）以共享常量的形式存在于前后端两份内置模板中：
+
+- 前端：`src/utils/default-rule-template.ts` 的 `BUILTIN_DNS_CONFIG`，被 6 个导出模板通过 `${BUILTIN_DNS_CONFIG}` 插值引用（模板编辑器看到的预设即含 dns）。
+- 后端：`src-tauri/src/utils/subscription.rs` 的 `DEFAULT_RULE_TEMPLATE` 与 `UNIVERSAL_RECOMMENDED_RULE_TEMPLATE` 两个常量内联同一份 dns 段。
+
+注入发生在 `ensure_default_rule_template_with_template()`（无规则订阅套用默认模板的入口）。三层优先级从高到低：
+
+1. **DNS 覆写开关**（最高）：`enhance/mod.rs` 的 `apply_dns_settings()` 在合成末期执行，开关打开时用 `dns_config.yaml` **强制 `insert` 覆盖** dns。
+2. **订阅自带 dns**：模板合并走 `merge_default_rule_template()` 的 `config.entry(key).or_insert(value)`，已有 dns 则保留，不被模板覆盖。
+3. **内置 dns 兜底**（最低）：`ensure_builtin_dns()` 从内置推荐模板解析出 dns 段，在套模板后若配置仍无 dns 则补入。
+
+`ensure_builtin_dns()` 这一层专门解决**老用户升级**：已持久化的 `default_rule_template` 是一份旧模板快照（不带 dns），增强时优先用它而非代码里的新模板常量，光更新内置模板常量对老配置无效。兜底层不挑模板来源，内置常量、旧快照、自定义模板都能补齐 dns。
+
+**作用范围**：只对无规则订阅（以及剪贴板导入的占位单组配置，见第 22 章）生效。自带 `rules` 的订阅在 `ensure_default_rule_template_with_template()` 里提前返回，不会被注入 dns，尊重其原有配置。
+
+### 关键代码
+
+| 文件 | 作用 |
+| --- | --- |
+| `src/utils/default-rule-template.ts` | 前端 6 个内置模板统一插值 `BUILTIN_DNS_CONFIG`，模板编辑器可见 |
+| `src-tauri/src/utils/subscription.rs` | 后端两个模板常量内联 dns；`ensure_builtin_dns()` 兜底；4 个相关单元测试 |
+| `src-tauri/src/enhance/mod.rs` | `apply_dns_settings()` 在末期强制覆盖，保证 DNS 覆写开关优先级最高 |
+
+### 验证要点
+
+- 剪贴板导入多节点 → 节点页 5 个默认代理组，且运行时配置 `clash-ultra.yaml` 含 `dns:` 段（fake-ip）。
+- 老用户配置（保存的旧模板快照无 dns）重新合成后同样补上 dns。
+- 订阅自带 dns 时，模板不覆盖其 dns。
+- 打开 DNS 覆写开关后，dns 被 `dns_config.yaml` 内容覆盖。
+- 单元测试：`cargo test --no-default-features --features ultra-dev subscription::tests`（含 `builtin_templates_contain_dns_config`、`pure_node_profile_gets_dns_with_default_template`、`placeholder_clipboard_profile_gets_dns_with_default_template`、`stale_template_snapshot_still_gets_dns`）。
+
+## 25. 单独添加协议节点（待开发）
+
+> **状态：待开发。** 本章先记录现状与拟议方案，功能实现后需补充实际入口、交互与机制说明。
+
+### 目标
+
+提供一个**手动添加单个节点**的入口：选择协议、填写参数、保存后把节点并入指定订阅配置，而不是只能靠剪贴板批量导入或手工改 YAML。
+
+### 现状
+
+目前**没有**手动表单式的"添加节点"功能，只有两条间接路径：
+
+1. **剪贴板导入节点**（订阅页「从剪贴板导入节点」按钮）
+   - 支持单行/多行节点 URI、Base64、完整 YAML、订阅链接。
+   - 解析后是**新建一个独立的 local 配置**（`buildClipboardProfileYaml()` → `createProfile()`），自动加入启用池并切换到新配置；不是往已有订阅里追加节点。
+   - 代码位置：`src/pages/profiles.tsx`、`src/utils/uri-parser/*`。
+2. **编辑配置页直接改 YAML**：`src/components/profile/editor-viewer.tsx` 手工往 `proxies:` 写节点，无表单辅助。
+
+### 可复用基础
+
+- `src/utils/uri-parser/` 已实现 13 种协议的 URI 解析，可直接复用做"URI 粘贴即解析"或作为表单生成的 URI 反向校验：
+  `ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`/`hy`、`hysteria2`/`hy2`、`tuic`、`wireguard`/`wg`、`http`/`https`、`socks5`/`socks`。
+- `src/pages/profiles.tsx` 的 `buildClipboardProfileYaml()` / `parseClipboardProxyNodes()` 可复用为节点序列化逻辑。
+- 配置保存走 `createProfile` / `patchProfile`，落盘由后端处理。
+
+### 待定设计点
+
+开发前需明确以下几点（当前尚未决策）：
+
+- **入口位置**：节点页（按订阅 tab 添加）还是订阅页卡片右键菜单。
+- **目标配置**：加入当前订阅、指定订阅，还是允许选择；双模式订阅下写入哪个形态文件（原配置 / `active_file()` 当前形态 / 两者同步）。
+- **是否支持编辑/删除已有节点**：只做新增，还是做成完整的节点 CRUD。
+- **参数表单范围**：每种协议需要哪些字段（地址、端口、密码、UUID、TLS、传输层、obfs、Reality 参数等），是否提供"高级参数"折叠区。
+- **与运行时关系**：添加后是否需要重合成内核 + 刷新，是否沿用双模式章节的 `profile_affects_runtime` 分流规则。
+- **多语言**：13 个语言的表单标签与提示文案。
+
+### 开发后需补充
+
+- 实际入口与交互流程。
+- 数据写入路径（前端序列化 → 后端命令 → 落盘文件）。
+- 刷新/通知机制。
+- 相关文件清单与验收要点。
+
+
+---
+
+## 26. 未绑定订阅的节点预设
+
+### 背景
+
+端口代理模式下，节点页只为"被启用端口代理引用的订阅"显示端口视图，其余启用订阅显示普通订阅视图。这些普通订阅的配置没有加载进内核运行时，因此曾经被设为只读，无法选择节点。为了让用户能提前为这些订阅选好出口，新增"预设节点"能力：点击只记录到订阅自身，等该订阅被激活或绑定到端口代理时再生效。
+
+### 存储与数据流
+
+复用已有字段 **不做 schema 变更**：每个 `PrfItem.selected`（`{ name, now }[]`）本来就是"该订阅 select 组的选择"。前端 `patchProfile(uid, { selected })` 写入任意订阅，后端 `patch_item()` 的 `patch!(each, item, selected)` 落盘。
+
+三种落地场景：
+
+| 场景 | 数据来源 | 选择写入 | 生效路径 |
+| --- | --- | --- | --- |
+| 当前订阅 / 单个订阅 | 内核运行组 | `persistSelection()` → `current.selected` + 内核 API | 实时；重启由 `restore_current_profile_selected_now()` 静态注入 now |
+| 端口代理视图 | 端口级运行组 | `port_proxies[].selected`（端口级组名） | `merge_port_scoped_proxy_groups()` 注入端口组 now |
+| 未绑定端口代理的普通订阅 | 订阅文件静态解析 | `profile.selected`（原始组名） | 激活为当前订阅走上面的注入；被端口代理绑定时由订阅预设兜底注入 |
+
+### 后端改动（`config/config.rs`）
+
+- `apply_port_proxies()`：为每个端口代理分别计算两份 selected map：
+  - `item_selected_map`：端口代理自己的 `selected`（端口级组名），优先级最高；
+  - `subscription_selected_map`：绑定订阅的 `profile.selected`（原始组名/节点名），当端口代理没有独立选择时作为兜底；订阅自身也没有时再退回原 `fallback_selected_map`（当前订阅）。
+- `merge_port_scoped_proxy_groups()` / `merge_port_scoped_proxy_group_sequence()` 增加 `subscription_selected_map` 参数。
+- `restore_port_scoped_group_now()` 改为返回 `bool`，表示是否命中写入；未命中时用 `subscription_selected_map` 按**原始组名**查预设，并把节点名经 `name_map` 映射到订阅级名称后再校验写入。
+- 端口组合并时保留 `raw_name`（从 borrow 改为 owned `String`），因为注入预设需要在改写组名之后继续用它查表。
+
+注意：当前订阅激活路径的 `restore_current_profile_selected_now()` 无需改动——预设存的组名就是原始组名，运行时顶层组名也是原始名，直接匹配。
+
+### 前端改动
+
+- `src/pages/proxies.tsx`：
+  - 新增 `presetModeActiveView`：非当前订阅、未绑定端口代理的 `profile` 视图判定。
+  - `loadProfileGroups()` 返回前调用 `applySelectedToStaticGroups()`，把该订阅 `selected` 应用到静态组的 `now`，仅处理 select 组、且节点仍在组内。
+  - 新增 `handlePresetProxySelected()`：`patchProfile(uid, { selected })` + `queryClient.setQueryData(['getProfiles'])` 同步缓存 + 本地即时更新 `profileGroupsMap`，不调用内核 API。
+  - `ProxyGroups` 传 `presetMode` / `onProxySelected`，这类视图不再 `readOnly`。
+- `src/components/proxy/proxy-groups.tsx`：
+  - 新增 `presetMode` prop；`handleChangeProxy()` 在预设模式下跳过 `handleProxyGroupChange()`（内核 API），只触发 `onProxySelected`。
+  - 预设模式放宽可选组类型：静态组 type 是 YAML 的小写 `select` / `url-test` / `fallback`，运行时组是大写 `Selector` / `URLTest` / `Fallback`。
+
+### 验收要点
+
+- 端口代理模式下，未被端口代理引用的订阅 Tab 可点选节点；选择后重新进入该 Tab 仍显示选中态。
+- 该订阅激活为当前订阅后，select 组的节点为预设值。
+- 该订阅被绑定到端口代理后，端口视图的对应组继承预设节点（端口代理自身若已有独立选择，仍以端口代理为准）。
+
+---
+
+## 27. Trojan 分享链接导入字段修复（TLS + 浏览器指纹）
+
+### 问题
+
+从 v2rayN 等客户端导出的 trojan 分享链接（`trojan://...?security=tls&type=ws&fp=chrome&...`）导入后，节点测速全部显示 Error（502 Bad Gateway），而同样的节点在 v2rayN 里可用。
+
+### 根因（两个独立 bug）
+
+均在 `src/utils/uri-parser/trojan.ts` 的 `URI_Trojan()`：
+
+1. **缺 `tls`**：解析了 `type`/`host`/`path`/`sni`/`alpn`/`skip-cert-verify`，但忽略了 `security=tls` 与 `tls=1`，且 `IProxyTrojanConfig` 类型里根本没有 `tls` 字段。生成的 YAML 缺 `tls: true`，内核用明文 WS 连 443。
+2. **fingerprint 字段用错（致命）**：把分享链接的 `fp=chrome` 写进了 `proxy.fingerprint`。新版 mihomo（v1.19.x）里 `fingerprint` 表示 **TLS 证书指纹锁定**，把 "chrome" 当证书指纹会导致连接直接失败，内核日志：
+   ```
+   `fingerprint` is used for TLS certificate pinning. If you need to specify the browser fingerprint, use `client-fingerprint`
+   ```
+   正确字段是 **`client-fingerprint`**（vless 解析器已用对）。因为同批节点配置相同，所以"全部 error"。
+
+> 验证方式：用最小 mihomo 配置分别测 `fingerprint: chrome` 与 `client-fingerprint: chrome`。前者 delay 测试报 `An error occurred in the delay test`；后者两个节点均正常（delay 5042ms / 2314ms）。
+
+### 修复
+
+- `src/types/global.d.ts`：`IProxyTrojanConfig` 增加 `tls?: boolean`。
+- `src/utils/uri-parser/trojan.ts`：
+  - TLS 判定（对齐 vless）：`security` 非 `none` / `tls=1|true` / 出现 reality 参数（`pbk`/`sid`/`public-key`/`short-id`）→ `tls=true`；`insecure`/`allow-insecure` → `skip-cert-verify=true`。
+  - 指纹：`fp` / `client-fingerprint` / 值为浏览器名的 `fingerprint` → 一律写 `client-fingerprint`；只有显式给出非浏览器名的 `fingerprint`（真正的证书 pinning）才写 `fingerprint`。
+
+### 注意
+
+该修复只影响**新导入**的节点。此前已导入的节点需要重新从分享链接导入，或手工把 YAML 里的 `fingerprint: chrome` 改为 `client-fingerprint: chrome` 并补 `tls: true`。
+
+
+---
+
+## 28. 远程订阅支持 HTML 软跳转（Meta / Facebook link shim）
+
+### 问题
+
+从 Meta AI 等聊天工具复制的订阅链接（`https://l.meta.ai/?u=<编码后的真实地址>&h=<hash>`）无法在应用中导入，报 `profile data is neither Clash/Mihomo YAML nor supported node subscription` 或下载超时；但把同一订阅的 YAML 下载下来用 local 导入正常，浏览器打开该链接也能下载。
+
+### 根因（实测确认）
+
+`l.meta.ai` 是 Meta 的 link shim（和 `l.facebook.com/l.php` 同类，`u=` 是目标地址、`h=` 是会话 hash）。它不返回标准 3xx，而是返回 `200 OK` + 216 字节 HTML：
+
+```html
+<html><head><meta charset="utf-8" /></head><body>
+<script>document.location.replace("https:\/\/8083-....\/HKHC.yaml");</script>
+</body></html>
+```
+
+响应头还带 `refresh: 1;URL=https://...`。浏览器执行 JS / meta refresh 完成跳转；reqwest 只跟随 3xx，把这段 HTML 当成订阅正文，解析失败。
+
+注意：这与会话 Cookie 无关——实测无 Cookie 经内核代理也能拿到该 HTML。差别纯粹是「客户端是否执行 JS / 处理 refresh 头」。
+
+### 修复
+
+- `src-tauri/src/utils/subscription.rs` 新增：
+  - `extract_html_soft_redirect()`：识别 `document/window.location.replace/assign`、`location.href=`、`document.location=`、`meta http-equiv=refresh` 中的目标地址，处理 `\/`、`&amp;` 等转义。
+  - `extract_refresh_header_redirect()`：解析 `Refresh` 响应头的 `URL=`。
+  - `resolve_soft_redirect()`：相对地址基于当前 URL 解析为绝对地址，只放行 http/https（防 `javascript:` 等危险 scheme）。
+  - 配套 2 个单元测试。
+- `src-tauri/src/config/prfitem.rs`：
+  - 新增 `fetch_remote_with_soft_redirects()`：下载后若检测到软跳转，提取目标地址重新请求，保持同一代理类型 / UA / 证书设置；最多跟随 5 跳，检测自环，超限报错。
+  - `from_url()` 改为调用该函数；Header 元数据（subscription-userinfo / Content-Disposition / update-interval 等）取最终响应的值。
+
+### 验证
+
+- `cargo test` 2 个新单测通过；`cargo check` / dev 启动通过。
+- 端到端模拟：短链 HTML → 提取 `https://8083-..../HKHC.yaml` → 得到 768 字节含 `proxies` 的合法 YAML。
+
+---
+
+## 29. HTTP/HTTPS 代理节点 TLS 解析修复
+
+### 问题
+
+一个无认证的 HTTP 代理节点（实际是 HTTP over TLS，即 HTTPS 代理）在应用中测速全部 502/Error，但同样配置在 v2rayN 中可用。节点通过全局 proxies 覆盖层注入，配置为 `type: http` + server/port，缺 `tls: true`。
+
+### 根因（实测确认）
+
+对节点地址做原始协议探测：
+
+- 纯 HTTP CONNECT → `HTTP/1.0 400 Bad Request: Client sent an HTTP request to an HTTPS server`
+- TLS 包裹后再发 CONNECT → `HTTP/1.0 200 Connection established`
+
+即服务端要求 TLS，但生成的配置里 `type: http` 没有 `tls: true`，mihomo 用明文连 TLS 端口 → 连接被 reset → 测速 502。这与 v2rayN 能用的差异在于 TLS 层处理，不是节点失效或缺认证。
+
+### 修复（`src/utils/uri-parser/http.ts`）
+
+- `URI_HTTP()` 用 `https://` scheme 推断 `tls: true`（`stripUriScheme` 会丢弃 scheme，之前没利用）。
+- 默认端口按 scheme 区分：`https` → 443，`http` → 80（之前统一 443）。
+- 显式 `?tls=false` 等参数仍可覆盖 scheme 推断。
+- 类型 `IProxyHttpConfig` 早有 `tls?` / `sni?` 字段，无需改类型。
+
+### 验证
+
+- 真实解析器输出：`https://host:7137#N` → `{type:http, tls:true}`；`http://...` → 无 tls；`?tls=false` → `tls:false`。
+- 端到端：最小 mihomo 配置给该节点加 `tls: true` 后 delay=2547ms、实际访问 Google http=200、无错误日志（加之前 delay 失败、http=000、connection reset）。
+- `npx tsc --noEmit` 通过。
+
+### 注意
+
+该修复只影响**新导入**的节点。已存在、手写在 yaml/覆盖层里缺 `tls: true` 的 http(s) 节点，需在 Proxies Editor 中编辑该节点补一行 `tls: true`（保存后走 `profile_affects_runtime` 自动刷新运行时生效），或从 `https://` 分享链接重新导入。
+
+---
+
+## 30. 剪贴板导入订阅链接报"未支持的节点协议"
+
+### 问题
+
+把订阅链接（如 `l.meta.ai/?u=...&h=...`）复制到剪贴板，点"从剪贴板导入"时报"剪贴板中未识别到支持的节点协议"。
+
+### 根因（复现确认）
+
+`onImportNodesFromClipboard` 先识别订阅链接，再尝试完整 YAML，最后才按节点 URI 解析；三者都不中才报错。用真实 `js-yaml` 复现三条判定路径：
+
+- 纯订阅链接 → 识别为订阅链接，走远程导入（正常）。
+- `HKHC.yaml` 原文 → 识别为完整配置（`proxyNames=1`，正常）。
+- **链接被文本框折行复制（中间插入 `\n`/空格）** → 旧代码 `getClipboardSubscriptionUrl()` 里 `if (/\s/.test(trimmed)) continue` 直接跳过订阅识别，YAML 与节点 URI 也都不中 → 报错。
+- **复制到的是 HTML 软跳转页内容而非最终 yaml** → 同样三条都不中 → 报错。
+
+即：yaml 文件本身和纯链接都没问题，报错只发生在剪贴板内容不是"干净的纯链接/纯 yaml"时。长链接（本例 213 字符）极易被折行。
+
+### 修复（`src/pages/profiles.tsx`）
+
+`getClipboardSubscriptionUrl()` 增强：
+
+- 去掉 `if (/\s/.test(trimmed)) continue` 的硬跳过。
+- 对每个候选内容，同时检查原文与"去掉全部空白后的 compact 版本"，任一匹配 `^https?://` 且无账号/密码/fragment 即认为是订阅链接。
+- 新增 HTML 软跳转兜底：内容含 `<html`/`<meta`/`document.location`/`location.href` 时，提取其中第一个 http(s) 地址作为订阅链接，走远程导入（与后端软跳转处理形成前端补充）。
+
+### 验证
+
+- 从源码抽取改动后的真实函数编译运行：纯链接 / 中间换行 / 中间空格 / 末尾换行 / HTML 软跳转页 5 种输入全部识别为订阅链接。
+- `npx tsc --noEmit` 通过；`npx vite build` 通过。
+
+### 补充：URL 编码链接同样导致该报错（第二层根因）
+
+用户重试时发现剪贴板里是**整段 URL 编码**的直链：`https%3A%2F%2F8083-...%2FHKHC.yaml`（从浏览器/聊天窗口复制时被编码）。按修复前的逻辑，`^https?://` 匹配不上编码串，且 http 分支没有 `decodeURIComponent`，于是"未支持的节点协议"再次出现。
+
+`src/pages/profiles.tsx` 的 `getClipboardSubscriptionUrl()` 进一步加固：
+
+- 候选集合在"原文 + 去空白版本"基础上，增加逐层 `decodeURIComponent` 后的各版本（最多 4 层，支持双重编码），每层去重。
+- http(s) 分支匹配前先 `replace(/\s+/g, '')` 去掉残留折行空白，返回干净 URL。
+
+验证 8 种输入全部正确：纯直链 / URL 编码 / 编码+换行 / 编码短链 / 双重编码 / `clash://install-config?url=` scheme 均识别为订阅链接；普通文本、带账号密码的 http(s) 节点 URI 不被误判。`tsc --noEmit`、`vite build` 通过。
+
+### 排查要点
+
+剪贴板导入报"未支持的节点协议"时，先看剪贴板**原始字节**（`pbpaste | xxd`）——内容可能是纯链接、折行链接、URL 编码链接、HTML 软跳转页或带前后文字，不同形态对应不同的规范化处理。别只看报错文案就认定是节点协议本身的问题。
+
+---
+
+## 31. 其他协议的同类 TLS / fingerprint 隐患排查
+
+### 背景
+
+HTTP 节点 `https://` scheme 缺 `tls:true`、Trojan `fp=chrome` 误写 `fingerprint` 修复后，逐一审查全部 12 个 URI 解析器，确认哪些协议还有同类隐患。用真实分享链接（esbuild 打包解析器后 node 实测）逐个跑一遍。
+
+### 结论：两类问题的影响范围不同
+
+**第一类「scheme 隐含 TLS 被丢弃」仅 HTTP 协议存在。** 只有 http/https 用 scheme 区分是否走 TLS，`stripUriScheme` 丢弃 scheme 后如果不特意记住就会漏。其他协议的分享链接从不用 scheme 表达 TLS（Trojan/VLESS/VMess 靠 `security=tls`/`tls=tls`，Hysteria/Hysteria2/TUIC/AnyTLS 协议本身强制 TLS），所以不存在这类问题。已在第 29 章修复。
+
+**第二类「浏览器指纹写错字段」在部分协议残留。** 新版 mihomo 中 `client-fingerprint` 表示浏览器 UTLS 指纹（chrome/firefox...），`fingerprint` 表示证书 pinning（hash）。逐协议实测结果：
+
+| 协议 | TLS 识别 | fingerprint 处理 | 状态 |
+|---|---|---|---|
+| HTTP | https scheme + `?tls=` ✓ | 仅 `fingerprint`（pin） | ✓ |
+| SOCKS5 | `?tls=` ✓ | 仅 pin | ✓ |
+| Trojan | security/tls/reality ✓ | 已修（第 27 章） | ✓ |
+| VLESS | security/tls/reality ✓ | `fp`/`client-fingerprint` → 正确字段 | ✓ |
+| **VMess** | `tls:'tls'` ✓ | **实测 `fp=chrome` 被完全丢弃** | ❌ 已修 |
+| **AnyTLS** | 协议强制 TLS | **实测 `fingerprint=chrome` 被当证书 pin** | ❌ 已修 |
+| Hysteria | 协议强制 QUIC/TLS | `fingerprint` 仅作 pin（无 fp 参数） | ✓ |
+| Hysteria2 | 协议强制 QUIC/TLS | `pinSHA256` → fingerprint ✓ | ✓ |
+| TUIC | 协议强制 QUIC/TLS | 无 fp 参数 | ✓ |
+| SS / SSR / WireGuard | 不适用 | 不适用 | ✓ |
+
+### 修复（src/utils/uri-parser/）
+
+- `vmess.ts`：解析 `fp` / `client-fingerprint` → `client-fingerprint`；显式 `fingerprint` 若为浏览器名则同样映射，若是 hash 才写证书 pin；补 `allowInsecure` / `insecure` → `skip-cert-verify`（原先只认 `verify_cert`）。
+- `anytls.ts`：`fingerprint` / `hpkp` 若填的是浏览器名（部分分享链接这么写），改走 `client-fingerprint`，不再误当证书 pin。
+
+### 验证
+
+- 实测修复前后 VMess `fp=chrome`：修复前输出无 `client-fingerprint`，修复后正确输出 `client-fingerprint: chrome`；AnyTLS `fingerprint=chrome` 同理。
+- `npx tsc --noEmit`、`npx vite build` 通过。
+
+### 通用结论
+
+分享链接里凡是带 `fp=` 或 `fingerprint=chrome` 这类浏览器指纹的参数，只有 Trojan/VLESS/VMess/AnyTLS 这几种基于 TCP+TLS 的协议需要关心；Hysteria/Hysteria2/TUIC 是 QUIC 协议，`fingerprint` 语义本就是证书 pin，不受影响。
+
+---
+
+## 32. 为什么同一节点的延迟显示比 v2rayN 高
+
+### 现象
+
+同样的测速 URL（`https://www.google.com/generate_204`），节点页显示的延迟比 v2rayN 高很多。
+
+### 根因：两套测速机制口径不同
+
+应用存在两条测速路径（`src/services/delay.ts`）：
+
+- **runtime 节点**（无 profileUid）：走 mihomo 原生 `delayProxyByName()`，即内核 `/proxies/{name}/delay` API。配置了 `unified-delay: true` 时，内核做两次测试消除建连/握手开销，取第二次结果——口径接近 v2rayN。
+- **订阅/静态配置节点**（带 profileUid，节点页卡片测速走这条）：走自研 `test_proxy_delay` → 后端 `add_test_listeners()` 动态注入一个 mixed listener → `run_proxy_delay_request()` 用 `reqwest::Client` 经 `http://127.0.0.1:{port}` 发 **HEAD 请求**，计时从发起请求开始。
+
+差异点：
+
+1. **自研路径绕过 unified-delay**：每次测速都是全新 TCP + TLS/Reality 握手（实测 `time_appconnect` 高达 1~5 秒），握手耗时全部计入延迟；v2rayN 与内核原生 API 会先建连再测，规避这部分。
+2. **多跳**：reqwest → 本地 listener → 内核 → 节点，比直连多一层本地代理转发。
+3. **HEAD 失败 fallback 到 GET 时计时不重置**：`start` 在 HEAD 之前取，若 HEAD 返回 >=500 或失败，再发 GET，最终 `elapsed_ms` 是两次请求之和。
+4. **瞬时波动大**：同一节点连续测 `time_total` 在 1.4s / 3.0s / 3.5s / 7.3s 之间跳，延迟显示自然忽高忽低。
+
+### 实测对比（HKHC VLESS Reality 节点，同一 URL）
+
+| 测法 | 结果 |
+|---|---|
+| curl HEAD 经 mixed listener（应用口径） | 7.36s / 5.49s / 一次 5s 超时 |
+| curl GET 经 mixed listener | 1.41s / 3.04s / 3.49s |
+| `curl -I -I -I`（复用同一连接三次 HEAD） | 合计 1.36s（约 0.45s/次） |
+| mihomo 原生 delay API（unified-delay） | 358ms / 3774ms（波动大） |
+
+结论：延迟高的主因是**自研 listener 路径把每次新建连接的握手时间算进了延迟**，加上该节点本身链路抖动。这不是配置错误，也不是节点速度真的慢那么多——用浏览器/内核原生 API 测会明显更低。
+
+### 可能的改进方向（未实施）
+
+- 让自研路径也做"预热 + 二次测量"：第一次请求建连丢弃，第二次计时，与 unified-delay 对齐。
+- 或复用 reqwest Client（当前每个节点测速都新建 Client 和 listener），避免每次握手。
+- 或统一走内核原生 delay API，但需要先解决静态配置节点不在 runtime 里的问题（这正是当初引入 listener 方案的原因）。
+
+---
+
+## 33. 修复：节点页延迟比 v2rayN 高（自研测速路径握手开销计入延迟）
+
+### 承接第 32 章
+
+第 32 章只分析原因未改代码。用户反馈"测试再多次也还是这样"，确认不是偶发抖动而是机制问题，遂实施修复。
+
+### 修复（`src-tauri/src/feat/clash.rs` 的 `run_proxy_delay_request()`）
+
+核心思路：让自研测速对齐 v2rayN / mihomo `unified-delay` 的口径——**建连握手不计入延迟，只计时已建立连接上的往返**。
+
+1. **预热建连**：正式计时前，先用同一个 `reqwest::Client` 发一次 HEAD（同 method 最大化 keep-alive 复用），消费响应体使连接归还池。
+2. **计时复用**：随后再发 HEAD 计时，命中预热连接，跳过 TCP + TLS/Reality 握手。
+3. **预热失败不终止**：预热无论超时还是报错都只记 debug 日志，继续走正式计时（大不了重新握手），不再 `bail!` 直接判定"测速失败"——实测该节点链路抖动时预热约 50% 概率超时，若直接失败会误报。
+4. **HEAD→GET fallback 重新计时**：原代码 `start` 在 HEAD 之前取，HEAD 失败后 fallback GET 最终 `elapsed` 是两次请求之和；现在 fallback 前重置 `start`。
+
+### 为什么不用全局共享 Client
+
+测速端口由 `get_free_local_port()` 动态分配，每次测速的 proxy 地址都不同，`reqwest` 连接池按 proxy 目标隔离，全局 Client 无法跨测速复用。因此"单次测速内预热+复用"是该架构下最优解。
+
+### 实测验证（临时内核 + HKHC VLESS Reality 节点，真实 reqwest Client）
+
+| 口径 | 结果 |
+|---|---|
+| 改动前：每次新建 Client 直接计时 | 5861ms / 2779ms / 超时 / 15193ms |
+| 改动后：预热（不计）+ 计时复用 | 预热 6483ms → **计时 339ms**；预热 11145ms → **计时 369ms** |
+
+计时从 3~15 秒降到约 0.3 秒，与 v2rayN 量级一致。预热成功率受节点链路抖动影响，但预热失败已改为降级而非失败。
+
+### 验证
+
+- `cargo check -p clash-ultra` 通过（全 workspace `cargo check` 会因 `service_integration_driver` 的 `standalone` feature gate 报无关错误，用 `-p` 规避）。
+- 临时验证 example 用毕已删除。
+
+---
+
+## 34. 修复：编辑节点加的节点在非当前订阅节点页不显示
+
+### 现象
+
+用户在订阅卡片「编辑节点」里给某个**非当前订阅**（本例 Rkjc4YTCzzNb / HKHC.yaml，通过 proxies 增强层 `pcWeZ6hU96O7.yaml` 的 prepend）加了一个 HTTP bringyour 节点。编辑节点面板能看到，但节点页该订阅 Tab 里没有这个节点。用户确认是重新编译运行后发现的（既有配置触发）。
+
+### 根因（真实逻辑复现确认）
+
+- 编辑节点面板 `proxies-editor-viewer.tsx` 只取 `yaml.load(data)?.proxies` → 增强层的节点能看到。
+- 节点页非当前订阅走静态解析 `loadProfileGroups()` → `parseProfileGroups()`，**只渲染 `proxy-groups` 里引用的节点**，用 `proxyMap` 把组里的节点名映射成节点项。
+- 新加的节点只在 `proxies`（增强层）里，**没有被任何 proxy-group 引用** → 节点页解析结果里完全没有它。
+- 正常纯节点/无规则订阅有 `applyDefaultRuleTemplateForDisplay` 生成默认"节点选择"组兜底，但该订阅**有 rules + 有 proxy-groups**，第 197 行 `if (hasRules && !placeholder) return parsed` 直接返回，不生成兜底组 → 孤儿节点漏掉。
+
+复现输出：增强层后节点 = [bringyour, HKHC-VLESS-1000G]，proxy-groups 引用 = [HKHC-VLESS-1000G, DIRECT]，bringyour 未被引用的组 → 节点页不显示。
+
+### 修复（`src/pages/proxies.tsx` 的 `parseProfileGroups()`）
+
+解析出 groups 后，统计所有组引用的节点名；把在 `proxies` 里但未被任何组引用的「孤儿节点」补进第一个 `select`/`Selector` 组；若没有 select 组则新建一个「节点选择」组收纳。
+
+- 只影响节点页静态展示，不改订阅文件、不改内核配置。
+- 该订阅将来被激活/绑端口代理时，后端仍按自身逻辑注入节点——本次修复只解决"节点页可见可选"。
+
+### 验证
+
+- 真实逻辑复现：修复前 bringyour 不在任何组；修复后出现在 `HKHC-Proxy` 组（3 个节点）。
+- `npx tsc --noEmit`、`npx vite build` 通过。
+
+### 补充：双模式 / 默认规则 / local / 带不带规则的全场景验证
+
+第 34 章修复只针对"带 rules + 自带组 + 增强层孤儿节点"一种情况。为确认不遗漏、不回归，用源码原样函数 + 真实默认规则模板跑遍 12 种组合：
+
+| 场景 | 关键路径 | 结果 |
+|---|---|---|
+| 带 rules + 自带组 + 增强层孤儿 | 直接返回自带组 → 孤儿补正 | ✔ 孤儿进组 |
+| 无 rules（默认规则模式）+ 增强层节点 | 模板 `__ALL_PROXIES__` 展开 → 无孤儿 | ✔ 不误触发 |
+| 双模式边车（仅 proxies，无组无 rules） | 模板兜底生成组 | ✔ 全部节点可见 |
+| 双模式边车 + 增强层节点 | 模板展开含增强层 | ✔ 不误触发 |
+| 带 rules + 自带组无孤儿 | 直接返回 | ✔ 不重复添加（回归） |
+| local 带 rules 单组占位（MATCH,节点选择） | 识破占位 → 模板展开 | ✔ |
+| 带 rules + url-test 组 + 孤儿 | 补进 select 组而非 url-test | ✔ |
+| 空配置 | proxyMap 空 | ✔ 不崩溃 |
+| 增强层 delete 组引用的节点 | 幽灵节点保留占位 | ✔ |
+| 仅 url-test 组 + 孤儿 | 无 select 组 → 新建"节点选择" | ✔ |
+| 自定义 default_rule_template | 模板展开 | ✔ |
+| 增强层节点重名 | proxyMap 去重 | ✔ 不重复 |
+
+**12/12 通过。** 关键结论：
+
+1. 孤儿补正只在"带 rules + 自带 proxy-groups"路径下真正生效——其他情况要么模板 `__ALL_PROXIES__` 已覆盖全部节点（无孤儿），要么 `hasRules=false` 走模板兜底。
+2. 默认规则模板的多个组（节点选择/自动选择/故障转移）都引用 `__ALL_PROXIES__`，节点出现在多个组是**正常 UI 结构**，不是 bug；断言应按"每节点至少在一组且组内无重复"检验，不能全局去重。
+3. 组引用但 proxies 里不存在的节点（proxy-providers / 脚本生成 / 被 delete）由 `toProxyItem({name})` 保留占位，是既有设计，孤儿补正的 `referenced` 集合已包含这些名字，不会误追加。
+
+### 验证方法
+
+从源码原样抽取 `applySequenceLayer` / `expandStringList` / `applyDefaultRuleTemplateForDisplay` / `parseProfileGroups` 等纯函数，配合真实 `UNIVERSAL_RECOMMENDED_RULE_TEMPLATE` 和 js-yaml，esbuild 打包后 node 运行，构造 12 种配置组合断言。`tsc --noEmit`、`vite build` 均通过。本次为验证，未改代码。
+
+---
+
+## 第 35 章：延迟测试路径统一到内核原生 API + "延迟高/超时"根因定位（测速 URL 与节点链路）
+
+### 背景
+用户反馈"之前测延迟的问题还是没有解决"，要求换 HKHC-Proxy 下的 http 节点测试。
+
+### 代码改动：Rust 后端测速改用内核原生 delay API
+- 文件：`src-tauri/src/feat/clash.rs`
+- 原状：`test_proxy_delay_batch`（profileUid 分支，即节点页静态/非激活订阅节点测速）走自研路径——临时 mixed listener + reqwest HEAD/GET。每次新建 TCP+TLS 握手，绕过内核 `unified-delay`，且 listener 频繁 reload 运行时配置会和测速入口互相干扰（前端 `delay.ts` 注释里已记录该历史教训）。
+- 改动：新增 `run_core_delay_request(target_name, url, timeout)`，直接调用 `handle::Handle::mihomo().delay_proxy_by_name(target_name, url, timeout_ms)`：
+  - 与 runtime 节点、v2rayN 同口径（内核 `unified-delay` 连测两次取第二次，握手不计入延迟）
+  - 静态/非激活订阅节点已由 `add_test_listeners` 以临时名 `__ultra_test_proxy_*` 注入内核，可直接被测
+  - `delay == 0` 视为超时并 bail；`cargo check -p clash-ultra` 通过，无残留 `run_proxy_delay_request` 引用。
+- 效果：Rust 后端与前端无 profileUid 分支（本就走内核 API）口径统一。
+
+### 决定性排查：真正让"延迟高/Error"的是测速 URL + 节点链路，不是测速实现
+用独立 mihomo 实例（sidecar 二进制 `target/debug/ultra-mihomo`）+ 真实节点配置，通过内核 delay API 实测：
+
+| 节点 | `http://cp.cloudflare.com/generate_204` | `https://www.google.com/generate_204` |
+|---|---|---|
+| BY-HTTP（bringyour，tls:true） | 447ms / 849ms（通） | Timeout |
+| HKHC-VLESS（Reality，server 162.141.137.164:24443） | Timeout | Timeout |
+
+证据链：
+1. 用户 `ultra.yaml` 配置 `default_latency_test: https://www.google.com/generate_204`，前端 `proxy-head.tsx` 用它作为节点页测速 URL 并 `delayManager.setUrl`。
+2. sidecar 日志：`dial tcp 162.141.137.164:24443: i/o timeout`；Python socket 直连该 IP 的 24443 和 443 均超时——VLESS 节点服务器本身不可达，任何 URL/实现都救不了。
+3. bringyour http 节点：DNS→65.49.70.70，TCP 时通时断、TLS 握手超时；但用 cloudflare URL 经内核 delay API 能测出 447ms/849ms，用 google URL 必 Timeout。
+4. 应用日志历史：`delay test success ... delay=2824ms, url=http://cp.cloudflare.com/generate_204`（旧默认值能出结果）；改用 google URL 后全是 `failed to request delay test url: https://www.google.com/generate_204`。
+
+### 结论修正（同日，推翻上面的"URL 不对"结论）
+用户指出：bringyour 是挂在 HKHC.yaml 订阅下的节点（`proxies: pcWeZ6hU96O7` 增强层），在 v2rayN 用**同一个** `https://www.google.com/generate_204` 反复测都通，且在应用里实际使用该节点能正常上网——所以 URL 不是原因。重新排查：
+
+- 配置核对：v2rayN 数据库该节点 = protocol http + TLS + fingerprint chrome + allowInsecure false；我们的 YAML = `type: http` + `tls: true`（增强层），早前已修 tls。两边配置实质一致，DNS 稳定（65.49.70.70），排除配置/DNS/URL 差异。
+- 内核 delay API 交叉实测（连续 10 次，同一节点同一 google URL）：成功 4 次（252/280/701/277ms）、超时 6 次；失败与成功交替出现。
+- 对照组：
+  - 关闭 `unified-delay`：8 次里 7 次通（2018/3394/5401/6889/1390/2161/3602ms）——说明 unified-delay 的"连测取第二次"会放大失败率。
+  - 带/不带 `client-fingerprint: chrome`：同窗口交替测试成功率均约 50%，指纹不是决定因素。
+  - 原始 socket 全新 TCP+TLS：8 次仅 3 次成功——P2P 入口本身时通时断。
+  - **v2rayN 自己的 xray 内核 + 它自己生成的配置**：10 次里成功 7 次，失败 3 次且同样 12s 超时；成功耗时 1.8~7.2s。
+
+### 最终定性
+- bringyour 是 P2P 动态入口节点，服务端本身 ~50-70% 成功率，v2rayN 也会失败，不是本应用 bug，也不是测速 URL/实现的问题。
+- 口径差异：mihomo 内核 delay API 成功时返回 240~280ms（仅连接/握手口径），但经该节点端到端 GET google generate_204 实际要 2~7 秒；用户感知的"延迟高/超时"来自 P2P 链路波动 + 请求真的慢。
+- 应用侧代码改动仅保留"测速统一走内核原生 delay API"（口径与 runtime 节点一致，去掉 listener reload 干扰），`cargo check -p clash-ultra` 通过。
+- 未改测速 URL（用户显式配置）、未加历史值保留（v2rayN 失败也覆盖，用户已纠正）。
+
+---
+
+## 第 36 章：搬入 v2rayN 内置延迟/测速链接，统一为下拉框选择
+
+### 需求
+把 v2rayN 自带的延迟测试链接和测速链接搬过来，两者做成一样的下拉框可选；去掉中文标签前的"默认"二字；选择哪个链接，保存后就用哪个测试。
+
+### v2rayN 内置链接来源
+从 v2rayN 7.16.6 程序集（UTF-16LE 字符串）提取：
+- 延迟测试（SpeedPingTestUrl 选项）：`https://www.google.com/generate_204`、`https://www.gstatic.com/generate_204`、`https://www.youtube.com/generate_204`、`https://www.googlevideo.com/generate_204`
+- 测速（SpeedTestUrl 选项）：cloudflare `__down?bytes=` 10000000 / 50000000 / 99999999；cachefly `1mb/10mb/50mb/100mb.test`
+
+### 实现
+- `src/components/setting/mods/misc-viewer.tsx`：
+  - 新增 `LATENCY_TEST_PRESETS`（4 项）与 `SPEED_TEST_PRESETS`（7 项，替换原 recommended/cloudflare/cachefly/ovh）。
+  - 延迟测试从纯文本框改为「下拉框（Select）+ 文本框」结构，与测速预设下拉框使用完全相同的 Select 样式和宽度（250px）。
+  - 下拉选中预设 → URL 写入 `values.defaultLatencyTest` / `values.defaultSpeedTest`；选 `custom` 不改动值，可在下方文本框手填。
+  - 新增 `getLatencyTestPresetValue()`，使当前值匹配预设时下拉框正确回显，否则回显 `custom`。
+  - onSave 仍写 `default_latency_test` / `default_speed_test`，链路不变：延迟由 `proxy-head.tsx` 读取后 `delayManager.setUrl`；测速由 Rust `resolve_speed_test_urls()` 读取。保存即用所选链接。
+- i18n：13 个语言文件 `defaultLatencyTest`/`defaultSpeedTest` 标签去掉"默认"含义（中文→"测试链接"/"测速链接"）；新增 `defaultLatencyTestUrl`；`options.latencyTestPreset`（custom/google/gstatic/youtube/googlevideo）与 `options.speedTestPreset`（custom/cloudflare10/50/99/cachefly1/10/50/100）。运行 `npm run i18n:types` 重新生成 `src/types/generated/i18n-keys.ts`、`i18n-resources.ts`。
+- 因 i18n 使用强类型 key，下拉框 MenuItem 用字面量 key 显式列出，不用动态模板字符串。
+
+### 验证
+- `npx tsc --noEmit` 通过；`npx vite build --outDir /tmp/clash-ultra-build-check` 通过。
+- 保存链路复核：下拉→values→onSave→verge config→`default_latency_test`/`default_speed_test`→前端测速 URL / 后端测速 URL，贯通。
+
+---
+
+## 第 37 章：四个测速设置项标题定稿 + 默认预设链接
+
+### 需求
+标题定为「测试链接预设」「测试链接地址」「测速链接预设」「测速链接地址」；默认预设测试链接 `https://www.google.com/generate_204`，默认预设测速链接 `https://cachefly.cachefly.net/10mb.test`。
+
+### 实现
+- i18n（13 个语言）：`defaultLatencyTest`→测试链接预设 / Latency Test Preset；`defaultLatencyTestUrl`→测试链接地址 / Latency Test URL；`defaultSpeedTestPreset`→测速链接预设 / Speed Test Preset；`defaultSpeedTest`→测速链接地址 / Speed Test URL。重跑 `npm run i18n:types`（853 keys）。
+- `src/components/setting/mods/misc-viewer.tsx`：state 初始值与 `open()` 中的空值回退分别改为 `LATENCY_TEST_PRESETS.google` / `SPEED_TEST_PRESETS.cachefly10`（初始值用 `as string` 避免 as const 字面量类型收窄 state）；测速地址文本框 placeholder 改为 `https://cachefly.cachefly.net/10mb.test`。
+- 兜底 URL 统一：
+  - `src/components/proxy/proxy-head.tsx`、`src/services/cmds.ts`、`src/services/delay.ts`、`src/components/profile/groups-editor-viewer.tsx`：延迟测试兜底从 `http://cp.cloudflare.com/generate_204` 改为 `https://www.google.com/generate_204`。
+  - `src-tauri/src/feat/clash.rs`：`test_proxy_delay_batch` 的 URL 兜底同步改为 google；`DEFAULT_SPEED_TEST_URLS` 由 cloudflare50/cachefly20/ovh 三项改为单项 `https://cachefly.cachefly.net/10mb.test`。
+- 保存链路不变：下拉选中写 `values` → onSave 写 `default_latency_test` / `default_speed_test` → 前端 `proxy-head.tsx` / 后端 `resolve_speed_test_urls()` 读取。配置为空时上述兜底生效。
+
+### 验证
+- `npx tsc --noEmit` 通过；`npx vite build` 通过；`cargo check -p clash-ultra` 通过。
+
+---
+
+## 第 38 章：节点页多选高亮对齐单选样式（去掉左侧指示条）
+
+### 需求
+节点页多选节点的选中反馈不明显；要求背景色与单选节点完全一致，但不显示单选特有的左侧竖条效果。多选主要用于右键批量菜单操作。
+
+### 实现
+- `src/components/proxy/proxy-item.tsx`、`src/components/proxy/proxy-item-mini.tsx`：
+  - 删除 multiSelected 分支注入的 `width: calc(100% + 3px)` / `marginLeft: -3px` / `borderLeft: 3px solid` / `boxShadow: inset 0 0 0 1px`。
+  - `backgroundColor` 由多选的 0.16 / 0.36 改为与单选 `&.Mui-selected` 相同的 0.15 / 0.35（light / dark）。
+- `src/pages/_layout/hooks/use-custom-theme.ts`：
+  - 默认主题 light / dark 的选中规则组仍包含 `[data-multi-selected="true"]` 以保证背景色一致；在其后追加高优先级覆盖规则，把多选的 `box-shadow` 去掉 `inset 4px 0 0 #12afa0` / `#5ce3d2` 左侧竖条，保留其余阴影。
+  - 删除 4 处 `data-multi-selected="true"]::before` 选择器（通用 preset / cyberpunk / manga / glass），使预设主题左侧竖条伪元素不再作用于多选节点；`::after`（ACTIVE 文字/扫光）保留。
+- 用户当前配置为 `theme_preset: default` + `theme_mode: dark`，对应新增的 dark 覆盖规则。
+
+### 验证
+`npx tsc --noEmit` 与 `npx vite build` 均通过。
+
+---
+
+## 第 39 章：Shift/Ctrl 多选高亮不显示的真正根因（CSS 特异性）
+
+### 现象
+第 38 章改完背景色与左侧条后，用户仍反馈"还是不行"。明确场景是用 Shift/Ctrl 多选节点时高亮看不出来。
+
+### 根因
+链路本身正确：`proxy-item onClick` 检测 ctrl/meta/shift → `onToggleMultiSelect` → `proxy-render` → `proxy-groups.toggleNodeSelection` → `selectedNodeNames` → `isNodeMultiSelected` → `multiSelected` prop → `data-multi-selected` 属性 + sx 背景。
+
+问题出在 CSS 特异性：
+- MUI `ListItemButton` 内置 `&:hover { backgroundColor: palette.action.hover }`（特异性 0,2,0）。
+- 单选节点带 `.Mui-selected` class，sx 里用 `&.Mui-selected { bgcolor }`（0,2,0），与 hover 同权重且写在后面，稳定显示。
+- 多选节点无 `.Mui-selected` class，之前只靠顶层 `backgroundColor: alpha(0.15/0.35)`（0,1,0）。Shift/Ctrl 点击时鼠标正停在节点上，命中 hover 态，0,1,0 的背景被 0,2,0 的 hover 灰色覆盖 → 高亮消失 → 视觉上"不明显"。
+- 所以之前调颜色小数（0.16→0.15）、删 borderLeft、改主题 CSS 常量都无效：要么权重不够，要么 default 主题（isDefaultDesign=true）根本不注入那些常量。
+
+### 实现
+`src/components/proxy/proxy-item.tsx`、`src/components/proxy/proxy-item-mini.tsx`：多选分支从顶层 `backgroundColor` 改为高特异性规则：
+
+```ts
+...(multiSelected
+  ? {
+      '&&, &&:hover, &&.Mui-focusVisible': {
+        backgroundColor: `${mode === 'light'
+          ? alpha(primary.main, 0.15)
+          : alpha(primary.main, 0.35)} !important`,
+      },
+    }
+  : { backgroundColor: bgcolor }),
+```
+
+`&&`（0,2,0）+ `!important` 压过 MUI 的 hover；同时覆盖 hover 与 focusVisible，保证鼠标停留、键盘聚焦时高亮都在。左侧条仅保留在单选 `&.Mui-selected`，多选依旧没有。
+
+### 验证
+- `npx tsc --noEmit` 通过；`pnpm run web:build` 通过。
+- 构建产物中确认规则已打包：`"&&, &&:hover, &&.Mui-focusVisible":{backgroundColor:\`... !important\`}`。
+- dev server 干净重启（旧 3300 残留进程清理后），Vite HMR 已加载最新代码。
+
+### 教训
+MUI 组件（ListItemButton / ButtonBase 等）自带 `:hover` / `.Mui-selected` 背景，特异性 0,2,0。用 sx 顶层单 class 背景（0,1,0）表达"自定义选中态"会被 hover 冲掉。表达选中/高亮态要用高特异性并加 `!important`，且要同时覆盖 `:hover`。调颜色值、改未注入的主题 CSS 常量都解决不了特异性问题。
+
+## 第 40 章：多选高亮仍不显示——真正的压制者是全局 `--ultra-surface` 规则（CDP 实测定案）
+
+### 现象
+第 39 章把多选背景提到 `&&`（0,2,0）+ `!important` 后，用户第三次反馈"还是不行"。
+
+### 决定性验证（Chrome DevTools Protocol）
+前几次都靠读代码推理，方向反复出错。这次用 CDP 无头 Chrome 打开 dev 页面，动态 import 页面里 Vite 已加载的真实 React / MUI 模块，按源码原样挂载 `ListItemButton`（default + dark 主题），读 `getComputedStyle`：
+- `&&` 方案：MULTI 卡片 background = `rgba(21, 28, 26, 0.82)`，与 NORMAL **完全相同**——高亮根本没生效。
+- 列出匹配该元素的全部背景规则，找到压制者：
+  ```css
+  html:not([data-ultra-theme-preset]) .proxy-node-card {
+    border-color: var(--ultra-border) !important;
+    background: var(--ultra-surface) !important;
+    box-shadow: none !important;
+  }
+  ```
+- 特异性计算：这条 = (0,2,1)（`:not` 内属性选择器 + `.proxy-node-card` 两个类 + `html` 一个元素）；我之前用的 `&&` = (0,2,0)。**少一个元素选择器，`!important` 同上时 (0,2,1) 胜出**，所以全局 `var(--ultra-surface)` 覆盖了多选背景。这也解释了为什么 hover 灰色、调颜色值、改主题 CSS 常量都无效——真正的压制者是这条运行时注入的全局规则（不在源码字符串里，来自主题运行时样式）。
+
+### 实现
+`src/components/proxy/proxy-item.tsx`、`src/components/proxy/proxy-item-mini.tsx`：把选择器从 `&&` 提到 `&&&`（0,3,0），超过 (0,2,1)：
+```ts
+'&&&, &&&:hover, &&&.Mui-focusVisible': {
+  backgroundColor: `${alpha(primary.main, mode === 'light' ? 0.15 : 0.35)} !important`,
+},
+```
+左侧条仍只保留在单选 `&.Mui-selected`，多选没有。
+
+### 验证（同一 CDP 实验台复测）
+- `&&&` 方案：MULTI 卡片 background = `rgba(18, 175, 160, 0.35)`（高亮生效），`borderLeft: 0px none`、`boxShadow: none`（无左侧条）；NORMAL 保持 `rgba(21, 28, 26, 0.82)`。
+- `npx tsc --noEmit`、`pnpm run web:build` 通过。
+
+### 教训
+1. 特异性必须数准：`html:not([x]) .cls` 是 (0,2,1)，不是 (0,2,0)；`&&` 只有 (0,2,0)，盖不住它，`&&&`（0,3,0）才可以。
+2. `background` 简写会连带设 `background-color`；覆盖时要用同级或更高特异性 + `!important`。
+3. 样式反复改不好时，别再靠读代码猜——用 CDP 实测 `getComputedStyle` + 列出匹配规则（`CSSStyleDeclaration`/`document.styleSheets`），一条命令就能定位真正压制者。运行时注入的全局 CSS 可能不在源码字符串里，光 grep 源码找不到。
+
+---
+
+## 第 41 章：多选高亮有颜色但与单选颜色不一致（颜色源未统一）
+
+### 现象
+第 40 章用 `&&&` 让多选高亮生效后，用户反馈"有颜色了，但是和选择的第一个节点的颜色不一样"。
+
+### 实测定位（CDP）
+用 CDP 挂载真实 MUI `ListItemButton`（default+dark），对比单选（`.Mui-selected`）与多选（`data-multi-selected`）节点计算样式：
+- 单选背景：`rgba(127, 166, 242, 0.14)`，来源规则 `.proxy-node-card.Mui-selected, [data-selected='true'] { background: var(--ultra-primary-soft) !important }`
+- 多选背景：`rgba(18, 175, 160, 0.35)`，来源是 sx 里硬编码的 `alpha(primary.main, 0.35)`
+
+根因：单选走的是设计系统颜色变量 `--ultra-primary-soft`，多选走的是硬编码 alpha——两者根本不是同一个颜色源。而且真正压制节点卡片样式的全局 CSS 在 `src/assets/styles/design-system.scss`（第 432-451 行），不是之前一直在改的 `use-custom-theme.ts`。
+
+### 实现
+`src/components/proxy/proxy-item.tsx`、`proxy-item-mini.tsx`：多选背景改用与单选同源的设计系统变量，保留 `&&&` 高特异性与 fallback：
+```ts
+'&&&, &&&:hover, &&&.Mui-focusVisible': {
+  backgroundColor:
+    'var(--ultra-primary-soft, ' +
+    (mode === 'light' ? alpha(primary.main, 0.15) : alpha(primary.main, 0.35)) +
+    ') !important',
+},
+```
+- default 主题：`--ultra-primary-soft` 由 `applyDefaultDesignTokens` 按 light/dark 注入（design-system.ts:104），多选与单选天然同色。
+- 其他 preset 主题：use-custom-theme.ts 里 `html[data-ultra-theme-preset] .proxy-node-card[data-multi-selected]` 已把多选/单选合并设成同色，特异性更高会覆盖 sx，不受影响。
+- fallback 保证变量缺失时仍有合理高亮。
+
+### 验证（CDP 复测）
+- 单选：`rgba(127, 166, 242, 0.14)` + 左侧条（`inset 3px` + `border-left 3px`）——保持原样。
+- 多选：`rgba(127, 166, 242, 0.14)` + 无左侧条（`boxShadow:none`、`borderLeft:0px none`）——颜色与单选一致，无左侧条。
+- `npx tsc --noEmit`、`pnpm run web:build` 通过。
+
+### 教训
+"自定义选中态"要和用户已有的选中态视觉一致时，不要自己硬编码颜色值，要找到并**复用同一个颜色源**（此处是 CSS 变量 `--ultra-primary-soft`）。全局样式压制可能来自多个文件（这里真正的压制者是 `design-system.scss`，而非 `use-custom-theme.ts`），定位时先用 CDP 列出匹配元素的全部 CSS 规则及其来源，别在错误的文件里反复改。
+
+---
+
+## 第 42 章：节点排序新增"按速度排序"
+
+### 需求
+节点页顶部的排序按钮（原本 默认→延迟→名称 三态循环）增加"按速度排序"，测速后可按下载速度排列节点。
+
+### 实现
+排序类型 `ProxySortType` 从 `0|1|2` 扩展为 `0|1|2|3`（3=speed），保持 1=延迟、2=名称 不变以兼容已持久化状态。
+
+`src/components/proxy/use-filter-sort.ts`：
+- 导入 `speedManager`；`sortProxies` 增加 `sortType === 3` 分支，按 `speedManager.getSpeedUpdate(name, group)?.speedBps` 降序。
+- 分类：`[0,-speed]` 有效速度降序 → `[1,0]` 测试中(-2) → `[2,0]` 未测/-1/缓存过期 → `[3,0]` 失败(-3)；同类内按名称稳定排序。
+
+`src/components/proxy/proxy-head.tsx`：
+- 排序按钮循环 `%3` → `%4`，图标 0=Sort/1=AccessTime/2=SortByAlpha/3=Speed(SpeedRounded)。
+- title 数组增加 `sortSpeed`。
+
+响应式重排（速度数据不在 React state，测完需主动触发）：
+- 主页面 `proxy-groups.tsx`：批量测速 `handleCheckSpeed` 完成后，若 `sortType===3` 则重设 sortType 触发 renderList 重算（照搬延迟测速的 `finally` 重排模式）。
+- 端口页 `src/pages/ports.tsx`：该页复用 ProxyHead 但有独立排序。`PortProxySortType` 删除、改用 `ProxySortType`；排序函数加 speed 分支；`checkPortProxyGroupSpeed` 加 `onDone` 回调，两处调用（portProxy/chainGroup）分别重设各自 headState 触发重排。
+
+i18n：13 语言 `proxies.json` 增加 `sortSpeed` 键（默认/延迟/名称/速度四个提示），重跑 `npm run i18n:types`（854 keys）。
+
+### 验证
+- `npx tsc --noEmit`、`pnpm run web:build` 通过。
+- 排序算法单元验证：有效速度降序(A 5MB>B 1MB) → 测试中 → 未测 → 失败，结果符合预期。
+- dev server HMR 已加载最新代码。
+
+### 说明
+单节点测速（`proxy-item` 的 onSpeed）完成后不主动触发整表重排，仅"测速"按钮的批量测速完成后重排；如需单节点测速也即时重排，可后续加 group listener（speedManager 目前无此机制）。
+
+---
+
+## 第 43 章：补齐单节点测速后速度排序自动重排
+
+### 背景
+第 42 章速度排序仅在"测速"按钮的批量测速完成后重排（`handleCheckSpeed` 里重设 sortType）。单节点测速（`proxy-item` 的 onSpeed）走 `speedManager.checkSpeed`，不经过该链路，速度更新后列表不重排。
+
+### 实现
+`src/services/speed.ts` 照搬 delayManager 的分组通知机制：
+- 新增 `groupListenerMap` / `globalListeners` / `pendingGroupUpdates` / `groupFlushScheduled`。
+- `scheduleOnNextFrame` + `scheduleGroupFlush` 用下一帧合并同一批 setSpeed 通知（单节点测速、批量测速都收敛为一次）。
+- `setSpeed` 末尾调用 `queueGroupNotification(group)`。
+- 提供 `setGroupListener/removeGroupListener`（按 group）与 `addGlobalListener/removeGlobalListener`（全局，供复合 key 场景）。
+
+订阅方：
+- 主页面 `proxy-groups.tsx`：从 renderList 提取 group name 列表（稳定 key），为每个 group 订阅 speed listener，回调里 `getGroupHeadState(group)?.sortType === 3` 时重设 sortType 触发重排。effect 依赖稳定的 group key、getGroupHeadState、onHeadState（setHeadState 为 useCallback([])）。
+- 端口页 `ports.tsx`：headState key 是复合 key（`${portProxyKey}:${name}`），不便按 group 订阅，改用全局 listener；用 ref 追踪最新 portProxy/chainGroup 两套 headStates，回调里遍历所有 `sortType === 3` 的 key 重设。
+
+### 验证
+- `npx tsc --noEmit`、`pnpm run web:build` 通过。
+- 通知节流机制与 delayManager 完全同构，批量测速多节点 setSpeed 合并为一次重排。
+
+### 说明
+延迟排序仍未接入实时 group 通知（useFilterSort hook 未使用，延迟只在批量测速完成后重排），速度排序目前比延迟排序多了"单节点测速即时重排"能力，属增强，不影响既有行为。
+
+---
+
+## 第 44 章：编辑节点弹窗增加"单节点编辑"操作
+
+### 需求
+编辑节点弹窗（proxies-editor-viewer）里每个节点原本只有删除/恢复按钮，增加编辑按钮；点击后用**单节点 YAML 可视化编辑**（Monaco），保存后**直接改原节点**（按所在序列替换，不做增量替换，原节点改动仅当前会话有效）。
+
+### 数据流背景
+该弹窗管理两份数据：
+- `proxyList`：订阅原始节点（`readProfileFile(profileUid)` 读取，不写入增量配置，仅内存）。
+- `prependSeq`/`appendSeq`/`deleteSeq`：增量配置，经序列化 effect dump 成 `currData`，保存时写回 `property` 文件；另有重载 effect 在 `currData`/`visualization` 变化时从 currData load 回三个序列。
+
+### 实现
+新建 `src/components/profile/proxy-yaml-editor.tsx`：Dialog + Monaco（language=yaml），`open` 时 `yaml.dump(proxy,{forceQuotes:true})` 初始化，`handleSave` 用 `yaml.load` 解析并校验 `name`/`type` 非空，回调 `onSave(proxy)`。校验失败提示 `profiles.modals.proxiesEditor.invalidNode`。
+
+`src/components/profile/proxy-item.tsx`：Props 增加可选 `onEdit`，传入时渲染 `EditRounded` 图标按钮（在删除按钮左侧）。三处复用该组件，只有主编辑器传 `onEdit`。
+
+`src/components/profile/proxies-editor-viewer.tsx`：
+- 新增 `EditingProxy { source: 'prepend'|'original'|'append'; oldName: string; proxy }` state；用 `oldName` 而非 index 定位（因列表经过搜索过滤，filtered 索引与原数组索引不一致）。
+- `renderItem` 三处（prepend/original/append）传 `onEdit` 记录 source + oldName + proxy。
+- `handleEditSave(updated)`：按 `oldName` 在对应序列 `map` 替换；若编辑的是已删除(original)节点且改名，同步 `deleteSeq` 里的名字。返回 Fragment 包裹主 Dialog 与 `ProxyYamlEditor`。
+- 编辑 original 节点只改 `proxyList`（内存），不落增量配置；编辑 prepend/append 节点经既有序列化 effect 自动写回 currData。
+
+i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNode`，重跑 `npm run i18n:types`（855 keys）。
+
+### 验证
+- `tsc --noEmit`、`web:build` 通过；dev server HMR 已加载新模块（HTTP 200）。
+- Node 验证核心逻辑：YAML dump/load 往返保真（含 tls/skip-cert-verify/client-fingerprint 等字段）PASS；按名替换（含改名）PASS；delete 列表改名同步 PASS；缺 name/type 校验拒绝 PASS。
+- 纯浏览器 CDP 无法覆盖编辑弹窗（依赖 Tauri IPC 读取配置文件，且 Vite 对未加载源码模块返回 SPA fallback），故核心逻辑用 Node 验证。
+
+### 说明
+编辑改名后 prepend/append 的拖拽 id 与 React key 变化会重新挂载，可接受。若编辑时改成与已有节点重名，现有逻辑未做重名校验（与添加节点去重策略不同），属边界情况。
+
+---
+
+## 第 45 章：延迟测试 Timeout / Error 显示判定统一
+
+### 问题
+同一节点测速失败，订阅静态节点走后端 `bail!("delay test timed out ...")`，运行时节点走前端 `Promise.race` 超时写 0，两条路径写入的 delay 值不同，导致有时显示 Timeout、有时显示 Error，用户看到的结果不一致。
+
+### 实现
+`src/services/delay.ts`：
+- 新增 `isTimeoutError(error)`，识别字符串、`Error` 与 `{ message }` 对象里的 `timeout` / `timed out`。
+- 单节点测速、批量整体失败、批量单节点异常、订阅静态节点批量结果中带 `error` 的项：命中超时错误一律写 `delay = 0`（显示 `Timeout`），其余写 `1e6`（显示 `Error`）。
+- 显示判定集中在一处：
+  ```ts
+  if (delay === -1) return '-'
+  if (delay === -2) return 'testing'
+  if (delay === 0 || (delay >= timeout && delay <= 1e5)) return 'Timeout'
+  if (delay > 1e5) return 'Error'
+  return `${delay}`
+  ```
+- 后端 `src-tauri/src/feat/clash.rs` 不改：`delay_proxy_by_name` 返回 `delay == 0` 时 `bail!("delay test timed out after {}ms: {url}")`，文案可被前端识别。
+
+### 验证
+`npx tsc --noEmit` 通过。订阅静态节点与运行时节点的超时现在统一显示 Timeout。
+
+---
+
+## 第 46 章：剪贴板导入全链路加固（裸节点 / 订阅 / 协议边界）
+
+### 问题
+剪贴板里的裸 HTTP 代理端点 `https://host:7137`（无账号密码、无 `#名称`）被当成远程订阅链接下载，日志出现 `failed to fetch remote profile`，节点导不进来。同时发现若干协议解析边界问题。
+
+### 实现
+`src/pages/profiles.tsx`：
+- 订阅识别统一为：
+  - 带 `#名称` 的 http(s) URI → 节点
+  - 显式非 80/443 端口、无路径/查询的 `http(s)://host:port` → 节点（新增 `isBareProxyEndpointUrl`）
+  - 带账号密码但无路径/查询 → 节点
+  - 有路径/查询的普通订阅链接 → 订阅
+- 订阅两次下载都失败后新增兜底：剪贴板若夹带节点分享链接，按本地节点导入；兜底解析带 `isSafeNodeCandidate` 过滤，避免把订阅链接解析成伪 HTTP 节点。
+- `parseClipboardProxyNodes` 统一处理 URI / Clash YAML / sing-box JSON / Base64 / URL 编码 / 软跳转。
+
+`src/utils/uri-parser/`：
+- `helpers.ts`：端口统一做 1–65535 校验，非法端口回退协议默认值；`[IPv6]` 去方括号。
+- `ss.ts` / `ssr.ts`：手动切分 host:port 时也去掉 IPv6 方括号。
+- `socks.ts`：无端口默认 1080（原来是 443）。
+- `vmess.ts`：`transportHost` 只在看起来像 JSON 时才 `JSON.parse`，消除无意义告警。
+
+### 验证
+- 18/18 协议裸节点样例通过（ss/ssr/vmess/vless/trojan/anytls/hy2/hy/tuic/wireguard/http/https/socks，含 IPv6、非法端口、无端口）。
+- 9/9 订阅/节点分类通过（裸节点、认证节点、普通订阅、根路径订阅、带认证订阅、Base64 订阅、URL 编码订阅、clash 软跳转）。
+- 多协议混合剪贴板 4 种协议全部识别；Clash YAML、sing-box JSON、完整配置 rules 补全通过。
+
+---
+
+## 第 47 章：节点页“导出到剪贴板”改为分享链接
+
+### 问题
+节点页右键“导出到剪贴板”导出的是 YAML 完整配置（`proxies` + `proxy-groups` + `rules`），无法直接贴给别的客户端；期望导出为分享链接，每行一个节点。
+
+### 实现
+- 新增 `src/utils/uri-serializer.ts`：把 Clash 节点配置序列化为 ss / ssr / vmess / vless / trojan / anytls / hysteria2 / hysteria / tuic / wireguard / http / socks5 分享链接；WS/gRPC 参数、TLS/ALPN/指纹、认证信息均做 URL 编码。
+- `src/components/proxy/proxy-groups.tsx`：移除 `buildExportProfileYaml`，右键导出改为按当前目标（多选导出所选、单选导出该节点）拼接分享链接，换行分隔；提示“已导出 N 个节点链接到剪贴板”。
+- 没有通用分享链接格式的协议（direct / ssh / snell / sudoku / mieru / masque 等）跳过，并在提示里显示未导出数量。
+
+### 验证
+13 个协议样例导出后再由 `parseUri` 反向解析，类型/名称/server/端口全部通过；`tsc --noEmit` 与 Vite 构建通过。
+
+---
+
+## 第 48 章：无规则订阅的 rules 增强层与默认模板合并
+
+### 问题
+无规则订阅的默认规则是运行时注入、不写回订阅文件。给这类订阅“编辑规则”时，rules 增强层会在默认模板之前应用，随后被模板整体覆盖，用户规则不生效；同时 `profile_has_rules` 把增强层算作“自带规则”，加规则后会误出现双模式入口。
+
+### 实现
+`src-tauri/src/enhance/seq.rs`：
+- 新增 `use_rule_seq`，实现 prepend / append / delete 与默认规则合并：
+  - `prepend` / 置顶添加：放默认规则最前面（优先级最高）
+  - `append` / 尾部添加：插到第一条 `MATCH` 之前，没有 `MATCH` 则放末尾
+  - `delete`：删除默认规则中完全相同的项
+- 加 2 个单测。
+
+`src-tauri/src/enhance/mod.rs`：
+- `process_profile_items` 先按**原始订阅文件**判断 `original_has_rules`。
+- 有原始 rules：保持原有顺序，rules 增强层在增强链前半段应用（脚本可见）。
+- 无原始 rules：增强层暂存为 `pending_rules_seq`，先 `ensure_default_rule_template_with_template` 注入默认模板，再 `use_rule_seq` 合并。
+
+`src-tauri/src/feat/profile.rs`：
+- `profile_has_rules()` 改为只读原始文件，不再 `apply_seq_override` 合并 rules seq。
+
+### 边界说明
+- 默认模板（`default_rule_template` / `default_rule_template_extra_rules`）**不会被修改**；`delete` 只作用于本次运行时配置。
+- 添加规则后仍然注入默认模板，用户规则按上述语义合并进去。
+- 实测“有效节点”订阅：`prepend` 两条 linux.do 规则位于最终配置最前，默认 26 条规则紧随其后，目标代理组 `linuxdo` 存在，`clash-ultra-check.yaml` 与运行配置一致。
+
+### 验证
+`cargo test -p clash-ultra enhance::seq` 5/5 通过；`cargo check -p clash-ultra` 通过。
+
+---
+
+## 第 49 章：新增代理组抽屉支持从剪贴板导入裸节点
+
+### 需求
+节点页“新增代理组”抽屉增加“从剪贴板导入”，与订阅页类似，但**只能导入裸节点，不能导入订阅链接**。
+
+### 实现
+- 新增 `src/utils/clipboard-bare-nodes.ts`：`parseClipboardBareNodes(text, usedNames)` 只接受裸节点分享链接（含 Base64 裸节点列表、裸 http(s) 端点），拒绝普通订阅 URL、URL 编码订阅、Base64 订阅、`clash://install-config` 软跳转、HTML 软跳转；按配置指纹去重、重名自动加序号。
+- `src/components/proxy/proxy-group-builder-drawer.tsx`：
+  - 新增 `proxiesUid` prop，抽屉左侧增加“从剪贴板导入”按钮。
+  - 导入的节点先加入待保存的新代理组，并暂存为 `importedProxies`。
+  - 保存时把仍留在组里的节点写入当前订阅的 proxies 增强层（append），新代理组写入 groups 增强层；导入后又从组中移除的节点不再写入。
+  - 不修改原订阅文件。
+- `src/components/proxy/proxy-groups.tsx`：透传 `proxiesUid={groupBuilderProfile?.option?.proxies}`。
+- 增强层读写统一走 `readProxiesSeqConfig` / `readGroupsSeqConfig` / `buildSeqYaml`。
+
+### 验证
+- `npx tsc --noEmit`、Vite 构建通过。
+- 裸节点 / 多协议 / Base64 节点列表解析通过；5 类订阅链接全部拒绝。
+
+### 说明
+端口代理模式下节点页 Tab 是 `port` 类型，`activeProfileForGroupBuilder` 为 undefined，“新增代理组”按钮禁用；多个端口代理选同一订阅时会显示多个带端口名的 Tab，但它们共用同一个 `profile.uid` 增强层。当前行为见第 50 章之前的讨论，未在本次改动中放开。

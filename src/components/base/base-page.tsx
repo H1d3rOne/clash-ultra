@@ -20,7 +20,8 @@ export const BasePage: React.FC<Props> = (props) => {
       <div className={['base-page', className].filter(Boolean).join(' ')}>
         <header data-tauri-drag-region="true" style={{ userSelect: 'none' }}>
           <Typography
-            sx={{ fontSize: '20px', fontWeight: '700 ' }}
+            variant="h6"
+            sx={{ fontSize: 20, fontWeight: 720, letterSpacing: '-0.025em' }}
             data-tauri-drag-region="true"
           >
             {title}

@@ -69,7 +69,9 @@
       "extendScript": "Betik Genişletme",
       "openFile": "Dosyayı Aç",
       "update": "Güncelle",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "Çift modu etkinleştir",
+      "disableDualMode": "Çift modu devre dışı bırak"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Bilinmiyor",
         "autoUpdateDisabled": "Otomatik güncelleme devre dışı"
       }
+    },
+    "variant": {
+      "switchToOriginal": "Orijinal yapılandırmaya (kurallı) geç",
+      "switchToCopy": "Düğüm kopyasına (varsayılan kurallar) geç"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Vekil'leri Düzenle",
+      "invalidNode": "Geçersiz düğüm yapılandırması: name ve type gerekli",
       "placeholders": {
         "multiUri": "Birden fazla URI için yeni satırlar kullanın (Base64 kodlaması desteklenir)"
       },

@@ -112,6 +112,44 @@ const NODE_URI_RE = new RegExp(
   'gi',
 )
 
+// 裸 http(s) 代理端点：显式非标准端口 + 无路径/查询。
+// 这类分享链接（如 https://host:7137）以前会被误判成订阅 URL 去下载。
+function isBareProxyEndpointUrl(parsed: URL) {
+  return (
+    !!parsed.port &&
+    ![80, 443].includes(Number(parsed.port)) &&
+    (parsed.pathname === '' || parsed.pathname === '/') &&
+    !parsed.search
+  )
+}
+
+// http(s) 分享链接是否是节点而不是订阅：
+// - 带 #名称 的一定是节点
+// - 非标准端口且无路径/查询的裸端点是节点
+// - 带账号密码但没有路径/查询的也是节点（带路径/查询的更可能是订阅）
+function isHttpProxyNodeUrl(parsed: URL) {
+  const hasPath = parsed.pathname !== '' && parsed.pathname !== '/'
+  return (
+    !!parsed.hash ||
+    isBareProxyEndpointUrl(parsed) ||
+    ((!!parsed.username || !!parsed.password) && !hasPath && !parsed.search)
+  )
+}
+
+// 用于订阅导入失败后的兜底：只接受真正像节点的 URI，避免把
+// https://sub.example.com/path?token=... 这类订阅链接解析成伪 HTTP 节点。
+function isSafeNodeCandidate(candidate: string) {
+  const schemeMatch = candidate.match(/^([a-z][a-z0-9+.-]*):\/\//i)
+  if (!schemeMatch) return false
+  const scheme = schemeMatch[1].toLowerCase()
+  if (scheme !== 'http' && scheme !== 'https') return true
+  try {
+    return isHttpProxyNodeUrl(new URL(candidate))
+  } catch {
+    return false
+  }
+}
+
 const tryDecodeURIComponent = (value: string) => {
   try {
     return decodeURIComponent(value)
@@ -131,30 +169,80 @@ const normalizeClipboardSubscriptionUrl = (value: string) => {
 }
 
 const getClipboardSubscriptionUrl = (text: string) => {
-  const trimmed = text.trim()
-  if (!trimmed || /\s/.test(trimmed)) return null
+  // 依次检查原文与 Base64 解码后的内容：剪贴板可能直接是订阅链接，
+  // 也可能是 Base64 包裹的订阅链接。解码后若是节点 URI 或多行节点列表，
+  // 不会被识别为订阅，从而继续走本地节点配置的导入路径。
+  for (const content of getClipboardImportContents(text)) {
+    const trimmed = content.trim()
+    if (!trimmed) continue
 
-  if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed)
-      // A bare http(s) URL in the clipboard should be treated as a remote
-      // subscription. Keep credential/fragment style http proxy URIs on the
-      // local node-import path.
-      if (!parsed.username && !parsed.password && !parsed.hash) {
-        return trimmed
+    // 长订阅链接常被文本框折行后复制，或夹带前后说明文字；
+    // 从浏览器/聊天窗口复制时也可能整段被 URL 编码（https%3A%2F%2F...）。
+    // 候选集合包含：原文、去空白版本，以及逐层 URL 解码后的各版本（支持双重编码）。
+    const candidates: string[] = []
+    const pushCandidate = (value: string) => {
+      const candidate = value.trim()
+      if (candidate && !candidates.includes(candidate)) {
+        candidates.push(candidate)
       }
-    } catch {
-      return null
+      const compact = candidate.replace(/\s+/g, '')
+      if (compact && compact !== candidate && !candidates.includes(compact)) {
+        candidates.push(compact)
+      }
     }
-  }
+    pushCandidate(trimmed)
+    for (let depth = 0; depth < 4; depth += 1) {
+      let decodedAny = false
+      for (const base of [...candidates]) {
+        const decoded = tryDecodeURIComponent(base).trim()
+        if (decoded !== base && !candidates.includes(decoded)) {
+          pushCandidate(decoded)
+          decodedAny = true
+        }
+      }
+      if (!decodedAny) break
+    }
 
-  if (/^(?:clash|clash-ultra):\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed)
-      const rawUrl = parsed.searchParams.get('url')
-      return rawUrl ? normalizeClipboardSubscriptionUrl(rawUrl) : null
-    } catch {
-      return null
+    for (const candidate of candidates) {
+      if (/^https?:\/\//i.test(candidate)) {
+        // 匹配到的链接可能残留折行空白，返回前统一去掉。
+        const clean = candidate.replace(/\s+/g, '')
+        try {
+          const parsed = new URL(clean)
+          // 节点分享链接与订阅链接都可能是 http(s)，这里按 URL 形态区分；
+          // 形如 https://host:7137 的裸端点以前会被误判成订阅去下载。
+          if (!isHttpProxyNodeUrl(parsed)) {
+            return clean
+          }
+        } catch {
+          // 不是合法 URL，继续检查下一个候选
+        }
+        continue
+      }
+
+      if (/^(?:clash|clash-ultra):\/\//i.test(candidate)) {
+        try {
+          const parsed = new URL(candidate)
+          const rawUrl = parsed.searchParams.get('url')
+          const url = rawUrl ? normalizeClipboardSubscriptionUrl(rawUrl) : null
+          if (url) return url
+        } catch {
+          // 不是合法 URL，继续检查下一个候选
+        }
+        continue
+      }
+
+      // HTML 软跳转页：部分订阅入口返回 200 HTML + JS/meta 跳转，
+      // 用户复制页面内容而非最终 yaml 时，提取其中的链接继续走远程导入。
+      if (
+        /<html|<!doctype|document\.location|location\.href|<meta/i.test(
+          candidate,
+        )
+      ) {
+        const match = candidate.match(/https?:\/\/[^\s'"<>)]+/i)
+        const url = match ? normalizeClipboardSubscriptionUrl(match[0]) : null
+        if (url) return url
+      }
     }
   }
 
@@ -786,7 +874,10 @@ const createUniqueProxyName = (name: string, usedNames: Set<string>) => {
   return nextName
 }
 
-const parseClipboardProxyNodes = (text: string) => {
+const parseClipboardProxyNodes = (
+  text: string,
+  candidateFilter?: (candidate: string) => boolean,
+) => {
   const parsed: IProxyConfig[] = []
   const usedNames = new Set<string>()
   const usedProxies = new Set<string>()
@@ -809,6 +900,7 @@ const parseClipboardProxyNodes = (text: string) => {
 
   // Raw URI lines and base64 V2Ray subscriptions.
   for (const candidate of splitProxyCandidates(text)) {
+    if (candidateFilter && !candidateFilter(candidate)) continue
     try {
       const proxy = parseUri(candidate)
       appendProxy(proxy)
@@ -825,21 +917,11 @@ const parseClipboardProxyNodes = (text: string) => {
 }
 
 const buildClipboardProfileYaml = (proxies: IProxyConfig[]) => {
-  const proxyNames = proxies.map((proxy) => proxy.name)
-  const selectGroupName = '节点选择'
-
+  // 纯节点导入只写 proxies：代理组与分流规则交给默认规则模板统一生成，
+  // 这样节点页和内核运行时都会套用完整模板（5 个代理组 + 默认规则），
+  // 而不是被一条写死的 `MATCH,节点选择` 锁成单组单规则。
   return yaml.dump(
-    {
-      proxies,
-      'proxy-groups': [
-        {
-          name: selectGroupName,
-          type: 'select',
-          proxies: [...proxyNames, 'DIRECT'],
-        },
-      ],
-      rules: [`MATCH,${selectGroupName}`],
-    },
+    { proxies },
     {
       lineWidth: -1,
       noRefs: true,
@@ -1129,9 +1211,13 @@ const ProfilePage = () => {
   )
 
   const toggleEnabledProfile = useLockFn(async (uid: string) => {
+    // 写回必须以后端原始值为基准。enabledProfileUids 是按 profileItems
+    // 过滤后的展示用数组，页面切换/刷新时部分项可能暂时缺席，用它做基准
+    // 会把这些 uid 从后端永久删掉，表现为「启用几次后又失效」。
+    const currentEnabledProfileUids = verge?.enabled_profile_uids ?? []
     const nextEnabledProfileUids = enabledProfileUidSet.has(uid)
-      ? enabledProfileUids.filter((item) => item !== uid)
-      : [...enabledProfileUids, uid]
+      ? currentEnabledProfileUids.filter((item) => item !== uid)
+      : [...new Set([...currentEnabledProfileUids, uid])]
 
     mutateVerge((prev) =>
       prev ? { ...prev, enabled_profile_uids: nextEnabledProfileUids } : prev,
@@ -1192,6 +1278,56 @@ const ProfilePage = () => {
     }
   }
 
+  // 剪贴板内容按本地节点/完整 YAML 导入；返回是否识别到可导入内容。
+  // 订阅下载失败时也会用它做兜底（只接受安全的节点候选）。
+  const importLocalClipboardContent = async (
+    text: string,
+    candidateFilter?: (candidate: string) => boolean,
+  ) => {
+    const clashProfileYaml = buildClipboardClashProfileYaml(text)
+    const proxies = clashProfileYaml
+      ? []
+      : parseClipboardProxyNodes(text, candidateFilter)
+    if (!clashProfileYaml && proxies.length === 0) return false
+
+    const profileName = `剪贴板节点 ${formatProfileNameTime()}`
+    const fileData = clashProfileYaml ?? buildClipboardProfileYaml(proxies)
+    const importedNodeCount = clashProfileYaml
+      ? '完整配置'
+      : `${proxies.length} 个节点`
+    const item = {
+      type: 'local',
+      name: profileName,
+      desc: `从剪贴板导入${clashProfileYaml ? '完整配置' : ` ${proxies.length} 个节点`}`,
+      url: '',
+      option: {
+        with_proxy: false,
+        self_proxy: false,
+        allow_auto_update: false,
+      },
+    } as IProfileItem
+
+    const createdUid = await createProfile(item, fileData)
+    if (createdUid) {
+      const nextEnabledProfileUids = [
+        ...new Set([...(verge?.enabled_profile_uids ?? []), createdUid]),
+      ]
+      mutateVerge((prev) =>
+        prev ? { ...prev, enabled_profile_uids: nextEnabledProfileUids } : prev,
+      )
+      await patchVerge({ enabled_profile_uids: nextEnabledProfileUids })
+      await activateProfile(createdUid, false)
+      await mutateProfiles()
+      showNotice.success(
+        `已从剪贴板导入${clashProfileYaml ? '完整配置' : ` ${proxies.length} 个节点`}，并切换到新配置`,
+      )
+    } else {
+      showNotice.success(`已从剪贴板导入 ${importedNodeCount}`)
+      await performRobustRefresh()
+    }
+    return true
+  }
+
   const onImportNodesFromClipboard = useLockFn(async () => {
     setClipboardImporting(true)
     try {
@@ -1204,20 +1340,26 @@ const ProfilePage = () => {
       const subscriptionUrl = getClipboardSubscriptionUrl(text)
       if (subscriptionUrl) {
         let importedUid: string | undefined
+        let importError: unknown
         try {
           importedUid = await importProfile(subscriptionUrl)
         } catch (initialErr) {
           console.warn('[剪贴板订阅导入] 首次导入失败:', initialErr)
+          importError = initialErr
           showNotice.info('profiles.page.feedback.notifications.importRetry')
-          importedUid = await importProfile(subscriptionUrl, {
-            with_proxy: false,
-            self_proxy: true,
-          })
+          try {
+            importedUid = await importProfile(subscriptionUrl, {
+              with_proxy: false,
+              self_proxy: true,
+            })
+          } catch (retryErr) {
+            importError = retryErr
+          }
         }
 
         if (importedUid) {
           const nextEnabledProfileUids = [
-            ...new Set([...enabledProfileUids, importedUid]),
+            ...new Set([...(verge?.enabled_profile_uids ?? []), importedUid]),
           ]
           mutateVerge((prev) =>
             prev
@@ -1226,55 +1368,23 @@ const ProfilePage = () => {
           )
           await patchVerge({ enabled_profile_uids: nextEnabledProfileUids })
           await activateProfile(importedUid, false)
+          await mutateProfiles()
+          showNotice.success('已从剪贴板导入远程订阅，并切换到新配置')
+          return
         }
-        await mutateProfiles()
-        showNotice.success('已从剪贴板导入远程订阅，并切换到新配置')
-        return
+
+        // 订阅下载失败时，如果剪贴板里其实夹带了节点分享链接，按本地节点导入。
+        const fallbackImported = await importLocalClipboardContent(
+          text,
+          isSafeNodeCandidate,
+        )
+        if (fallbackImported) return
+        throw importError ?? new Error('订阅导入失败')
       }
 
-      const clashProfileYaml = buildClipboardClashProfileYaml(text)
-      const proxies = clashProfileYaml ? [] : parseClipboardProxyNodes(text)
-      if (!clashProfileYaml && proxies.length === 0) {
+      const imported = await importLocalClipboardContent(text)
+      if (!imported) {
         showNotice.error('剪贴板中未识别到支持的节点协议')
-        return
-      }
-
-      const profileName = `剪贴板节点 ${formatProfileNameTime()}`
-      const fileData = clashProfileYaml ?? buildClipboardProfileYaml(proxies)
-      const importedNodeCount = clashProfileYaml
-        ? '完整配置'
-        : `${proxies.length} 个节点`
-      const item = {
-        type: 'local',
-        name: profileName,
-        desc: `从剪贴板导入${clashProfileYaml ? '完整配置' : ` ${proxies.length} 个节点`}`,
-        url: '',
-        option: {
-          with_proxy: false,
-          self_proxy: false,
-          allow_auto_update: false,
-        },
-      } as IProfileItem
-
-      const createdUid = await createProfile(item, fileData)
-      if (createdUid) {
-        const nextEnabledProfileUids = [
-          ...new Set([...enabledProfileUids, createdUid]),
-        ]
-        mutateVerge((prev) =>
-          prev
-            ? { ...prev, enabled_profile_uids: nextEnabledProfileUids }
-            : prev,
-        )
-        await patchVerge({ enabled_profile_uids: nextEnabledProfileUids })
-        await activateProfile(createdUid, false)
-        await mutateProfiles()
-        showNotice.success(
-          `已从剪贴板导入${clashProfileYaml ? '完整配置' : ` ${proxies.length} 个节点`}，并切换到新配置`,
-        )
-      } else {
-        showNotice.success(`已从剪贴板导入 ${importedNodeCount}`)
-        await performRobustRefresh()
       }
     } catch (error) {
       showNotice.error(error)
@@ -1897,8 +2007,7 @@ const ProfilePage = () => {
             variant="contained"
             size="small"
             sx={(theme) => {
-              const buttonText =
-                theme.palette.mode === 'dark' ? '#061414' : '#ffffff'
+              const buttonText = theme.palette.primary.contrastText
 
               return {
                 '--ultra-readable-on-primary': buttonText,
@@ -2023,6 +2132,7 @@ const ProfilePage = () => {
                           onDelete(item.uid)
                         }
                       }}
+                      onDualModeChanged={() => void mutateProfiles()}
                       batchMode={batchMode}
                       isSelected={selectedProfiles.has(item.uid)}
                       onSelectionChange={() => toggleProfileSelection(item.uid)}

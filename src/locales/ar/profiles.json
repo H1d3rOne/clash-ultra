@@ -69,7 +69,9 @@
       "extendScript": "توسيع السكربت",
       "openFile": "فتح الملف",
       "update": "تحديث",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "تمكين الوضع المزدوج",
+      "disableDualMode": "تعطيل الوضع المزدوج"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Unknown",
         "autoUpdateDisabled": "Auto update disabled"
       }
+    },
+    "variant": {
+      "switchToOriginal": "التبديل إلى التكوين الأصلي (بالقواعد)",
+      "switchToCopy": "التبديل إلى نسخة العقد (القواعد الافتراضية)"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "تعديل الوكلاء",
+      "invalidNode": "تكوين العقدة غير صالح: مطلوب name و type",
       "placeholders": {
         "multiUri": "استخدم أسطرًا جديدة لعدّة عناوين URI (يدعم التشفير Base64)"
       },

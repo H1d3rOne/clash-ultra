@@ -69,7 +69,9 @@
       "extendScript": "扩展脚本",
       "openFile": "打开文件",
       "update": "更新",
-      "updateViaProxy": "更新（代理）"
+      "updateViaProxy": "更新（代理）",
+      "enableDualMode": "开启双模式",
+      "disableDualMode": "关闭双模式"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "未知",
         "autoUpdateDisabled": "自动更新已禁用"
       }
+    },
+    "variant": {
+      "switchToOriginal": "切换到原配置（带规则）",
+      "switchToCopy": "切换到节点副本（默认规则）"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "编辑节点",
+      "invalidNode": "节点配置无效：必须包含 name 和 type 字段",
       "placeholders": {
         "multiUri": "多条 URI 请使用换行分隔（支持 Base64 编码）"
       },

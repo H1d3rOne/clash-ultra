@@ -38,7 +38,7 @@ const getSafeCurrentWebviewWindow = () => {
 }
 
 const InfoItem = memo(({ label, value }: { label: string; value?: string }) => (
-  <Box sx={{ mb: 0.7, display: 'flex', alignItems: 'flex-start' }}>
+  <Box sx={{ mb: 0.4, display: 'flex', alignItems: 'flex-start' }}>
     <Typography
       variant="body2"
       color="text.secondary"
@@ -240,11 +240,11 @@ export const IpInfoCard = () => {
   switch (true) {
     case isLoading:
       mainElement = (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Skeleton variant="text" width="60%" height={30} />
-          <Skeleton variant="text" width="80%" height={24} />
-          <Skeleton variant="text" width="70%" height={24} />
-          <Skeleton variant="text" width="50%" height={24} />
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          <Skeleton variant="text" width="60%" height={14} />
+          <Skeleton variant="text" width="80%" height={10} />
+          <Skeleton variant="text" width="70%" height={10} />
+          <Skeleton variant="text" width="50%" height={10} />
         </Box>
       )
       break
@@ -265,7 +265,7 @@ export const IpInfoCard = () => {
               ? error.message
               : t('home.components.ipInfo.errors.load')}
           </Typography>
-          <Button onClick={() => mutate()} sx={{ mt: 2 }}>
+          <Button size="small" onClick={() => mutate()} sx={{ mt: 1 }}>
             {t('shared.actions.retry')}
           </Button>
         </Box>
@@ -288,7 +288,7 @@ export const IpInfoCard = () => {
                 sx={{
                   display: 'flex',
                   alignItems: 'center',
-                  mb: 1,
+                  mb: 0.6,
                   overflow: 'hidden',
                 }}
               >
@@ -321,7 +321,7 @@ export const IpInfoCard = () => {
                 </Typography>
               </Box>
 
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.6 }}>
                 <Typography
                   variant="body2"
                   color="text.secondary"
@@ -392,7 +392,7 @@ export const IpInfoCard = () => {
           <Box
             sx={{
               mt: 'auto',
-              pt: 0.5,
+              pt: 0.25,
               borderTop: 1,
               borderColor: 'divider',
               display: 'flex',

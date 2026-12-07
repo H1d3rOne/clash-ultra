@@ -262,17 +262,17 @@ export const ProxyItem = (props: Props) => {
                 },
                 ...(multiSelected
                   ? {
-                      width: `calc(100% + 3px)`,
-                      marginLeft: `-3px`,
-                      borderLeft: `3px solid ${selectColor}`,
-                      boxShadow: `inset 0 0 0 1px ${alpha(selectColor, 0.5)}`,
+                      // 与单选节点共用设计系统颜色源，保证多选高亮与第一个选中节点背景色一致
+                      '&&&, &&&:hover, &&&.Mui-focusVisible': {
+                        backgroundColor:
+                          'var(--ultra-primary-soft, ' +
+                          (mode === 'light'
+                            ? alpha(primary.main, 0.15)
+                            : alpha(primary.main, 0.35)) +
+                          ') !important',
+                      },
                     }
-                  : {}),
-                backgroundColor: multiSelected
-                  ? mode === 'light'
-                    ? alpha(primary.main, 0.16)
-                    : alpha(primary.main, 0.36)
-                  : bgcolor,
+                  : { backgroundColor: bgcolor }),
                 marginBottom: '8px',
                 height: '40px',
               }

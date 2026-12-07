@@ -69,7 +69,9 @@
       "extendScript": "ادغام اسکریپت",
       "openFile": "باز کردن فایل",
       "update": "به‌روزرسانی",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "فعال کردن حالت دوگانه",
+      "disableDualMode": "غیرفعال کردن حالت دوگانه"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Unknown",
         "autoUpdateDisabled": "Auto update disabled"
       }
+    },
+    "variant": {
+      "switchToOriginal": "تغییر به پیکربندی اصلی (با قوانین)",
+      "switchToCopy": "تغییر به کپی گره ها (قوانین پیش فرض)"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "ویرایش پروکسی‌ها",
+      "invalidNode": "پیکربندی نود نامعتبر است: name و type الزامی هستند",
       "placeholders": {
         "multiUri": "استفاده از خطوط جدید برای چندین آدرس (پشتیبانی از رمزگذاری Base64)"
       },

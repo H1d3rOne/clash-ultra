@@ -403,7 +403,7 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
       try {
         // 乐观更新本地状态
         if (Object.keys(patch).length > 0) {
-          mutateVerge({ ...verge, ...patch }, false)
+          mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev), false)
         }
         if (Object.keys(patch).length > 0) {
           await patchVerge(patch)

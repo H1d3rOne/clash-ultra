@@ -11,7 +11,6 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
   ({ theme, 'aria-selected': selected, 'data-enabled': enabled }) => {
     const { mode, primary, secondary, text } = theme.palette
     const active = !!selected || enabled === 'true'
-    const key = `${mode}-${active}`
     const isCyberpunk =
       normalizeColor(primary.main) === '#00e5ff' &&
       normalizeColor(secondary.main) === '#ff2bd6'
@@ -70,8 +69,13 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
         '&:hover': {
           transform: 'translateY(-1px)',
           borderColor: alpha(primary.main, isLight ? 0.62 : 0.76),
-          background: `linear-gradient(135deg, ${alpha(primary.main, isLight ? 0.12 : 0.18)}, transparent 36%), linear-gradient(315deg, ${alpha(secondary.main, isLight ? 0.1 : 0.16)}, transparent 40%), ${hoverPanelColor}`,
-          boxShadow: `0 0 20px ${alpha(primary.main, isLight ? 0.2 : 0.32)}, inset 0 0 20px ${alpha(secondary.main, 0.1)}`,
+          ...(active ? { borderLeftColor: secondary.main } : {}),
+          background: active
+            ? `linear-gradient(135deg, ${alpha(primary.main, isLight ? 0.24 : 0.34)}, transparent 36%), linear-gradient(315deg, ${alpha(secondary.main, isLight ? 0.2 : 0.3)}, transparent 40%), ${panelColor}`
+            : `linear-gradient(135deg, ${alpha(primary.main, isLight ? 0.14 : 0.22)}, transparent 36%), linear-gradient(315deg, ${alpha(secondary.main, isLight ? 0.12 : 0.2)}, transparent 40%), ${hoverPanelColor}`,
+          boxShadow: active
+            ? `0 0 26px ${alpha(secondary.main, isLight ? 0.34 : 0.52)}, inset 0 0 24px ${alpha(primary.main, 0.12)}`
+            : `0 0 20px ${alpha(primary.main, isLight ? 0.2 : 0.32)}, inset 0 0 20px ${alpha(secondary.main, 0.1)}`,
         },
         '&::before': {
           content: '""',
@@ -151,8 +155,17 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
           'border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background 160ms ease',
         '&:hover': {
           transform: 'translateY(-1px)',
-          borderColor: alpha(primary.main, 0.48),
-          background: `linear-gradient(135deg, ${alpha(primary.main, 0.18)}, transparent 42%), ${hoverPanelColor}`,
+          borderColor: alpha(
+            primary.main,
+            active ? (isLight ? 0.48 : 0.56) : isLight ? 0.42 : 0.56,
+          ),
+          ...(active ? { borderLeftColor: primary.main } : {}),
+          background: active
+            ? `linear-gradient(135deg, ${alpha(primary.main, isLight ? 0.3 : 0.4)}, transparent 42%), ${panelColor}`
+            : `linear-gradient(135deg, ${alpha(primary.main, isLight ? 0.2 : 0.28)}, transparent 42%), ${hoverPanelColor}`,
+          boxShadow: active
+            ? `0 20px 46px ${alpha(primary.main, isLight ? 0.26 : 0.36)}, inset 0 1px 0 rgba(255, 255, 255, 0.45)`
+            : `0 16px 36px ${alpha(primary.main, isLight ? 0.14 : 0.3)}, inset 0 1px 0 rgba(255, 255, 255, 0.6)`,
         },
         '& h2': {
           color: active ? primary.main : textColor,
@@ -223,9 +236,14 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
           'border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease, background 150ms ease',
         '&:hover': {
           transform: 'translate(-1px, -1px) rotate(-0.35deg)',
-          borderColor: secondary.main,
-          background: `radial-gradient(circle at 1px 1px, ${dotColor} 1px, transparent 1.2px) 0 0 / 9px 9px, linear-gradient(135deg, ${alpha(secondary.main, 0.18)}, transparent 42%), ${hoverPaperColor}`,
-          boxShadow: `7px 7px 0 ${shadowColor}`,
+          borderColor: active
+            ? secondary.main
+            : alpha(secondary.main, isLight ? 0.55 : 0.65),
+          ...(active ? { borderLeftColor: secondary.main } : {}),
+          background: `radial-gradient(circle at 1px 1px, ${dotColor} 1px, transparent 1.2px) 0 0 / 9px 9px, linear-gradient(135deg, ${alpha(secondary.main, active ? (isLight ? 0.28 : 0.36) : isLight ? 0.14 : 0.2)}, transparent 42%), ${active ? paperColor : hoverPaperColor}`,
+          boxShadow: active
+            ? `8px 8px 0 ${alpha(secondary.main, isLight ? 0.42 : 0.58)}`
+            : `6px 6px 0 ${shadowColor}`,
         },
         '&::before': {
           content: '""',
@@ -264,45 +282,20 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
       }
     }
 
+    const color = text.secondary
+    const h2color = active ? primary.main : text.primary
     const isLight = mode === 'light'
-    const backgroundColor = isLight
-      ? `radial-gradient(circle at 12% 0%, ${alpha('#ffffff', 0.72)}, transparent 34%), linear-gradient(135deg, ${alpha(primary.main, active ? 0.1 : 0.045)}, transparent 58%, ${alpha(secondary.main, 0.055)}), ${alpha('#ffffff', 0.92)}`
-      : `radial-gradient(circle at 12% 0%, ${alpha('#ffffff', 0.07)}, transparent 34%), linear-gradient(135deg, ${alpha(primary.main, active ? 0.18 : 0.08)}, transparent 58%, ${alpha(secondary.main, 0.08)}), #061414`
-
-    const colorMap: Record<string, string> = {
-      'light-true': text.secondary,
-      'light-false': text.secondary,
-      'dark-true': alpha(text.secondary, 0.65),
-      'dark-false': alpha(text.secondary, 0.65),
-    }
-    const color = colorMap[key] ?? text.secondary
-
-    const h2colorMap: Record<string, string> = {
-      'light-true': primary.main,
-      'light-false': text.primary,
-      'dark-true': primary.main,
-      'dark-false': text.primary,
-    }
-    const h2color = h2colorMap[key] ?? text.primary
-
-    const borderSelect = {
-      'light-true': {
-        borderLeft: `3px solid ${primary.main}`,
-        width: `calc(100% + 3px)`,
-        marginLeft: `-3px`,
-      },
-      'light-false': {
-        width: '100%',
-      },
-      'dark-true': {
-        borderLeft: `3px solid ${primary.main}`,
-        width: `calc(100% + 3px)`,
-        marginLeft: `-3px`,
-      },
-      'dark-false': {
-        width: '100%',
-      },
-    }[key]
+    const activeInset = `inset 3px 0 0 ${primary.main}`
+    const borderSelect = active
+      ? {
+          borderColor: alpha(primary.main, 0.32),
+          backgroundColor: alpha(primary.main, 0.055),
+          boxShadow: activeInset,
+        }
+      : {
+          borderColor: alpha(text.primary, 0.08),
+          backgroundColor: theme.palette.background.paper,
+        }
 
     return {
       position: 'relative',
@@ -312,41 +305,30 @@ export const ProfileBox = styled(Box)<ProfileBoxProps>(
       padding: '8px 16px',
       boxSizing: 'border-box',
       overflow: 'hidden',
-      background: backgroundColor,
-      boxShadow: active
-        ? `inset 0 0 0 1px ${alpha(primary.main, isLight ? 0.24 : 0.34)}, 0 14px 34px ${alpha(primary.main, isLight ? 0.12 : 0.2)}`
-        : isLight
-          ? `inset 0 0 0 1px ${alpha(primary.main, 0.1)}, 0 10px 26px ${alpha('#12afa0', 0.07)}`
-          : `inset 0 0 0 1px ${alpha('#ffffff', 0.08)}, 0 12px 30px ${alpha('#000000', 0.22)}`,
       ...borderSelect,
-      borderRadius: '12px',
+      border: '1px solid',
+      borderRadius: 12,
       color,
       transition:
-        'background 170ms ease, box-shadow 170ms ease, transform 170ms ease',
-      '&::before': {
-        content: '""',
-        position: 'absolute',
-        inset: 0,
-        pointerEvents: 'none',
-        background:
-          'linear-gradient(115deg, rgba(255, 255, 255, 0.42), transparent 28%, transparent 72%, rgba(255, 255, 255, 0.14))',
-        opacity: isLight ? 0.72 : 0.2,
+        'background-color 170ms ease, border-color 170ms ease, box-shadow 170ms ease',
+      '&:hover': active
+        ? {
+            borderColor: alpha(primary.main, isLight ? 0.42 : 0.5),
+            backgroundColor: alpha(primary.main, isLight ? 0.18 : 0.24),
+            boxShadow: activeInset,
+          }
+        : {
+            borderColor: alpha(primary.main, isLight ? 0.3 : 0.42),
+            background: `linear-gradient(${alpha(primary.main, isLight ? 0.12 : 0.18)}, ${alpha(primary.main, isLight ? 0.12 : 0.18)}), ${theme.palette.background.paper}`,
+            boxShadow: 'none',
+          },
+      '&:focus-visible': {
+        outline: `2px solid ${primary.main}`,
+        outlineOffset: 2,
       },
-      '&::after': {
-        content: '""',
-        position: 'absolute',
-        left: 12,
-        right: 12,
-        top: 0,
-        height: 1,
-        pointerEvents: 'none',
-        background: `linear-gradient(90deg, transparent, ${alpha(primary.main, isLight ? 0.28 : 0.36)}, ${alpha(secondary.main, isLight ? 0.2 : 0.3)}, transparent)`,
-      },
-      '&:hover': {
-        transform: 'translateY(-1px)',
-        boxShadow: active
-          ? `inset 0 0 0 1px ${alpha(secondary.main, isLight ? 0.28 : 0.42)}, 0 16px 38px ${alpha(primary.main, isLight ? 0.16 : 0.24)}`
-          : `inset 0 0 0 1px ${alpha(primary.main, isLight ? 0.18 : 0.28)}, 0 14px 34px ${alpha(primary.main, isLight ? 0.1 : 0.18)}`,
+      '& .MuiLinearProgress-bar': {
+        backgroundColor: primary.main,
+        boxShadow: 'none',
       },
       '& h2': { color: h2color },
     }

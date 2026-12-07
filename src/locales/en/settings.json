@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",
-          "liteMode": "Close the GUI and keep only the kernel running"
+          "liteMode": "Close the GUI and keep only the kernel running",
+          "subscriptionUserAgent": "Set the User-Agent used when fetching subscriptions to hide the client version. Leave empty to restore the default."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Exit",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "Clash Ultra Version"
+          "appVersion": "Clash Ultra Version",
+          "subscriptionUserAgent": "Subscription User-Agent"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "Auto Log Clean",
         "autoDelayDetection": "Auto Delay Detection",
         "autoDelayDetectionInterval": "Auto Delay Detection Interval",
-        "defaultLatencyTest": "Default Latency Test",
+        "defaultLatencyTest": "Latency Test Preset",
+        "defaultLatencyTestUrl": "Latency Test URL",
         "defaultLatencyTimeout": "Default Latency Timeout",
         "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTest": "Speed Test URL",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "Custom",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "IP Address",
         "macAddress": "MAC Address"
       }
+    },
+    "userAgent": {
+      "title": "Subscription User-Agent",
+      "description": "Pick a preset identifier or choose Custom to type your own. Used when requesting the subscription; leave empty to use the default clash-ultra/vX identifier.",
+      "fieldLabel": "User-Agent string",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Preset",
+      "reset": "Restore default",
+      "priorityNote": "Priority: a UA set on an individual subscription overrides this global setting. Update your subscriptions after changing it.",
+      "notifications": {
+        "saved": "Subscription User-Agent saved"
+      },
+      "defaultOption": "Default (clash-ultra/vX)",
+      "customOption": "Custom…",
+      "customGroup": "Custom"
     }
   },
   "feedback": {

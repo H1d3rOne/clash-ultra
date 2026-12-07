@@ -47,6 +47,7 @@ import delayManager from '@/services/delay'
 import { showNotice } from '@/services/notice-service'
 import speedManager from '@/services/speed'
 import { debugLog } from '@/utils/debug'
+import { proxiesToShareText } from '@/utils/uri-serializer'
 
 import { ScrollTopButton } from '../layout/scroll-top-button'
 
@@ -76,6 +77,8 @@ interface Props {
   profileUid?: string
   readOnly?: boolean
   skipSelectionSave?: boolean
+  /** 预设模式：点击节点只记录到订阅自身，不调用内核运行时 API */
+  presetMode?: boolean
   chainLayout?: 'inline' | 'drawer'
   onProxySelected?: (
     group: IProxyGroupItem,
@@ -240,31 +243,6 @@ const removeNodesFromProfileConfig = (
   }
 }
 
-const buildExportProfileYaml = (proxies: Array<Record<string, any>>) => {
-  const proxyNames = proxies
-    .map((proxy) => getProxyName(proxy))
-    .filter((name): name is string => Boolean(name))
-  const selectGroupName = '导出的节点'
-
-  return yaml.dump(
-    {
-      proxies,
-      'proxy-groups': [
-        {
-          name: selectGroupName,
-          type: 'select',
-          proxies: [...proxyNames, 'DIRECT'],
-        },
-      ],
-      rules: [`MATCH,${selectGroupName}`],
-    },
-    {
-      lineWidth: -1,
-      noRefs: true,
-    },
-  )
-}
-
 export const ProxyGroups = (props: Props) => {
   const { t } = useTranslation()
   const { pathname } = useLocation()
@@ -278,6 +256,7 @@ export const ProxyGroups = (props: Props) => {
     profileUid,
     readOnly = false,
     skipSelectionSave = false,
+    presetMode = false,
     chainLayout = 'drawer',
     groupBuilderOpen = false,
     groupBuilderProfile,
@@ -395,6 +374,34 @@ export const ProxyGroups = (props: Props) => {
     },
     [renderList],
   )
+
+  // 速度更新（含单节点测速）后，若处于速度排序则触发列表重新排序
+  const speedGroupNamesKey = useMemo(
+    () =>
+      renderList
+        .filter((item) => item.type === 1)
+        .map((item) => item.group?.name)
+        .filter(Boolean)
+        .join('\u0000'),
+    [renderList],
+  )
+  useEffect(() => {
+    const groups = speedGroupNamesKey ? speedGroupNamesKey.split('\u0000') : []
+    const makeListener = (groupName: string) => () => {
+      const headState = getGroupHeadState(groupName)
+      if (headState?.sortType === 3) {
+        onHeadState(groupName, { sortType: headState.sortType })
+      }
+    }
+    const listeners = groups.map((g) => {
+      const listener = makeListener(g)
+      speedManager.setGroupListener(g, listener)
+      return { g, listener }
+    })
+    return () => {
+      listeners.forEach(({ g }) => speedManager.removeGroupListener(g))
+    }
+  }, [speedGroupNamesKey, getGroupHeadState, onHeadState])
 
   // 统代理选择
   const { handleProxyGroupChange } = useProxySelection({
@@ -727,9 +734,16 @@ export const ProxyGroups = (props: Props) => {
         return
       }
 
-      if (!['Selector', 'URLTest', 'Fallback'].includes(group.type)) return
+      const selectableTypes = presetMode
+        ? ['Selector', 'URLTest', 'Fallback', 'select', 'url-test', 'fallback']
+        : ['Selector', 'URLTest', 'Fallback']
+      if (!selectableTypes.includes(group.type)) return
 
-      handleProxyGroupChange(group, proxy, skipSelectionSave)
+      // 预设模式：该订阅的配置未加载进内核运行时，只记录选择到订阅自身，
+      // 不调用内核 API（否则会误改当前订阅的节点）。
+      if (!presetMode) {
+        handleProxyGroupChange(group, proxy, skipSelectionSave)
+      }
       if (onProxySelected) {
         void Promise.resolve(onProxySelected(group, proxy)).catch((error) => {
           showNotice.error(error)
@@ -740,6 +754,7 @@ export const ProxyGroups = (props: Props) => {
       handleProxyGroupChange,
       isChainMode,
       onProxySelected,
+      presetMode,
       readOnly,
       skipSelectionSave,
       t,
@@ -817,8 +832,19 @@ export const ProxyGroups = (props: Props) => {
             return
           }
 
-          await writeClipboardText(buildExportProfileYaml(exportProxies))
-          showNotice.success(`已导出 ${exportProxies.length} 个节点到剪贴板`)
+          const { text, exported } = proxiesToShareText(exportProxies)
+          if (exported === 0) {
+            showNotice.error('所选节点没有可用的分享链接格式')
+            return
+          }
+
+          await writeClipboardText(text)
+          const skipped = targetNames.length - exported
+          showNotice.success(
+            `已导出 ${exported} 个节点链接到剪贴板${
+              skipped > 0 ? `，${skipped} 个节点未导出` : ''
+            }`,
+          )
         } catch (error) {
           showNotice.error(error)
         }
@@ -1008,6 +1034,12 @@ export const ProxyGroups = (props: Props) => {
         speedTestConcurrency,
         profileUid,
       )
+
+      // 按速度排序时，测速完成后重设 sortType 触发列表重新排序
+      const headState = getGroupHeadState(groupName)
+      if (headState?.sortType === 3) {
+        onHeadState(groupName, { sortType: headState.sortType })
+      }
     }),
   )
 
@@ -1093,6 +1125,7 @@ export const ProxyGroups = (props: Props) => {
     <ProxyGroupBuilderDrawer
       open={groupBuilderOpen}
       groupsUid={groupBuilderProfile?.option?.groups}
+      proxiesUid={groupBuilderProfile?.option?.proxies}
       profileName={groupBuilderProfile?.name || groupBuilderProfile?.uid}
       availableGroups={availableGroups}
       onClose={onGroupBuilderClose ?? (() => undefined)}

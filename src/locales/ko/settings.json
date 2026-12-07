@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "설정 파일의 로컬 또는 WebDAV 백업을 지원합니다",
           "openConfDir": "소프트웨어가 비정상 동작할 경우, 이 폴더의 파일을 백업 후 모두 삭제하고 재시작하세요",
-          "liteMode": "GUI를 닫고 커널만 실행 상태로 유지합니다"
+          "liteMode": "GUI를 닫고 커널만 실행 상태로 유지합니다",
+          "subscriptionUserAgent": "구독 설정을 가져올 때 사용할 User-Agent를 설정합니다. 비워 두면 기본값으로 돌아갑니다."
         },
         "actions": {
           "copyVersion": "버전 복사"
@@ -203,7 +204,8 @@
           "liteModeSettings": "경량 모드 설정",
           "exit": "종료",
           "exportDiagnostics": "진단 정보 내보내기",
-          "appVersion": "Clash Ultra 버전"
+          "appVersion": "Clash Ultra 버전",
+          "subscriptionUserAgent": "구독 User-Agent"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "로그 자동 정리",
         "autoDelayDetection": "자동 지연 감지",
         "autoDelayDetectionInterval": "자동 지연 감지 간격",
-        "defaultLatencyTest": "기본 지연 테스트",
+        "defaultLatencyTest": "지연 테스트 프리셋",
+        "defaultLatencyTestUrl": "지연 테스트 URL",
         "defaultLatencyTimeout": "기본 지연 제한시간",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "속도 테스트 프리셋",
+        "defaultSpeedTest": "속도 테스트 URL",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "사용자 지정",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "IP 주소",
         "macAddress": "MAC 주소"
       }
+    },
+    "userAgent": {
+      "title": "구독 User-Agent",
+      "description": "프리셋을 선택하거나 '사용자 지정'을 선택해 직접 입력하세요. 구독 요청에 사용되며, 비워두면 기본 clash-ultra/v버전 을 사용합니다.",
+      "fieldLabel": "User-Agent 문자열",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "프리셋",
+      "reset": "기본값으로 복원",
+      "priorityNote": "우선순위: 개별 구독에서 설정한 UA가 이 전역 설정보다 우선합니다. 변경 후 구독을 업데이트하세요.",
+      "notifications": {
+        "saved": "구독 User-Agent가 저장되었습니다"
+      },
+      "defaultOption": "기본값 (clash-ultra/v버전)",
+      "customOption": "사용자 지정…",
+      "customGroup": "사용자 지정"
     }
   },
   "feedback": {

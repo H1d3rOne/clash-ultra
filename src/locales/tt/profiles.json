@@ -69,7 +69,9 @@
       "extendScript": "Script-ны үзгәртергә",
       "openFile": "Файлны ачу",
       "update": "Яңарту",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "开启双模式",
+      "disableDualMode": "关闭双模式"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Unknown",
         "autoUpdateDisabled": "Auto update disabled"
       }
+    },
+    "variant": {
+      "switchToOriginal": "切换到原配置（带规则）",
+      "switchToCopy": "切换到节点副本（默认规则）"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Проксины үзгәртү",
+      "invalidNode": "Узел конфигурациясы дөрес түгел: name һәм type кирәк",
       "placeholders": {
         "multiUri": "Берничә URI өчен яңа юл символын кулланыгыз (Base64 кодлавы ярдәм ителә)"
       },

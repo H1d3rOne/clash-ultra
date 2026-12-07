@@ -157,7 +157,10 @@ const ProxyControlSwitches = ({
       throw new Error(t(msgKey))
     }
     await onBeforeTunToggle?.(value)
-    mutateVerge({ ...verge, enable_tun_mode: value }, false)
+    mutateVerge(
+      (prev) => (prev ? { ...prev, enable_tun_mode: value } : prev),
+      false,
+    )
     await patchVerge({ enable_tun_mode: value })
   }
 

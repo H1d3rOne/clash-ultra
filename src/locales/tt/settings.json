@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "WebDAV аша конфигурация файлын саклауны хуплый",
           "openConfDir": "Әгәр программада хаталар чыкса, бу папкадагы файлларны саклап калыгыз да, аннары барысын да бетереп, программаны яңадан башлагыз",
-          "liteMode": "GUI-ны ябыгыз һәм бары тик төшне генә эшләтеп калдырыгыз"
+          "liteMode": "GUI-ны ябыгыз һәм бары тик төшне генә эшләтеп калдырыгыз",
+          "subscriptionUserAgent": "Клиент версиясен яшерү өчен подпискаларны алганда кулланыла торган User-Agentны билгеләгез. Киңәйтелгән默认值 өчен буш калдырыгыз."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Чыгу",
           "exportDiagnostics": "Export Diagnostic Info",
-          "appVersion": "Clash Ultra версиясе"
+          "appVersion": "Clash Ultra версиясе",
+          "subscriptionUserAgent": "Подписка User-Agent"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "Логларны автоматик чистарту",
         "autoDelayDetection": "Автоматик тоткарлык ачыклау",
         "autoDelayDetectionInterval": "Автоматик тоткарлык ачыклау интервалы",
-        "defaultLatencyTest": "Тоткарлануны тикшерү сылтамасы (defaults)",
+        "defaultLatencyTest": "Тоткарлау сынавы алдан билгеләү",
+        "defaultLatencyTestUrl": "Тоткарлау сынавы URL",
         "defaultLatencyTimeout": "Тоткарлануның стандарт таймауты",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "Тизлек сынавы алдан билгеләү",
+        "defaultSpeedTest": "Тизлек сынавы URL",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "Үзенчәлекле",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "IP адресы",
         "macAddress": "MAC адресы"
       }
+    },
+    "userAgent": {
+      "title": "Подписка User-Agent",
+      "description": "Pick a preset identifier or choose Custom to type your own. Used when requesting the subscription; leave empty to use the default clash-ultra/vX identifier.",
+      "fieldLabel": "User-Agent юлы",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Preset",
+      "reset": "Киредәйгә кайтару",
+      "priorityNote": "Өстенлек: аерым подпискада билгеләнгән UA бу гомуми көйләүдән өстен. Үзгәрткәннән соң подпискаларны яңартыгыз.",
+      "notifications": {
+        "saved": "Подписка User-Agent сакланды"
+      },
+      "defaultOption": "Default (clash-ultra/vX)",
+      "customOption": "Custom…",
+      "customGroup": "Custom"
     }
   },
   "feedback": {

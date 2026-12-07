@@ -12,6 +12,12 @@ import type { Theme as TauriOsTheme } from '@tauri-apps/api/window'
 import { useEffect, useMemo } from 'react'
 
 import { useVerge } from '@/hooks/use-app-config'
+import {
+  applyDefaultDesignTokens,
+  createDefaultDesignShadows,
+  defaultDesignTokens,
+  getDefaultThemeComponents,
+} from '@/pages/_layout/design-system'
 import { defaultDarkTheme, defaultTheme } from '@/pages/_theme'
 import { useSetThemeMode, useThemeMode } from '@/services/states'
 
@@ -1806,7 +1812,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset] .proxy-node-card.Mui-selected::before {
     content: "";
     position: absolute;
@@ -1836,7 +1841,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="cyberpunk"] .proxy-node-card.Mui-selected::before {
     background: linear-gradient(180deg, var(--cyber-cyan, #00e5ff), var(--cyber-pink, #ff2bd6));
     box-shadow: 0 0 16px rgba(0, 229, 255, 0.9), 0 0 24px rgba(255, 43, 214, 0.66) !important;
@@ -1884,7 +1888,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="manga"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="manga"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="manga"] .proxy-node-card.Mui-selected::before {
     background: repeating-linear-gradient(180deg, #fff8e8 0 6px, var(--manga-yellow, #facc15) 6px 12px, var(--manga-accent, #ff2f6d) 12px 18px);
     box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.28) !important;
@@ -1946,7 +1949,6 @@ const THEME_NODE_SELECTION_CSS = `
   }
 
   html[data-ultra-theme-preset="glass"] .proxy-node-card[data-selected="true"]::before,
-  html[data-ultra-theme-preset="glass"] .proxy-node-card[data-multi-selected="true"]::before,
   html[data-ultra-theme-preset="glass"] .proxy-node-card.Mui-selected::before {
     background: linear-gradient(180deg, var(--glass-blue, #0a84ff), var(--glass-cyan, #64d2ff));
     box-shadow: 0 0 18px color-mix(in srgb, var(--glass-blue, #0a84ff) 62%, transparent) !important;
@@ -5098,8 +5100,7 @@ const TEXT_CONTRAST_GUARD_CSS = `
   )[style*="color: #000000"] {
     color: var(--ultra-readable-primary) !important;
     -webkit-text-fill-color: var(--ultra-readable-primary) !important;
-  }
-`
+  }`
 
 const canUseCssScope = () => {
   if (cssScopeSupport !== null) {
@@ -5245,6 +5246,7 @@ export const useCustomTheme = () => {
       preset === 'liquid-glass' ||
       (!hasExplicitPreset && !isDefaultPreset && isLiquidGlassTheme(setting))
     const glassDark = glass && mode === 'dark'
+    const isDefaultDesign = !cyberpunk && !manga && !glass
     const dt = mode === 'light' ? defaultTheme : defaultDarkTheme
     const primaryContrastText = glass
       ? '#06111f'
@@ -5275,8 +5277,6 @@ export const useCustomTheme = () => {
           : mode === 'light'
             ? alpha(setting.secondary_text || dt.secondary_text, 0.58)
             : alpha(setting.secondary_text || dt.secondary_text, 0.52)
-    const inverseText =
-      primaryContrastText ?? (mode === 'light' ? '#ffffff' : '#061414')
     let muiTheme: MuiTheme
 
     try {
@@ -5356,12 +5356,33 @@ export const useCustomTheme = () => {
                   : dt.background_color,
           },
         },
-        shadows: Array(25).fill('none') as Shadows,
+        shape: {
+          borderRadius: isDefaultDesign ? 12 : 4,
+        },
+        shadows: (isDefaultDesign
+          ? createDefaultDesignShadows(mode)
+          : Array(25).fill('none')) as Shadows,
         typography: {
           fontFamily: setting.font_family
             ? `${setting.font_family}, ${dt.font_family}`
             : dt.font_family,
+          ...(isDefaultDesign
+            ? {
+                h1: { fontWeight: 760, letterSpacing: '-0.035em' },
+                h2: { fontWeight: 740, letterSpacing: '-0.03em' },
+                h3: { fontWeight: 720, letterSpacing: '-0.025em' },
+                h4: { fontWeight: 700, letterSpacing: '-0.02em' },
+                h5: { fontWeight: 680, letterSpacing: '-0.018em' },
+                h6: { fontWeight: 680, letterSpacing: '-0.015em' },
+                subtitle1: { fontWeight: 650, letterSpacing: '-0.01em' },
+                subtitle2: { fontWeight: 650, letterSpacing: '-0.005em' },
+                button: { fontWeight: 650, textTransform: 'none' as const },
+              }
+            : {}),
         },
+        components: isDefaultDesign
+          ? getDefaultThemeComponents(mode)
+          : undefined,
       })
     } catch (e) {
       console.error('Error creating MUI theme, falling back to defaults:', e)
@@ -5394,6 +5415,8 @@ export const useCustomTheme = () => {
       })
     }
 
+    const inverseText =
+      primaryContrastText ?? muiTheme.palette.primary.contrastText
     const rootEle = document.documentElement
     if (rootEle) {
       const backgroundColor = glass
@@ -5423,7 +5446,7 @@ export const useCustomTheme = () => {
               : 'rgba(255, 43, 214, 0.34)'
             : mode === 'light'
               ? '#ffffff'
-              : '#06201e'
+              : alpha(muiTheme.palette.primary.main, 0.28)
       const scrollColor = glass
         ? glassDark
           ? 'rgba(100, 210, 255, 0.38)'
@@ -5436,9 +5459,7 @@ export const useCustomTheme = () => {
             ? cyberpunkLight
               ? 'rgba(0, 130, 160, 0.38)'
               : 'rgba(0, 229, 255, 0.42)'
-            : mode === 'light'
-              ? 'rgba(18, 175, 160, 0.42)'
-              : 'rgba(92, 227, 210, 0.46)'
+            : defaultDesignTokens[mode].scrollbar
       const dividerColor = glass
         ? glassDark
           ? 'rgba(255, 255, 255, 0.1)'
@@ -5451,9 +5472,7 @@ export const useCustomTheme = () => {
             ? cyberpunkLight
               ? 'rgba(0, 130, 160, 0.22)'
               : 'rgba(0, 229, 255, 0.22)'
-            : mode === 'light'
-              ? 'rgba(18, 175, 160, 0.12)'
-              : 'rgba(198, 255, 248, 0.1)'
+            : defaultDesignTokens[mode].border
       rootEle.style.setProperty('--divider-color', dividerColor)
       rootEle.style.setProperty('--background-color', backgroundColor)
       rootEle.style.setProperty('--selection-color', selectColor)
@@ -5511,9 +5530,11 @@ export const useCustomTheme = () => {
       )
       rootEle.style.setProperty(
         '--app-soft-shadow',
-        mode === 'light'
-          ? `0 16px 42px ${alpha('#12afa0', 0.1)}, 0 3px 12px ${alpha('#0f172a', 0.05)}`
-          : `0 18px 46px ${alpha('#000000', 0.28)}, 0 4px 14px ${alpha(muiTheme.palette.primary.main, 0.08)}`,
+        isDefaultDesign
+          ? defaultDesignTokens[mode].shadow
+          : mode === 'light'
+            ? `0 16px 42px ${alpha(muiTheme.palette.primary.main, 0.1)}, 0 3px 12px ${alpha('#0f172a', 0.05)}`
+            : `0 18px 46px ${alpha('#000000', 0.28)}, 0 4px 14px ${alpha(muiTheme.palette.primary.main, 0.08)}`,
       )
       rootEle.style.setProperty(
         '--app-focus-ring',
@@ -5561,9 +5582,7 @@ export const useCustomTheme = () => {
               ? cyberpunkLight
                 ? 'rgba(0, 130, 160, 0.36)'
                 : 'rgba(0, 229, 255, 0.44)'
-              : mode === 'light'
-                ? 'rgba(255, 255, 255, 0.7)'
-                : 'rgba(198, 255, 248, 0.14)',
+              : defaultDesignTokens[mode].border,
       )
       rootEle.style.setProperty(
         '--scrollbar-bg',
@@ -5579,9 +5598,7 @@ export const useCustomTheme = () => {
               ? cyberpunkLight
                 ? '#d7effb'
                 : '#030916'
-              : mode === 'light'
-                ? 'rgba(240, 251, 248, 0.72)'
-                : '#061414',
+              : defaultDesignTokens[mode].surfaceMuted,
       )
       rootEle.style.setProperty(
         '--scrollbar-thumb',
@@ -5597,9 +5614,7 @@ export const useCustomTheme = () => {
               ? cyberpunkLight
                 ? 'rgba(0, 130, 160, 0.38)'
                 : 'rgba(0, 229, 255, 0.42)'
-              : mode === 'light'
-                ? 'rgba(18, 175, 160, 0.38)'
-                : 'rgba(92, 227, 210, 0.42)',
+              : defaultDesignTokens[mode].scrollbar,
       )
       rootEle.style.setProperty(
         '--user-background-image',
@@ -5615,6 +5630,9 @@ export const useCustomTheme = () => {
           ? String(setting.background_opacity)
           : '1',
       )
+      if (isDefaultDesign) {
+        applyDefaultDesignTokens(rootEle, mode)
+      }
       rootEle.setAttribute('data-css-injection-root', 'true')
       const themePreset = cyberpunk
         ? 'cyberpunk'
@@ -5652,7 +5670,28 @@ export const useCustomTheme = () => {
         scopedCss = wrapCssInjectionWithScope(customCssInjection)
       }
       const effectiveInjectedCss = scopedCss ?? customCssInjection ?? ''
-      const globalStyles = `
+      const defaultGlobalStyles = `
+        html:not([data-ultra-theme-preset]) {
+          color-scheme: ${mode};
+        }
+
+        body {
+          background-color: var(--ultra-canvas);
+          ${
+            hasUserBackground
+              ? `
+            background-image: var(--user-background-image);
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            background-blend-mode: var(--background-blend-mode);
+            opacity: var(--background-opacity);
+          `
+              : ''
+          }
+        }
+           `
+      const legacyGlobalStyles = `
         /* 修复滚动条样式 */
         ::-webkit-scrollbar {
           width: 8px;
@@ -6215,21 +6254,25 @@ export const useCustomTheme = () => {
       `
 
       styleElement.innerHTML =
-        globalStyles +
+        (isDefaultDesign ? defaultGlobalStyles : legacyGlobalStyles) +
         effectiveInjectedCss +
-        (cyberpunk ? CYBERPUNK_RUNTIME_READABILITY_CSS : '') +
-        (manga ? MANGA_RUNTIME_READABILITY_CSS : '') +
-        (glass ? LIQUID_GLASS_RUNTIME_READABILITY_CSS : '') +
-        THEME_NODE_SELECTION_CSS +
-        THEME_PERSONALITY_CSS +
-        THEME_READABILITY_AND_STYLE_BOOST_CSS +
-        DEFAULT_FRESH_MINT_PERSONALITY_CSS +
-        DARK_MODE_NO_STRIPES_CSS +
-        TEST_PAGE_DARK_SURFACE_CSS +
-        UNLOCK_PAGE_DARK_FEATHER_CSS +
-        PROXIES_PAGE_DARK_SHINE_CSS +
-        DEFAULT_CARD_MOTION_SYNC_CSS +
-        TEXT_CONTRAST_GUARD_CSS
+        (isDefaultDesign
+          ? ''
+          : `
+            ${cyberpunk ? CYBERPUNK_RUNTIME_READABILITY_CSS : ''}
+            ${manga ? MANGA_RUNTIME_READABILITY_CSS : ''}
+            ${glass ? LIQUID_GLASS_RUNTIME_READABILITY_CSS : ''}
+            ${THEME_NODE_SELECTION_CSS}
+            ${THEME_PERSONALITY_CSS}
+            ${THEME_READABILITY_AND_STYLE_BOOST_CSS}
+            ${DEFAULT_FRESH_MINT_PERSONALITY_CSS}
+            ${DARK_MODE_NO_STRIPES_CSS}
+            ${TEST_PAGE_DARK_SURFACE_CSS}
+            ${UNLOCK_PAGE_DARK_FEATHER_CSS}
+            ${PROXIES_PAGE_DARK_SHINE_CSS}
+            ${DEFAULT_CARD_MOTION_SYNC_CSS}
+            ${TEXT_CONTRAST_GUARD_CSS}
+          `)
 
       // 保证运行时主题样式始终排在 Emotion/MUI 动态 style 后面，
       // 避免深色模式兜底规则被后注入的组件样式覆盖，看起来像“没穿透”。

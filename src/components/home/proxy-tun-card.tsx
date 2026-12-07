@@ -3,22 +3,22 @@ import {
   SettingsEthernetRounded,
   TroubleshootRounded,
   HelpOutlineRounded,
-  SvgIconComponent,
+  type SvgIconComponent,
 } from '@mui/icons-material'
 import {
   Box,
   Button,
+  ButtonBase,
   Chip,
   Typography,
   Stack,
-  Paper,
   Tooltip,
   alpha,
   useTheme,
   Fade,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useState, useMemo, memo, FC } from 'react'
+import { useState, useMemo, memo, type FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { closeAllConnections } from 'tauri-plugin-mihomo-api'
@@ -43,62 +43,59 @@ interface TabButtonProps {
 
 // Tab组件
 const TabButton: FC<TabButtonProps> = memo(
-  ({ isActive, onClick, icon: Icon, label, hasIndicator = false }) => (
-    <Paper
-      elevation={isActive ? 2 : 0}
-      onClick={onClick}
-      sx={{
-        cursor: 'pointer',
-        px: 2,
-        py: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 1,
-        bgcolor: isActive ? 'primary.main' : 'background.paper',
-        color: isActive ? 'primary.contrastText' : 'text.primary',
-        borderRadius: 1.5,
-        flex: 1,
-        maxWidth: 160,
-        transition: 'all 0.2s ease-in-out',
-        position: 'relative',
-        '&:hover': {
-          transform: 'translateY(-1px)',
-          boxShadow: 1,
-        },
-        '&:after': isActive
-          ? {
-              content: '""',
-              position: 'absolute',
-              bottom: -9,
-              left: '50%',
-              width: 2,
-              height: 9,
-              bgcolor: 'primary.main',
-              transform: 'translateX(-50%)',
-            }
-          : {},
-      }}
-    >
-      <Icon fontSize="small" />
-      <Typography variant="body2" sx={{ fontWeight: isActive ? 600 : 400 }}>
-        {label}
-      </Typography>
-      {hasIndicator && (
-        <Box
-          sx={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            bgcolor: isActive ? '#fff' : 'success.main',
-            position: 'absolute',
-            top: 8,
-            right: 8,
-          }}
-        />
-      )}
-    </Paper>
-  ),
+  ({ isActive, onClick, icon: Icon, label, hasIndicator = false }) => {
+    const theme = useTheme()
+
+    return (
+      <ButtonBase
+        onClick={onClick}
+        aria-pressed={isActive}
+        sx={{
+          minHeight: 42,
+          px: 1.5,
+          py: 1,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 0.75,
+          flex: 1,
+          maxWidth: 160,
+          borderRadius: 1.5,
+          color: isActive ? 'primary.main' : 'text.secondary',
+          bgcolor: isActive
+            ? alpha(theme.palette.primary.main, 0.1)
+            : 'transparent',
+          fontSize: 13,
+          fontWeight: isActive ? 650 : 500,
+          whiteSpace: 'nowrap',
+          transition: 'background-color 160ms ease, color 160ms ease',
+          '&:hover': {
+            bgcolor: alpha(theme.palette.primary.main, isActive ? 0.14 : 0.06),
+          },
+        }}
+      >
+        <Icon sx={{ fontSize: 18 }} />
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 'inherit', fontSize: 'inherit' }}
+        >
+          {label}
+        </Typography>
+        {hasIndicator && (
+          <Box
+            aria-hidden="true"
+            sx={{
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              bgcolor: 'success.main',
+              flexShrink: 0,
+            }}
+          />
+        )}
+      </ButtonBase>
+    )
+  },
 )
 
 interface TabDescriptionProps {
@@ -115,14 +112,12 @@ const TabDescription: FC<TabDescriptionProps> = memo(
         component="div"
         sx={{
           width: '95%',
+          minHeight: 30,
           textAlign: 'center',
           color: 'text.secondary',
-          p: 0.8,
+          px: 1,
+          py: 0.5,
           borderRadius: 1,
-          borderColor: 'primary.main',
-          borderWidth: 1,
-          borderStyle: 'solid',
-          backgroundColor: 'background.paper',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -286,6 +281,11 @@ export const ProxyTunCard: FC = () => {
           justifyContent: 'center',
           position: 'relative',
           zIndex: 2,
+          p: 0.5,
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: 2,
+          bgcolor: alpha(theme.palette.background.default, 0.5),
         }}
       >
         <TabButton
@@ -330,7 +330,9 @@ export const ProxyTunCard: FC = () => {
         sx={{
           mt: 0,
           p: 1,
-          bgcolor: alpha(theme.palette.primary.main, 0.04),
+          border: '1px solid',
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
           borderRadius: 2,
         }}
       >

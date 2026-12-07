@@ -318,6 +318,10 @@ pub struct IVerge {
 
     /// 启用外部控制器
     pub enable_external_controller: Option<bool>,
+
+    /// 订阅请求的全局 User-Agent；为空时使用默认的 clash-ultra/vX
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription_user_agent: Option<String>,
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
@@ -390,6 +394,43 @@ impl IVerge {
         }
     }
 
+    /// 迁移旧版已保存的默认规则模板快照：若模板存在且不含 dns 段，
+    /// 从内置推荐模板解析出 dns 补入并重新序列化。
+    /// 返回 true 表示发生了修改（调用方负责落盘）。
+    /// 自定义模板若本身特意不带 dns，也会被补入——这与运行时 ensure_builtin_dns 的兜底策略一致，
+    /// 且 DNS 覆写开关仍可在后期强制覆盖。
+    fn migrate_default_rule_template_dns(config: &mut Self) -> bool {
+        let Some(template) = config.default_rule_template.as_deref() else {
+            return false;
+        };
+        if let Ok(mapping) = serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(template) {
+            if mapping.contains_key("dns") {
+                return false;
+            }
+            let Ok(builtin) = serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(
+                crate::utils::subscription::UNIVERSAL_RECOMMENDED_RULE_TEMPLATE,
+            ) else {
+                return false;
+            };
+            let Some(dns) = builtin.get("dns") else {
+                return false;
+            };
+            // 放到最前面，保持与内置模板一致的字段顺序
+            let mut merged = serde_yaml_ng::Mapping::new();
+            merged.insert(serde_yaml_ng::Value::String("dns".into()), dns.clone());
+            for (key, value) in &mapping {
+                if key.as_str() != Some("dns") {
+                    merged.insert(key.clone(), value.clone());
+                }
+            }
+            if let Ok(serialized) = serde_yaml_ng::to_string(&merged) {
+                config.default_rule_template = Some(serialized.into());
+                return true;
+            }
+        }
+        false
+    }
+
     /// 验证并修正配置文件中的clash_core值
     pub async fn validate_and_fix_config() -> Result<()> {
         let config_path = dirs::app_config_path()?;
@@ -430,6 +471,17 @@ impl IVerge {
                 "启动时发现未配置clash_core, 将设置为默认值 'ultra-mihomo'"
             );
             config.clash_core = Some("ultra-mihomo".into());
+            needs_fix = true;
+        }
+
+        // 迁移旧版默认规则模板快照：老版本保存的模板不含 dns，
+        // 设置页「当前已保存模板」会直接展示这份快照，补 dns 后显示与运行时一致。
+        if Self::migrate_default_rule_template_dns(&mut config) {
+            logging!(
+                info,
+                Type::Config,
+                "启动时发现已保存的默认规则模板不含 dns，已补入内置 DNS 配置"
+            );
             needs_fix = true;
         }
 
@@ -695,6 +747,7 @@ impl IVerge {
         patch!(enable_dns_settings);
         patch!(home_cards);
         patch!(enable_external_controller);
+        patch!(subscription_user_agent);
     }
 
     pub const fn get_singleton_port() -> u16 {
@@ -716,5 +769,60 @@ impl IVerge {
         } else {
             LevelFilter::Info
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config_with_template(template: &str) -> IVerge {
+        let mut config = IVerge::default();
+        config.default_rule_template = Some(template.into());
+        config
+    }
+
+    #[test]
+    fn migrate_old_template_without_dns() {
+        let old_template = "proxy-groups:\n  - name: 节点选择\n    type: select\n    proxies:\n      - DIRECT\nrules:\n  - MATCH,节点选择\n";
+        let mut config = config_with_template(old_template);
+        assert!(IVerge::migrate_default_rule_template_dns(&mut config));
+
+        let migrated = config.default_rule_template.unwrap();
+        let parsed: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(&migrated).unwrap();
+        assert!(parsed.contains_key("dns"));
+        let dns = parsed.get("dns").unwrap().as_mapping().unwrap();
+        assert_eq!(dns.get("enhanced-mode").unwrap().as_str(), Some("fake-ip"));
+        // 原有内容保留
+        assert!(parsed.contains_key("proxy-groups"));
+        assert!(parsed.contains_key("rules"));
+        // dns 在首位
+        let first_key = parsed.keys().next().unwrap().as_str();
+        assert_eq!(first_key, Some("dns"));
+    }
+
+    #[test]
+    fn migrate_template_already_has_dns() {
+        let template = crate::utils::subscription::UNIVERSAL_RECOMMENDED_RULE_TEMPLATE;
+        let mut config = config_with_template(template);
+        assert!(!IVerge::migrate_default_rule_template_dns(&mut config));
+        assert_eq!(config.default_rule_template.unwrap(), template);
+    }
+
+    #[test]
+    fn migrate_custom_template_without_dns() {
+        let custom = "proxy-groups:\n  - name: 自定义\n    type: select\n    proxies:\n      - DIRECT\n";
+        let mut config = config_with_template(custom);
+        assert!(IVerge::migrate_default_rule_template_dns(&mut config));
+        let parsed: serde_yaml_ng::Mapping =
+            serde_yaml_ng::from_str(config.default_rule_template.as_ref().unwrap()).unwrap();
+        assert!(parsed.contains_key("dns"));
+    }
+
+    #[test]
+    fn migrate_none_template() {
+        let mut config = IVerge::default();
+        assert!(!IVerge::migrate_default_rule_template_dns(&mut config));
+        assert!(config.default_rule_template.is_none());
     }
 }

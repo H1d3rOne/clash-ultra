@@ -70,7 +70,7 @@ const SettingAppBasic = ({ onError }: Props) => {
   const backupRef = useRef<DialogRef>(null)
 
   const onChangeData = (patch: any) => {
-    mutateVerge({ ...verge, ...patch }, false)
+    mutateVerge((prev) => (prev ? { ...prev, ...patch } : prev), false)
   }
 
   const onCopyClashEnv = useCallback(async () => {

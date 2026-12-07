@@ -38,6 +38,7 @@ import { useTranslation } from 'react-i18next'
 
 import { BaseSearchBox, MonacoEditor, VirtualList } from '@/components/base'
 import { ProxyItem } from '@/components/profile/proxy-item'
+import { ProxyYamlEditor } from '@/components/profile/proxy-yaml-editor'
 import { readProfileFile, saveProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
@@ -53,6 +54,13 @@ interface Props {
   onSave?: (prev?: string, curr?: string) => void
 }
 
+type EditSource = 'prepend' | 'original' | 'append'
+interface EditingProxy {
+  source: EditSource
+  oldName: string
+  proxy: IProxyConfig
+}
+
 export const ProxiesEditorViewer = (props: Props) => {
   const { profileUid, property, open, onClose, onSave } = props
   const { t } = useTranslation()
@@ -63,6 +71,7 @@ export const ProxiesEditorViewer = (props: Props) => {
   const [visualization, setVisualization] = useState(true)
   const [match, setMatch] = useState(() => (_: string) => true)
   const [proxyUri, setProxyUri] = useState<string>('')
+  const [editing, setEditing] = useState<EditingProxy | null>(null)
 
   const [proxyList, setProxyList] = useState<IProxyConfig[]>([])
   const [prependSeq, setPrependSeq] = useState<IProxyConfig[]>([])
@@ -102,6 +111,13 @@ export const ProxiesEditorViewer = (props: Props) => {
                   key={item.name}
                   type="prepend"
                   proxy={item}
+                  onEdit={() =>
+                    setEditing({
+                      source: 'prepend',
+                      oldName: item.name,
+                      proxy: item,
+                    })
+                  }
                   onDelete={() => {
                     setPrependSeq(
                       prependSeq.filter((v) => v.name !== item.name),
@@ -124,6 +140,13 @@ export const ProxiesEditorViewer = (props: Props) => {
               : 'original'
           }
           proxy={filteredProxyList[newIndex]}
+          onEdit={() =>
+            setEditing({
+              source: 'original',
+              oldName: filteredProxyList[newIndex].name,
+              proxy: filteredProxyList[newIndex],
+            })
+          }
           onDelete={() => {
             if (deleteSeq.includes(filteredProxyList[newIndex].name)) {
               setDeleteSeq(
@@ -156,6 +179,13 @@ export const ProxiesEditorViewer = (props: Props) => {
                   key={item.name}
                   type="append"
                   proxy={item}
+                  onEdit={() =>
+                    setEditing({
+                      source: 'append',
+                      oldName: item.name,
+                      proxy: item,
+                    })
+                  }
                   onDelete={() => {
                     setAppendSeq(appendSeq.filter((v) => v.name !== item.name))
                   }}
@@ -269,6 +299,28 @@ export const ProxiesEditorViewer = (props: Props) => {
     }
     parseBatch()
   }
+  // 保存单节点编辑：按编辑前的 name 定位，替换为编辑后的节点
+  const handleEditSave = (updated: IProxyConfig) => {
+    if (!editing) return
+    const { source, oldName } = editing
+    const replaceByName = (list: IProxyConfig[]) =>
+      list.map((item) => (item.name === oldName ? updated : item))
+
+    if (source === 'prepend') {
+      setPrependSeq(replaceByName)
+    } else if (source === 'append') {
+      setAppendSeq(replaceByName)
+    } else {
+      setProxyList(replaceByName)
+      // 原节点若已标记删除且改名，同步 delete 列表里的名字
+      if (updated.name !== oldName) {
+        setDeleteSeq((prev) =>
+          prev.map((name) => (name === oldName ? updated.name : name)),
+        )
+      }
+    }
+  }
+
   const fetchProfile = useCallback(async () => {
     const data = await readProfileFile(profileUid)
 
@@ -368,158 +420,167 @@ export const ProxiesEditorViewer = (props: Props) => {
   })
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="xl"
-      fullWidth
-      disableEnforceFocus={!visualization}
-    >
-      <DialogTitle>
-        {
-          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            {t('profiles.modals.proxiesEditor.title')}
-            <Box>
-              <Button
-                variant="contained"
-                size="small"
-                onClick={() => {
-                  setVisualization((prev) => !prev)
-                }}
-              >
-                {visualization
-                  ? t('shared.editorModes.advanced')
-                  : t('shared.editorModes.visualization')}
-              </Button>
-            </Box>
-          </Box>
-        }
-      </DialogTitle>
-
-      <DialogContent
-        sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
+    <>
+      <Dialog
+        open={open}
+        onClose={onClose}
+        maxWidth="xl"
+        fullWidth
+        disableEnforceFocus={!visualization}
       >
-        {visualization ? (
-          <>
-            <List
-              sx={{
-                width: '50%',
-                padding: '0 10px',
-              }}
-            >
-              <Box
+        <DialogTitle>
+          {
+            <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+              {t('profiles.modals.proxiesEditor.title')}
+              <Box>
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={() => {
+                    setVisualization((prev) => !prev)
+                  }}
+                >
+                  {visualization
+                    ? t('shared.editorModes.advanced')
+                    : t('shared.editorModes.visualization')}
+                </Button>
+              </Box>
+            </Box>
+          }
+        </DialogTitle>
+
+        <DialogContent
+          sx={{ display: 'flex', width: 'auto', height: 'calc(100vh - 185px)' }}
+        >
+          {visualization ? (
+            <>
+              <List
                 sx={{
-                  height: 'calc(100% - 80px)',
-                  overflowY: 'auto',
+                  width: '50%',
+                  padding: '0 10px',
                 }}
               >
+                <Box
+                  sx={{
+                    height: 'calc(100% - 80px)',
+                    overflowY: 'auto',
+                  }}
+                >
+                  <Item>
+                    <TextField
+                      autoComplete="new-password"
+                      placeholder={t(
+                        'profiles.modals.proxiesEditor.placeholders.multiUri',
+                      )}
+                      fullWidth
+                      rows={9}
+                      multiline
+                      size="small"
+                      onChange={(e) => setProxyUri(e.target.value)}
+                    />
+                  </Item>
+                </Box>
                 <Item>
-                  <TextField
-                    autoComplete="new-password"
-                    placeholder={t(
-                      'profiles.modals.proxiesEditor.placeholders.multiUri',
-                    )}
+                  <Button
                     fullWidth
-                    rows={9}
-                    multiline
-                    size="small"
-                    onChange={(e) => setProxyUri(e.target.value)}
-                  />
+                    variant="contained"
+                    startIcon={<VerticalAlignTopRounded />}
+                    onClick={() => {
+                      handleParseAsync((proxies) => {
+                        setPrependSeq((prev) => [...proxies, ...prev])
+                      })
+                    }}
+                  >
+                    {t('profiles.modals.proxiesEditor.actions.prepend')}
+                  </Button>
                 </Item>
-              </Box>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  startIcon={<VerticalAlignTopRounded />}
-                  onClick={() => {
-                    handleParseAsync((proxies) => {
-                      setPrependSeq((prev) => [...proxies, ...prev])
-                    })
-                  }}
-                >
-                  {t('profiles.modals.proxiesEditor.actions.prepend')}
-                </Button>
-              </Item>
-              <Item>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  startIcon={<VerticalAlignBottomRounded />}
-                  onClick={() => {
-                    handleParseAsync((proxies) => {
-                      setAppendSeq((prev) => [...prev, ...proxies])
-                    })
-                  }}
-                >
-                  {t('profiles.modals.proxiesEditor.actions.append')}
-                </Button>
-              </Item>
-            </List>
+                <Item>
+                  <Button
+                    fullWidth
+                    variant="contained"
+                    startIcon={<VerticalAlignBottomRounded />}
+                    onClick={() => {
+                      handleParseAsync((proxies) => {
+                        setAppendSeq((prev) => [...prev, ...proxies])
+                      })
+                    }}
+                  >
+                    {t('profiles.modals.proxiesEditor.actions.append')}
+                  </Button>
+                </Item>
+              </List>
 
-            <List
-              sx={{
-                width: '50%',
-                padding: '0 10px',
+              <List
+                sx={{
+                  width: '50%',
+                  padding: '0 10px',
+                }}
+              >
+                <BaseSearchBox onSearch={(match) => setMatch(() => match)} />
+                <VirtualList
+                  count={
+                    filteredProxyList.length +
+                    (filteredPrependSeq.length > 0 ? 1 : 0) +
+                    (filteredAppendSeq.length > 0 ? 1 : 0)
+                  }
+                  estimateSize={56}
+                  renderItem={renderItem}
+                  style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
+                />
+              </List>
+            </>
+          ) : (
+            <MonacoEditor
+              height="100%"
+              language="yaml"
+              value={currData}
+              theme={themeMode === 'light' ? 'light' : 'vs-dark'}
+              onMount={(editorInstance) => {
+                editorRef.current = editorInstance
               }}
-            >
-              <BaseSearchBox onSearch={(match) => setMatch(() => match)} />
-              <VirtualList
-                count={
-                  filteredProxyList.length +
-                  (filteredPrependSeq.length > 0 ? 1 : 0) +
-                  (filteredAppendSeq.length > 0 ? 1 : 0)
-                }
-                estimateSize={56}
-                renderItem={renderItem}
-                style={{ height: 'calc(100% - 24px)', marginTop: '8px' }}
-              />
-            </List>
-          </>
-        ) : (
-          <MonacoEditor
-            height="100%"
-            language="yaml"
-            value={currData}
-            theme={themeMode === 'light' ? 'light' : 'vs-dark'}
-            onMount={(editorInstance) => {
-              editorRef.current = editorInstance
-            }}
-            options={{
-              tabSize: 2, // 根据语言类型设置缩进大小
-              minimap: {
-                enabled: document.documentElement.clientWidth >= 1500, // 超过一定宽度显示minimap滚动条
-              },
-              mouseWheelZoom: true, // 按住Ctrl滚轮调节缩放比例
-              quickSuggestions: {
-                strings: true, // 字符串类型的建议
-                comments: true, // 注释类型的建议
-                other: true, // 其他类型的建议
-              },
-              padding: {
-                top: 33, // 顶部padding防止遮挡snippets
-              },
-              fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
-                getSystem() === 'windows' ? ', twemoji mozilla' : ''
-              }`,
-              fontLigatures: false, // 连字符
-              smoothScrolling: true, // 平滑滚动
-            }}
-            onChange={(value) => setCurrData(value ?? '')}
-          />
-        )}
-      </DialogContent>
+              options={{
+                tabSize: 2, // 根据语言类型设置缩进大小
+                minimap: {
+                  enabled: document.documentElement.clientWidth >= 1500, // 超过一定宽度显示minimap滚动条
+                },
+                mouseWheelZoom: true, // 按住Ctrl滚轮调节缩放比例
+                quickSuggestions: {
+                  strings: true, // 字符串类型的建议
+                  comments: true, // 注释类型的建议
+                  other: true, // 其他类型的建议
+                },
+                padding: {
+                  top: 33, // 顶部padding防止遮挡snippets
+                },
+                fontFamily: `Fira Code, JetBrains Mono, Roboto Mono, "Source Code Pro", Consolas, Menlo, Monaco, monospace, "Courier New", "Apple Color Emoji"${
+                  getSystem() === 'windows' ? ', twemoji mozilla' : ''
+                }`,
+                fontLigatures: false, // 连字符
+                smoothScrolling: true, // 平滑滚动
+              }}
+              onChange={(value) => setCurrData(value ?? '')}
+            />
+          )}
+        </DialogContent>
 
-      <DialogActions>
-        <Button onClick={onClose} variant="outlined">
-          {t('shared.actions.cancel')}
-        </Button>
+        <DialogActions>
+          <Button onClick={onClose} variant="outlined">
+            {t('shared.actions.cancel')}
+          </Button>
 
-        <Button onClick={handleSave} variant="contained">
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          <Button onClick={handleSave} variant="contained">
+            {t('shared.actions.save')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ProxyYamlEditor
+        open={!!editing}
+        proxy={editing?.proxy ?? null}
+        onClose={() => setEditing(null)}
+        onSave={handleEditSave}
+      />
+    </>
   )
 }
 

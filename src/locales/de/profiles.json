@@ -69,7 +69,9 @@
       "extendScript": "Erweitertes Skript",
       "openFile": "Datei öffnen",
       "update": "Aktualisieren",
-      "updateViaProxy": "Update via proxy"
+      "updateViaProxy": "Update via proxy",
+      "enableDualMode": "Dualmodus aktivieren",
+      "disableDualMode": "Dualmodus deaktivieren"
     },
     "more": {
       "global": {
@@ -93,6 +95,10 @@
         "unknown": "Unbekannt",
         "autoUpdateDisabled": "Automatische Aktualisierung deaktiviert"
       }
+    },
+    "variant": {
+      "switchToOriginal": "Zur Originalkonfiguration (mit Regeln) wechseln",
+      "switchToCopy": "Zur Knotenkopie (Standardregeln) wechseln"
     }
   },
   "modals": {
@@ -121,6 +127,7 @@
     },
     "proxiesEditor": {
       "title": "Knoten bearbeiten",
+      "invalidNode": "Ungültige Knotenkonfiguration: name und type sind erforderlich",
       "placeholders": {
         "multiUri": "Für mehrere URI verwenden Sie Zeilenumbrüche (Base64-Codierung wird unterstützt)"
       },

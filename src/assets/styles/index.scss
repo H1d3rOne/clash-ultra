@@ -1,6 +1,7 @@
 @use './layout.scss';
 @use './page.scss';
 @use './font.scss';
+@use './design-system.scss';
 
 body {
   margin: 0;
@@ -16,25 +17,25 @@ body {
 }
 
 :root {
-  --primary-main: #12afa0;
-  --text-primary: #0a1024;
-  --text-secondary: #526779;
-  --text-disabled: rgba(82, 103, 121, 0.58);
+  --primary-main: #2f7d68;
+  --text-primary: #22362d;
+  --text-secondary: #687a70;
+  --text-disabled: rgba(104, 122, 112, 0.58);
   --text-inverse: #ffffff;
   --selection-color: #ffffff;
-  --scroller-color: rgba(18, 175, 160, 0.42);
-  --background-color: #f0fbf8;
-  --background-color-alpha: rgba(18, 175, 160, 0.08);
-  --app-accent-cyan: #68a8ff;
-  --app-surface: rgba(255, 255, 255, 0.68);
-  --app-surface-strong: rgba(255, 255, 255, 0.86);
-  --app-surface-border: rgba(18, 175, 160, 0.16);
-  --app-surface-hover: rgba(18, 175, 160, 0.08);
+  --scroller-color: rgba(104, 122, 112, 0.38);
+  --background-color: #f8fcf9;
+  --background-color-alpha: rgba(47, 125, 104, 0.08);
+  --app-accent-cyan: #6e9f8c;
+  --app-surface: rgba(255, 255, 255, 0.86);
+  --app-surface-strong: rgba(255, 255, 255, 0.94);
+  --app-surface-border: rgba(34, 54, 45, 0.09);
+  --app-surface-hover: rgba(47, 125, 104, 0.06);
   --app-soft-shadow:
-    0 16px 42px rgba(18, 175, 160, 0.1),
-    0 3px 12px rgba(15, 23, 42, 0.05);
-  --app-focus-ring: 0 0 0 3px rgba(18, 175, 160, 0.18);
-  --border-radius: 8px;
+    0 1px 2px rgba(34, 54, 45, 0.04),
+    0 14px 34px rgba(34, 54, 45, 0.07);
+  --app-focus-ring: 0 0 0 3px rgba(47, 125, 104, 0.2);
+  --border-radius: 12px;
 }
 
 ::selection {

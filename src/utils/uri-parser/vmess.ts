@@ -145,6 +145,47 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
 
   proxy.alterId = parseInt(getIfPresent(params.aid ?? params.alterId, 0), 10)
 
+  // fp / client-fingerprint 是浏览器 UTLS 指纹，必须映射到 client-fingerprint。
+  // 新版 mihomo 的 fingerprint 字段表示证书 pinning，把 "chrome" 写进去会被
+  // 当成证书指纹导致连接失败（与 Trojan 解析器此前修复的是同一类问题）。
+  const browserFingerprintNames = [
+    'chrome',
+    'firefox',
+    'safari',
+    'edge',
+    'ios',
+    'android',
+    'random',
+    'none',
+    'qlv',
+    'qq',
+    'dw',
+    'firefox-recent',
+  ]
+  const clientFingerprint = params.fp ?? params['client-fingerprint']
+  if (clientFingerprint) {
+    proxy['client-fingerprint'] = String(clientFingerprint) as ClientFingerprint
+  }
+  const explicitFingerprint = params.fingerprint
+  if (explicitFingerprint) {
+    const value = String(explicitFingerprint)
+    if (browserFingerprintNames.includes(value.trim().toLowerCase())) {
+      proxy['client-fingerprint'] = value as ClientFingerprint
+    } else {
+      proxy.fingerprint = value
+    }
+  }
+  // 常见客户端会用 allowInsecure / insecure 代替 verify_cert
+  if (
+    proxy['skip-cert-verify'] === undefined &&
+    isPresent(params.allowInsecure)
+  ) {
+    proxy['skip-cert-verify'] = parseBool(String(params.allowInsecure))
+  }
+  if (proxy['skip-cert-verify'] === undefined && isPresent(params.insecure)) {
+    proxy['skip-cert-verify'] = parseBool(String(params.insecure))
+  }
+
   if (proxy.tls && params.sni) {
     proxy.servername = params.sni
   }
@@ -169,7 +210,7 @@ export function URI_VMESS(line: string): IProxyVmessConfig {
 
   if (proxy.network) {
     let transportHost: any = params.host ?? params.obfsParam
-    if (typeof transportHost === 'string') {
+    if (typeof transportHost === 'string' && /^\s*[{[]/.test(transportHost)) {
       try {
         const parsedObfs = JSON.parse(transportHost)
         const parsedHost = parsedObfs?.Host

@@ -183,7 +183,8 @@
         "tooltips": {
           "backupInfo": "Soporte para la copia de seguridad de archivos de configuración a través de WebDAV",
           "openConfDir": "Si el software no funciona correctamente, !realice una copia de seguridad! y elimine todos los archivos de esta carpeta, luego reinicie el software.",
-          "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución"
+          "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución",
+          "subscriptionUserAgent": "Establece el User-Agent usado al obtener suscripciones para ocultar la versión del cliente. Déjalo vacío para restaurar el valor predeterminado."
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -203,7 +204,8 @@
           "liteModeSettings": "Configuración del modo ligero",
           "exit": "Salir",
           "exportDiagnostics": "Exportar información de diagnóstico",
-          "appVersion": "Versión de Clash Ultra"
+          "appVersion": "Versión de Clash Ultra",
+          "subscriptionUserAgent": "User-Agent de suscripción"
         }
       },
       "theme": {
@@ -412,10 +414,11 @@
         "autoLogClean": "Limpiar registros automáticamente",
         "autoDelayDetection": "Detección automática de latencia",
         "autoDelayDetectionInterval": "Intervalo de detección automática de latencia",
-        "defaultLatencyTest": "Enlace de prueba de latencia predeterminado",
+        "defaultLatencyTest": "Preajuste de latencia",
+        "defaultLatencyTestUrl": "URL de latencia",
         "defaultLatencyTimeout": "Tiempo de espera de la prueba de latencia",
-        "defaultSpeedTestPreset": "Speed Test Preset",
-        "defaultSpeedTest": "Default Speed Test URLs",
+        "defaultSpeedTestPreset": "Preajuste de velocidad",
+        "defaultSpeedTest": "URL de velocidad",
         "defaultSpeedTestConcurrency": "Speed Test Concurrency",
         "defaultSpeedTestTimeout": "Speed Test Timeout"
       },
@@ -439,10 +442,20 @@
         },
         "speedTestPreset": {
           "custom": "Custom",
-          "recommended": "Recommended",
-          "cloudflare": "Cloudflare",
-          "cachefly": "CacheFly",
-          "ovh": "OVH"
+          "cloudflare10": "Cloudflare 10MB",
+          "cloudflare50": "Cloudflare 50MB",
+          "cloudflare99": "Cloudflare 100MB",
+          "cachefly1": "CacheFly 1MB",
+          "cachefly10": "CacheFly 10MB",
+          "cachefly50": "CacheFly 50MB",
+          "cachefly100": "CacheFly 100MB"
+        },
+        "latencyTestPreset": {
+          "custom": "Personalizado",
+          "google": "Google",
+          "gstatic": "Gstatic",
+          "youtube": "YouTube",
+          "googlevideo": "Google Video"
         }
       }
     },
@@ -643,6 +656,21 @@
         "ipAddress": "Dirección IP",
         "macAddress": "Dirección MAC"
       }
+    },
+    "userAgent": {
+      "title": "User-Agent de suscripción",
+      "description": "Elige una predefinida o selecciona «Personalizada» para introducir tu propio valor. Se usa al solicitar la suscripción; déjalo vacío para usar el identificador predeterminado clash-ultra/vX.",
+      "fieldLabel": "Cadena User-Agent",
+      "placeholder": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
+      "presetsTitle": "Predefinida",
+      "reset": "Restaurar predeterminado",
+      "priorityNote": "Prioridad: un UA configurado en una suscripción individual tiene prioridad sobre esta configuración global. Actualiza tus suscripciones después de cambiarlo.",
+      "notifications": {
+        "saved": "User-Agent de suscripción guardado"
+      },
+      "defaultOption": "Predeterminada (clash-ultra/vX)",
+      "customOption": "Personalizada…",
+      "customGroup": "Personalizada"
     }
   },
   "feedback": {

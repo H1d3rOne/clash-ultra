@@ -143,6 +143,7 @@ export const ThemeModeSwitch = (props: Props) => {
             key={item.value}
             data-theme-mode-option={item.value}
             data-active={active ? 'true' : 'false'}
+            aria-pressed={active}
             variant={active ? 'contained' : 'outlined'}
             startIcon={item.icon}
             onClick={() => onChange?.(item.value)}

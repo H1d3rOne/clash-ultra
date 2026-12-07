@@ -38,6 +38,132 @@ fn is_clash_yaml_mapping(yaml: &Mapping) -> bool {
     yaml.contains_key("proxies") || yaml.contains_key("proxy-providers")
 }
 
+/// 清理 HTML/JS 跳转地址里的转义，如 `https:\/\/example.com` -> `https://example.com`
+fn unescape_redirect_target(raw: &str) -> String {
+    raw.trim()
+        .replace("\\/", "/")
+        .replace("\\'", "'")
+        .replace("\\\"", "\"")
+        .replace("&amp;", "&")
+}
+
+/// 从 `key` 之后取一个单引号或双引号包裹的字符串
+fn quoted_value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find(&key.to_ascii_lowercase()) {
+        let mut rest = text[from + pos + key.len()..].trim_start();
+        if let Some(stripped) = rest.strip_prefix('(') {
+            rest = stripped.trim_start();
+        }
+        if let Some(stripped) = rest.strip_prefix('=') {
+            rest = stripped.trim_start();
+        }
+        if let Some(value) = quoted_string(rest) {
+            return Some(value);
+        }
+        from += pos + key.len();
+    }
+    None
+}
+
+fn quoted_string(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let quote = *bytes.first()?;
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    let mut escaped = false;
+    for (index, byte) in bytes.iter().enumerate().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if *byte == b'\\' {
+            escaped = true;
+            continue;
+        }
+        if *byte == quote {
+            return Some(&text[1..index]);
+        }
+    }
+    None
+}
+
+/// 从 HTML 页面中识别「软跳转」地址。
+///
+/// 有些站点（如 Meta 的 link shim）返回 `200 OK` + HTML，靠 JS / meta refresh 跳转，
+/// HTTP 客户端若只跟随 3xx 会把这段 HTML 当成订阅内容。识别以下形式：
+/// - `document.location.replace("...")` / `window.location.replace('...')`
+/// - `document.location.href = "..."` / `window.location = "..."`
+/// - `<meta http-equiv="refresh" content="0;URL=...">`
+pub fn extract_html_soft_redirect(data: &str) -> Option<String> {
+    for key in [
+        "document.location.replace",
+        "window.location.replace",
+        "location.replace",
+        "document.location.href",
+        "window.location.href",
+        "location.href",
+        "document.location.assign",
+        "window.location.assign",
+        "document.location",
+        "window.location",
+    ] {
+        if let Some(value) = quoted_value_after(data, key) {
+            let value = unescape_redirect_target(value);
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+
+    // meta refresh: content="0;URL=https://..."
+    let lower = data.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find("http-equiv") {
+        let absolute = from + pos;
+        let tag_start = data[..absolute].rfind('<').unwrap_or(0);
+        let tag_end = data[absolute..]
+            .find('>')
+            .map(|offset| absolute + offset + 1)
+            .unwrap_or(data.len());
+        let tag = &data[tag_start..tag_end];
+        if tag.to_ascii_lowercase().contains("refresh")
+            && let Some(content) = quoted_value_after(tag, "content")
+        {
+            let content_lower = content.to_ascii_lowercase();
+            if let Some(url_pos) = content_lower.find("url=") {
+                let target = unescape_redirect_target(&content[url_pos + 4..]);
+                if !target.is_empty() {
+                    return Some(target);
+                }
+            }
+        }
+        from = absolute + 1;
+    }
+
+    None
+}
+
+/// 解析 `Refresh` 响应头里的目标地址，如 `1;URL=https://example.com`
+pub fn extract_refresh_header_redirect(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    let pos = lower.find("url=")?;
+    let target = unescape_redirect_target(&value[pos + 4..]);
+    if target.is_empty() { None } else { Some(target) }
+}
+
+/// 将软跳转目标解析为绝对 http/https URL（相对地址基于当前 URL），拒绝其他 scheme
+pub fn resolve_soft_redirect(target: &str, base: &str) -> Result<String> {
+    let base_url = Url::parse(base).context("invalid redirect base url")?;
+    let joined = base_url.join(target).context("invalid redirect target url")?;
+    match joined.scheme() {
+        "http" | "https" => Ok(joined.to_string()),
+        scheme => bail!("unsupported redirect scheme: {scheme}"),
+    }
+}
+
 pub const DEFAULT_RULE_GROUP_NAME: &str = "节点选择";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXIES: &str = "__ALL_PROXIES__";
 pub const DEFAULT_RULE_TEMPLATE_PLACEHOLDER_PROXY_PROVIDERS: &str = "__ALL_PROXY_PROVIDERS__";
@@ -65,7 +191,57 @@ const PRIVATE_DIRECT_RULES: &[&str] = &[
     "IP-CIDR6,fe80::/10,全球直连,no-resolve",
 ];
 
-pub const DEFAULT_RULE_TEMPLATE: &str = r"proxy-groups:
+pub const DEFAULT_RULE_TEMPLATE: &str = r"dns:
+  enable: true
+  listen: :53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - '*.arpa'
+  - time.*.com
+  - ntp.*.com
+  - time.*.com
+  - +.market.xiaomi.com
+  - localhost.ptlogin2.qq.com
+  - '*.msftncsi.com'
+  - www.msftconnecttest.com
+  default-nameserver:
+  - system
+  - 223.6.6.6
+  - 8.8.8.8
+  - 2400:3200::1
+  - 2001:4860:4860::8888
+  nameserver:
+  - 8.8.8.8
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  fallback: []
+  nameserver-policy: {}
+  proxy-server-nameserver:
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  - tls://223.5.5.5
+  direct-nameserver: []
+  direct-nameserver-follow-policy: false
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+    - 240.0.0.0/4
+    - 0.0.0.0/32
+    domain:
+    - +.google.com
+    - +.facebook.com
+    - +.youtube.com
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -76,7 +252,57 @@ rules:
   - MATCH,节点选择
 ";
 
-pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"proxy-groups:
+pub const UNIVERSAL_RECOMMENDED_RULE_TEMPLATE: &str = r"dns:
+  enable: true
+  listen: :53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+  - '*.lan'
+  - '*.local'
+  - '*.arpa'
+  - time.*.com
+  - ntp.*.com
+  - time.*.com
+  - +.market.xiaomi.com
+  - localhost.ptlogin2.qq.com
+  - '*.msftncsi.com'
+  - www.msftconnecttest.com
+  default-nameserver:
+  - system
+  - 223.6.6.6
+  - 8.8.8.8
+  - 2400:3200::1
+  - 2001:4860:4860::8888
+  nameserver:
+  - 8.8.8.8
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  fallback: []
+  nameserver-policy: {}
+  proxy-server-nameserver:
+  - https://doh.pub/dns-query
+  - https://dns.alidns.com/dns-query
+  - tls://223.5.5.5
+  direct-nameserver: []
+  direct-nameserver-follow-policy: false
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+    - 240.0.0.0/4
+    - 0.0.0.0/32
+    domain:
+    - +.google.com
+    - +.facebook.com
+    - +.youtube.com
+
+proxy-groups:
   - name: 节点选择
     type: select
     proxies:
@@ -189,11 +415,20 @@ pub fn ensure_default_rule_template_with_template(
         .and_then(YamlValue::as_sequence)
         .is_some_and(|rules| !rules.is_empty());
     if has_rules {
-        return;
+        // 兼容旧版剪贴板导入：这类配置被写死成「节点选择」单组 + 单条
+        // `MATCH,节点选择`，本质上仍是纯节点配置。识别后清掉占位组/规则，
+        // 让它跟纯节点配置一样套用完整默认规则模板。
+        if is_placeholder_single_group_profile(config) {
+            config.remove(YamlValue::String("rules".into()));
+            config.remove(YamlValue::String("proxy-groups".into()));
+        } else {
+            return;
+        }
     }
 
     if !has_outbound_source(config) {
         apply_builtin_default_rule_template(config);
+        ensure_builtin_dns(config);
         return;
     }
 
@@ -202,11 +437,27 @@ pub fn ensure_default_rule_template_with_template(
         .filter(|template| !template.is_empty())
         .unwrap_or(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE);
 
-    if apply_default_rule_template(config, template, extra_rules).is_ok() {
-        return;
+    if apply_default_rule_template(config, template, extra_rules).is_err() {
+        apply_builtin_default_rule_template(config);
     }
 
-    apply_builtin_default_rule_template(config);
+    // DNS 兜底：老用户配置里保存的 default_rule_template 快照可能不含 dns，
+    // 自定义模板也可能没有 dns。套用模板后统一补齐，这样无规则订阅始终
+    // 有一份完整 DNS 配置。订阅自带 dns / 模板自定义 dns 时 or_insert 不覆盖；
+    // DNS 覆写开关打开时仍由 apply_dns_settings 强制覆盖。
+    ensure_builtin_dns(config);
+}
+
+/// 若配置尚无 dns 段，从内置推荐模板解析出 dns 段补入。
+fn ensure_builtin_dns(config: &mut Mapping) {
+    if config.contains_key("dns") {
+        return;
+    }
+    if let Ok(template) = serde_yaml_ng::from_str::<Mapping>(UNIVERSAL_RECOMMENDED_RULE_TEMPLATE)
+        && let Some(dns) = template.get("dns").cloned()
+    {
+        config.insert(YamlValue::String("dns".into()), dns);
+    }
 }
 
 fn apply_builtin_default_rule_template(config: &mut Mapping) {
@@ -772,6 +1023,38 @@ fn has_outbound_source(config: &Mapping) -> bool {
     !collect_yaml_named_sequence(config, "proxies").is_empty()
         || !collect_yaml_mapping_keys(config, "proxy-providers").is_empty()
         || first_proxy_group_name(config).is_some()
+}
+
+/// 识别旧版剪贴板导入生成的极简配置：
+/// 仅有 `节点选择` 一个 select 代理组，且 rules 只有一条 `MATCH,节点选择`。
+/// 这类配置本质上是纯节点配置，应交给默认规则模板生成完整规则与代理组。
+fn is_placeholder_single_group_profile(config: &Mapping) -> bool {
+    let rules_ok = config
+        .get("rules")
+        .and_then(YamlValue::as_sequence)
+        .is_some_and(|rules| {
+            rules.len() == 1
+                && rules
+                    .first()
+                    .and_then(YamlValue::as_str)
+                    .is_some_and(|rule| rule.trim() == "MATCH,节点选择")
+        });
+    if !rules_ok {
+        return false;
+    }
+
+    let groups = config
+        .get("proxy-groups")
+        .and_then(YamlValue::as_sequence)
+        .filter(|groups| groups.len() == 1);
+    let Some(groups) = groups else {
+        return false;
+    };
+
+    groups.first().and_then(YamlValue::as_mapping).is_some_and(|group| {
+        group.get("name").and_then(YamlValue::as_str) == Some(DEFAULT_RULE_GROUP_NAME)
+            && group.get("type").and_then(YamlValue::as_str) == Some("select")
+    })
 }
 
 fn first_proxy_group_name(config: &Mapping) -> Option<String> {
@@ -1906,6 +2189,98 @@ mod tests {
     use super::*;
 
     #[test]
+    fn builtin_templates_contain_dns_config() -> Result<(), Box<dyn std::error::Error>> {
+        for template in [DEFAULT_RULE_TEMPLATE, UNIVERSAL_RECOMMENDED_RULE_TEMPLATE] {
+            let parsed = serde_yaml_ng::from_str::<Mapping>(template)?;
+            let dns = parsed
+                .get("dns")
+                .and_then(YamlValue::as_mapping)
+                .ok_or("builtin template missing dns mapping")?;
+            assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+            assert!(
+                dns.get("nameserver")
+                    .and_then(YamlValue::as_sequence)
+                    .is_some_and(|v| !v.is_empty())
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pure_node_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, None, None);
+        let dns = config
+            .get("dns")
+            .and_then(YamlValue::as_mapping)
+            .ok_or("pure node profile should get dns from default template")?;
+        assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+        Ok(())
+    }
+
+    #[test]
+    fn placeholder_clipboard_profile_gets_dns_with_default_template() -> Result<(), Box<dyn std::error::Error>> {
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - Node A
+rules:
+  - MATCH,节点选择
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, None, None);
+        assert!(config.get("dns").and_then(YamlValue::as_mapping).is_some());
+        let groups = config
+            .get("proxy-groups")
+            .and_then(YamlValue::as_sequence)
+            .ok_or("missing proxy-groups")?;
+        assert!(groups.len() >= 5, "placeholder profile should expand to 5 groups");
+        Ok(())
+    }
+
+    #[test]
+    fn stale_template_snapshot_still_gets_dns() -> Result<(), Box<dyn std::error::Error>> {
+        // 模拟老用户保存的旧模板快照：有完整规则但没有 dns 段
+        let stale_template = r"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - __ALL_PROXIES__
+rules:
+  - MATCH,节点选择
+";
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            r#"proxies:
+  - name: Node A
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+"#,
+        )?;
+        ensure_default_rule_template_with_template(&mut config, Some(stale_template), None);
+        let dns = config
+            .get("dns")
+            .and_then(YamlValue::as_mapping)
+            .ok_or("stale template snapshot should still get dns fallback")?;
+        assert_eq!(dns.get("enhanced-mode").and_then(YamlValue::as_str), Some("fake-ip"));
+        Ok(())
+    }
+
+    #[test]
     fn normalizes_base64_v2ray_subscription() -> Result<(), Box<dyn std::error::Error>> {
         let vmess = general_purpose::STANDARD.encode(
             r#"{"v":"2","ps":"VMess Test","add":"example.com","port":"443","id":"00000000-0000-0000-0000-000000000001","aid":"0","scy":"auto","net":"ws","type":"none","host":"example.com","path":"/ws","tls":"tls","sni":"example.com"}"#,
@@ -2052,6 +2427,44 @@ rules:
         );
         assert!(normalized.find("RULE-SET,Proxy,节点选择").unwrap() < normalized.find("MATCH,节点选择").unwrap());
         assert!(normalized.contains("GEOIP,CN,全球直连,no-resolve"));
+        Ok(())
+    }
+
+    #[test]
+    fn extracts_html_soft_redirects() {
+        let js = r#"<html><body><script>document.location.replace("https:\/\/example.com\/sub.yaml");</script></body></html>"#;
+        assert_eq!(
+            super::extract_html_soft_redirect(js).as_deref(),
+            Some("https://example.com/sub.yaml")
+        );
+
+        let meta = r#"<meta http-equiv="refresh" content="1;URL=https://example.com/a.yaml">"#;
+        assert_eq!(
+            super::extract_html_soft_redirect(meta).as_deref(),
+            Some("https://example.com/a.yaml")
+        );
+
+        let plain_yaml = "proxies:\n  - name: test\nrules: []\n";
+        assert!(super::extract_html_soft_redirect(plain_yaml).is_none());
+    }
+
+    #[test]
+    fn extracts_refresh_header_and_resolves_redirect() -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            super::extract_refresh_header_redirect("1;URL=https://example.com/sub.yaml").as_deref(),
+            Some("https://example.com/sub.yaml")
+        );
+        assert!(super::extract_refresh_header_redirect("no redirect here").is_none());
+
+        assert_eq!(
+            super::resolve_soft_redirect("https://example.com/a.yaml", "https://l.meta.ai/?u=x")?,
+            "https://example.com/a.yaml"
+        );
+        assert_eq!(
+            super::resolve_soft_redirect("/a.yaml", "https://l.meta.ai/x")?,
+            "https://l.meta.ai/a.yaml"
+        );
+        assert!(super::resolve_soft_redirect("javascript:alert(1)", "https://l.meta.ai/").is_err());
         Ok(())
     }
 

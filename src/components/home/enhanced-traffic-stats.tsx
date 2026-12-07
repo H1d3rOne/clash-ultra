@@ -8,14 +8,15 @@ import {
 } from '@mui/icons-material'
 import {
   Box,
+  ButtonBase,
   Grid,
-  PaletteColor,
+  type PaletteColor,
   Paper,
   Typography,
   alpha,
   useTheme,
 } from '@mui/material'
-import { ReactNode, memo, useMemo, useRef } from 'react'
+import { type ReactNode, memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TrafficErrorBoundary } from '@/components/shared/traffic-error-boundary'
@@ -40,7 +41,6 @@ interface StatCardProps {
   onClick?: () => void
 }
 
-// 全局变量类型定义
 declare global {
   interface Window {
     animationFrameId?: number
@@ -51,192 +51,87 @@ declare global {
   }
 }
 
-// 统计卡片组件 - 3D立体微卡片
 const CompactStatCard = memo(
   ({ icon, title, value, unit, color, onClick }: StatCardProps) => {
     const theme = useTheme()
-    const isDark = theme.palette.mode === 'dark'
-
-    // 获取调色板颜色 - 使用useMemo避免重复计算
+    const palette = theme.palette
     const colorValue = useMemo(() => {
-      const palette = theme.palette
-      if (
-        color in palette &&
-        palette[color as keyof typeof palette] &&
-        'main' in (palette[color as keyof typeof palette] as PaletteColor)
-      ) {
-        return (palette[color as keyof typeof palette] as PaletteColor).main
-      }
-      return palette.primary.main
-    }, [theme.palette, color])
+      const candidate = palette[color as keyof typeof palette]
+      return candidate && typeof candidate === 'object' && 'main' in candidate
+        ? (candidate as PaletteColor).main
+        : palette.primary.main
+    }, [palette, color])
 
     return (
-      <Paper
-        elevation={0}
+      <ButtonBase
+        onClick={onClick}
+        disabled={!onClick}
+        aria-label={onClick ? `${title}: ${value} ${unit}` : undefined}
         sx={{
-          position: 'relative',
+          width: '100%',
+          minWidth: 0,
+          minHeight: 62,
+          p: 1.25,
           display: 'flex',
           alignItems: 'center',
+          gap: 1.25,
+          textAlign: 'left',
           borderRadius: 2,
-          // 3D透视
-          transform: 'perspective(600px) translateZ(0)',
-          transformStyle: 'preserve-3d',
-          // 深度背景渐变
-          bgcolor: isDark ? alpha(colorValue, 0.06) : alpha('#ffffff', 0.85),
-          backgroundImage: isDark
-            ? `linear-gradient(145deg, ${alpha(colorValue, 0.1)}, ${alpha(colorValue, 0.02)} 50%)`
-            : `linear-gradient(145deg, ${alpha('#ffffff', 0.95)}, ${alpha(colorValue, 0.06)} 60%)`,
-          // 3D 边框用 inset shadow 实现，不改变卡片盒模型尺寸
-          // 多层3D阴影
-          boxShadow: isDark
-            ? [
-                `0 1px 3px ${alpha('#000000', 0.2)}`,
-                `0 4px 10px ${alpha('#000000', 0.15)}`,
-                `0 8px 20px ${alpha('#000000', 0.12)}`,
-                `inset 0 0 0 1px ${alpha(colorValue, 0.18)}`,
-                `inset 0 1px 0 ${alpha('#ffffff', 0.06)}`,
-                `inset 0 -1px 0 ${alpha('#000000', 0.1)}`,
-              ].join(', ')
-            : [
-                `0 1px 2px ${alpha(colorValue, 0.04)}`,
-                `0 3px 8px ${alpha(colorValue, 0.06)}`,
-                `0 8px 18px ${alpha(colorValue, 0.05)}`,
-                `inset 0 0 0 1px ${alpha(colorValue, 0.12)}`,
-                `inset 0 1px 0 ${alpha('#ffffff', 0.7)}`,
-                `inset 0 -1px 0 ${alpha('#000000', 0.03)}`,
-              ].join(', '),
-          padding: '8px',
-          transition:
-            'transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s cubic-bezier(.2,.8,.2,1)',
-          cursor: onClick ? 'pointer' : 'default',
-          overflow: 'hidden',
-          // 顶部高光弧线
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            left: 12,
-            right: 12,
-            top: 0,
-            height: 1.5,
-            borderRadius: '0 0 999px 999px',
-            background: isDark
-              ? `linear-gradient(90deg, transparent, ${alpha(colorValue, 0.5)}, transparent)`
-              : `linear-gradient(90deg, transparent, ${alpha('#ffffff', 0.8)}, transparent)`,
-            pointerEvents: 'none',
-          },
-          // 底部色彩光斑
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            left: '15%',
-            right: '15%',
-            bottom: -3,
-            height: 6,
-            borderRadius: '50%',
-            background: `radial-gradient(ellipse, ${alpha(colorValue, 0.1)}, transparent 70%)`,
-            filter: 'blur(3px)',
-            pointerEvents: 'none',
-          },
+          border: '1px solid',
+          borderColor: alpha(palette.text.primary, 0.07),
+          bgcolor: palette.background.paper,
+          transition: 'border-color 160ms ease, background-color 160ms ease',
           '&:hover': onClick
             ? {
-                transform:
-                  'perspective(600px) translateZ(6px) translateY(-2px)',
-                bgcolor: isDark
-                  ? alpha(colorValue, 0.1)
-                  : alpha('#ffffff', 0.92),
-                boxShadow: isDark
-                  ? [
-                      `0 2px 5px ${alpha('#000000', 0.25)}`,
-                      `0 8px 16px ${alpha('#000000', 0.2)}`,
-                      `0 16px 32px ${alpha('#000000', 0.15)}`,
-                      `0 0 14px ${alpha(colorValue, 0.15)}`,
-                      `inset 0 0 0 1px ${alpha(colorValue, 0.28)}`,
-                      `inset 0 1px 0 ${alpha('#ffffff', 0.08)}`,
-                      `inset 0 -1px 0 ${alpha('#000000', 0.12)}`,
-                    ].join(', ')
-                  : [
-                      `0 2px 4px ${alpha(colorValue, 0.06)}`,
-                      `0 6px 14px ${alpha(colorValue, 0.1)}`,
-                      `0 14px 28px ${alpha(colorValue, 0.07)}`,
-                      `0 0 10px ${alpha(colorValue, 0.06)}`,
-                      `inset 0 0 0 1px ${alpha(colorValue, 0.22)}`,
-                      `inset 0 1px 0 ${alpha('#ffffff', 0.8)}`,
-                      `inset 0 -1px 0 ${alpha('#000000', 0.04)}`,
-                    ].join(', '),
+                borderColor: alpha(colorValue, 0.28),
+                bgcolor: alpha(colorValue, 0.035),
               }
-            : {
-                transform: 'perspective(600px) translateZ(3px)',
-              },
+            : {},
         }}
-        onClick={onClick}
       >
-        {/* 图标容器 - 3D 浮雕效果 */}
         <Box
+          aria-hidden="true"
           sx={{
-            mr: 1,
-            ml: '2px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 32,
-            height: 32,
-            borderRadius: '50%',
+            width: 34,
+            height: 34,
+            borderRadius: 1.5,
+            display: 'grid',
+            placeItems: 'center',
             flexShrink: 0,
-            background: isDark
-              ? `linear-gradient(145deg, ${alpha(colorValue, 0.22)}, ${alpha(colorValue, 0.06)})`
-              : `linear-gradient(145deg, ${alpha('#ffffff', 0.8)}, ${alpha(colorValue, 0.1)})`,
-            border: '1px solid',
-            borderColor: isDark
-              ? `${alpha(colorValue, 0.3)} ${alpha(colorValue, 0.08)} ${alpha('#000000', 0.2)} ${alpha(colorValue, 0.08)}`
-              : `${alpha('#ffffff', 0.8)} ${alpha(colorValue, 0.1)} ${alpha(colorValue, 0.05)} ${alpha(colorValue, 0.1)}`,
             color: colorValue,
-            boxShadow: isDark
-              ? `0 2px 5px ${alpha(colorValue, 0.15)}, inset 0 1px 0 ${alpha('#ffffff', 0.08)}, inset 0 -1px 1px ${alpha('#000000', 0.15)}`
-              : `0 1px 3px ${alpha(colorValue, 0.08)}, inset 0 1px 0 ${alpha('#ffffff', 0.6)}, inset 0 -1px 1px ${alpha(colorValue, 0.04)}`,
-            position: 'relative',
-            '&::before': {
-              content: '""',
-              position: 'absolute',
-              inset: 1,
-              borderRadius: 'inherit',
-              background: `radial-gradient(circle at 35% 30%, ${alpha(colorValue, isDark ? 0.1 : 0.06)}, transparent 65%)`,
-              pointerEvents: 'none',
-            },
+            bgcolor: alpha(colorValue, 0.1),
+            '& .MuiSvgIcon-root': { fontSize: 18 },
           }}
         >
           {icon}
         </Box>
-
-        {/* 文本内容 */}
-        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Typography variant="caption" color="text.secondary" noWrap>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            noWrap
+            sx={{ display: 'block', mb: 0.125 }}
+          >
             {title}
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'baseline' }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5 }}>
             <Typography
               variant="body1"
               noWrap
-              sx={{
-                mr: 0.5,
-                fontWeight: 'bold',
-                textShadow: isDark
-                  ? `0 1px 2px ${alpha('#000000', 0.3)}`
-                  : `0 1px 0 ${alpha('#ffffff', 0.6)}`,
-              }}
+              sx={{ fontWeight: 680, fontVariantNumeric: 'tabular-nums' }}
             >
               {value}
             </Typography>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" noWrap>
               {unit}
             </Typography>
           </Box>
         </Box>
-      </Paper>
+      </ButtonBase>
     )
   },
 )
 
-// 添加显示名称
 CompactStatCard.displayName = 'CompactStatCard'
 
 export const EnhancedTrafficStats = () => {
@@ -245,23 +140,18 @@ export const EnhancedTrafficStats = () => {
   const { verge } = useVerge()
   const trafficRef = useRef<EnhancedCanvasTrafficGraphRef>(null)
   const pageVisible = useVisibility()
-
-  // 是否显示流量图表
   const trafficGraph = verge?.traffic_graph ?? true
 
   const {
     response: { data: traffic },
   } = useTrafficData({ enabled: trafficGraph && pageVisible })
-
   const {
     response: { data: memory },
   } = useMemoryData({ enabled: pageVisible })
-
   const {
     response: { data: connectionSummary },
   } = useConnectionSummaryData({ enabled: pageVisible })
 
-  // 使用useMemo计算解析后的流量数据
   const parsedData = useMemo(() => {
     const [up, upUnit] = parseTraffic(traffic?.up || 0)
     const [down, downUnit] = parseTraffic(traffic?.down || 0)
@@ -286,79 +176,33 @@ export const EnhancedTrafficStats = () => {
     }
   }, [traffic, memory, connectionSummary])
 
-  const isDark = theme.palette.mode === 'dark'
-
-  // 渲染流量图表 - 3D立体图表容器
   const trafficGraphComponent = useMemo(() => {
     if (!trafficGraph || !pageVisible) return null
 
     return (
-      <Paper
-        elevation={0}
-        sx={{
-          position: 'relative',
-          height: 130,
-          cursor: 'pointer',
-          // 3D 边框用 inset shadow 实现，不改变图表盒模型尺寸
-          borderRadius: 2,
-          overflow: 'hidden',
-          backgroundColor: isDark
-            ? alpha('#12141f', 0.5)
-            : alpha('#ffffff', 0.7),
-          backgroundImage: isDark
-            ? `linear-gradient(165deg, ${alpha('#ffffff', 0.04)}, transparent 40%)`
-            : `linear-gradient(165deg, ${alpha('#ffffff', 0.6)}, transparent 40%)`,
-          boxShadow: isDark
-            ? [
-                `0 2px 4px ${alpha('#000000', 0.15)}`,
-                `0 6px 14px ${alpha('#000000', 0.12)}`,
-                `inset 0 0 0 1px ${alpha(theme.palette.divider, 0.18)}`,
-                `inset 0 1px 0 ${alpha('#ffffff', 0.04)}`,
-                `inset 0 -1px 0 ${alpha('#000000', 0.08)}`,
-              ].join(', ')
-            : [
-                `0 1px 2px ${alpha(theme.palette.primary.main, 0.03)}`,
-                `0 4px 10px ${alpha(theme.palette.primary.main, 0.05)}`,
-                `inset 0 0 0 1px ${alpha(theme.palette.divider, 0.12)}`,
-                `inset 0 1px 0 ${alpha('#ffffff', 0.6)}`,
-                `inset 0 -1px 0 ${alpha('#000000', 0.02)}`,
-              ].join(', '),
-          transform: 'perspective(600px) translateZ(0)',
-          transition:
-            'transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .28s cubic-bezier(.2,.8,.2,1)',
-          '&:hover': {
-            transform: 'perspective(600px) translateZ(4px)',
-            boxShadow: isDark
-              ? [
-                  `0 4px 8px ${alpha('#000000', 0.2)}`,
-                  `0 10px 22px ${alpha('#000000', 0.16)}`,
-                  `inset 0 0 0 1px ${alpha(theme.palette.divider, 0.22)}`,
-                  `inset 0 1px 0 ${alpha('#ffffff', 0.06)}`,
-                ].join(', ')
-              : [
-                  `0 2px 4px ${alpha(theme.palette.primary.main, 0.05)}`,
-                  `0 8px 18px ${alpha(theme.palette.primary.main, 0.08)}`,
-                  `inset 0 0 0 1px ${alpha(theme.palette.divider, 0.16)}`,
-                  `inset 0 1px 0 ${alpha('#ffffff', 0.7)}`,
-                ].join(', '),
-          },
-        }}
+      <ButtonBase
         onClick={() => trafficRef.current?.toggleStyle()}
+        aria-label="切换流量图样式"
+        sx={{
+          display: 'block',
+          width: '100%',
+          height: 132,
+          p: 0,
+          overflow: 'hidden',
+          textAlign: 'left',
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: alpha(theme.palette.text.primary, 0.07),
+          bgcolor: theme.palette.background.paper,
+          transition: 'border-color 160ms ease',
+          '&:hover': { borderColor: alpha(theme.palette.primary.main, 0.22) },
+        }}
       >
-        <div style={{ height: '100%', position: 'relative' }}>
-          <EnhancedCanvasTrafficGraph ref={trafficRef} />
-        </div>
-      </Paper>
+        <EnhancedCanvasTrafficGraph ref={trafficRef} />
+      </ButtonBase>
     )
-  }, [
-    trafficGraph,
-    pageVisible,
-    theme.palette.divider,
-    theme.palette.primary.main,
-    isDark,
-  ])
+  }, [trafficGraph, pageVisible, theme.palette])
 
-  // 使用useMemo计算统计卡片配置
   const statCards = useMemo(
     () => [
       {
@@ -402,7 +246,6 @@ export const EnhancedTrafficStats = () => {
         value: parsedData.inuse,
         unit: parsedData.inuseUnit,
         color: 'error' as const,
-        onClick: undefined,
       },
     ],
     [t, parsedData],
@@ -417,14 +260,14 @@ export const EnhancedTrafficStats = () => {
       <Grid container spacing={1} columns={{ xs: 8, sm: 8, md: 12 }}>
         {trafficGraph && (
           <Grid size={12}>
-            {/* 流量图表区域 */}
-            {trafficGraphComponent}
+            <Paper elevation={0} sx={{ p: 0, bgcolor: 'transparent' }}>
+              {trafficGraphComponent}
+            </Paper>
           </Grid>
         )}
-        {/* 统计卡片区域 */}
         {statCards.map((card) => (
           <Grid key={card.title} size={4}>
-            <CompactStatCard {...(card as StatCardProps)} />
+            <CompactStatCard {...card} />
           </Grid>
         ))}
       </Grid>
