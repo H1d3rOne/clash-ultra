@@ -1028,7 +1028,7 @@ fn has_outbound_source(config: &Mapping) -> bool {
 /// 识别旧版剪贴板导入生成的极简配置：
 /// 仅有 `节点选择` 一个 select 代理组，且 rules 只有一条 `MATCH,节点选择`。
 /// 这类配置本质上是纯节点配置，应交给默认规则模板生成完整规则与代理组。
-fn is_placeholder_single_group_profile(config: &Mapping) -> bool {
+pub(crate) fn is_placeholder_single_group_profile(config: &Mapping) -> bool {
     let rules_ok = config
         .get("rules")
         .and_then(YamlValue::as_sequence)

@@ -983,13 +983,25 @@ async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) 
         let mut mapping = read_profile_mapping(item)
             .await
             .with_context(|| format!("failed to read port proxy subscription profile {uid}"))?;
-        mapping = apply_profile_seq_item(&profiles_arc, item.current_rules(), mapping, "rules").await;
+        // Decide from the subscription, never from rules added by its enhancement layer.
+        let uses_template = mapping
+            .get("rules")
+            .and_then(Value::as_sequence)
+            .is_none_or(Vec::is_empty)
+            || crate::utils::subscription::is_placeholder_single_group_profile(&mapping);
         mapping = apply_profile_seq_item(&profiles_arc, item.current_proxies(), mapping, "proxies").await;
         ensure_default_rule_template_with_template(
             &mut mapping,
             default_rule_template.as_deref(),
             default_rule_template_extra_rules.as_deref(),
         );
+        if let Some(seq) = read_profile_seq(&profiles_arc, item.current_rules()).await {
+            mapping = if uses_template {
+                enhance::seq::use_rule_seq(seq, mapping)
+            } else {
+                enhance::seq::use_seq(seq, mapping, "rules")
+            };
+        }
         mapping = apply_profile_seq_item(&profiles_arc, item.current_groups(), mapping, "proxy-groups").await;
         profile_config_map.insert(uid.into(), mapping);
     }
@@ -1517,23 +1529,16 @@ async fn apply_profile_seq_item(
     config: Mapping,
     field: &str,
 ) -> Mapping {
-    let Some(seq_uid) = seq_uid else {
-        return config;
-    };
-    let Ok(item) = profiles.get_item(seq_uid) else {
-        return config;
-    };
-    let Some(file) = item.file.as_ref() else {
-        return config;
-    };
-    let Ok(path) = dirs::app_profiles_dir().map(|dir| dir.join(file.as_str())) else {
-        return config;
-    };
-    let Ok(seq) = help::read_seq_map(&path).await else {
-        return config;
-    };
+    match read_profile_seq(profiles, seq_uid).await {
+        Some(seq) => enhance::seq::use_seq(seq, config, field),
+        None => config,
+    }
+}
 
-    enhance::seq::use_seq(seq, config, field)
+async fn read_profile_seq(profiles: &IProfiles, seq_uid: Option<&String>) -> Option<enhance::seq::SeqMap> {
+    let file = profiles.get_item(seq_uid?).ok()?.file.as_ref()?;
+    let path = dirs::app_profiles_dir().ok()?.join(file.as_str());
+    help::read_seq_map(&path).await.ok()
 }
 
 fn remove_managed_port_proxy_sub_rules(config: &mut Mapping) {
