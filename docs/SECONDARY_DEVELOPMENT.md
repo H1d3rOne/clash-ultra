@@ -2390,111 +2390,62 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ## 第 52 章：MCP Server 功能设计方案（待开发）
 
-> **状态：待开发。** 方案已完成评审前的设计细化，尚未写入任何代码、配置字段或前端界面。功能实现后需补充实际文件清单、工具 Schema、配置字段与验收要点。
+> **状态：待开发，以下是建议契约，不是已发布接口。** Clash Ultra 作为 MCP Server，让本机 AI 客户端查询代理状态；不做 MCP Client。第一版的验收目标是：用户主动开启后，客户端可以列出订阅、辨认当前订阅，但不能改动网络出口。
 
-### 目标
+### 从哪里接入
 
-让 Clash Ultra 作为 **MCP Server**，把已有的命令能力暴露成标准工具，使外部 AI 客户端（Claude Desktop、Cursor、WorkBuddy 等）可直接操控代理软件——例如"把节点切到延迟最低的""导入这个订阅""打开 TUN"。
+| 现有代码（相对仓库根目录） | 对设计的约束 |
+|---|---|
+| `src-tauri/src/utils/resolve/mod.rs`、`src-tauri/src/utils/server.rs` | `resolve_setup_sync → init_embed_server → embed_server` 已经启动 loopback warp 服务。把精确匹配的 `/mcp` 路由与现有 routes 并列；每次请求读取生效配置。不要在设置开关变化时重启监听器，否则会影响单例唤窗、scheme 和 PAC。配置尚未就绪时不放行。 |
+| `src-tauri/src/config/app_config.rs`、`src-tauri/src/constants.rs` | 地址取 `http://127.0.0.1:<IVerge::get_singleton_port()>/mcp`。普通构建端口为 33331，启用 `ultra-dev` feature 时为 11233；不能用 mixed-port 或 mihomo 控制器端口。 |
+| `src-tauri/src/config/app_config.rs`、`src/types/global.d.ts`、`src/pages/settings.tsx` | `ultra.yaml` 的模型是 `IVerge`，新增非敏感字段要覆盖模板默认值、旧文件缺字段和 `patch_config`；同步前端 `IVergeConfig`。设置页展示后端给出的实际端点、开关和凭据操作，不另建一份前端权限状态。 |
 
-MCP 有两种角色，本章只取 **Server**（应用暴露工具给 AI）。Client（应用去连外部 MCP 服务）对代理软件意义不大，暂不考虑。
+建议在 `src-tauri/src/mcp/` 单独放传输适配、工具注册表、权限检查、结果投影和审计。warp 路由不直接分发任意 Tauri 命令。优先验证 Rust SDK `rmcp` 与现有 warp 服务的请求/响应适配，锁定 SDK 和协议版本后再写业务工具；不为接 SDK 新开监听端口。
 
-### 分层架构
+### P0 工具契约：五个被动读取工具
 
-```
-AI 客户端 (Claude / Cursor / WorkBuddy)
-    ↓ Streamable HTTP · 127.0.0.1 · Bearer Token
-MCP 传输层 (warp /mcp 路由，复用现有 embed_server)
-    ↓
-MCP 核心 (JSON-RPC 分发 / 工具注册表 / 权限闸门 / 审计)
-    ↓
-工具适配层 (复用 cmd::* / feat::* / Config / mihomo 插件)
-    ↓
-能力内核 (订阅 · 节点 · 代理 · 规则 · 模式 · 诊断)
-```
+工具注册表同时生成 `tools/list` 的 JSON Schema 并校验 `tools/call`。下表均为建议的 **MCP 名称**，不是把同名内部返回值原样序列化。输入一律为对象，拒绝未知属性。两个列表支持可选整数 `offset ≥ 0`（默认 0）、`limit = 1..100`（默认 50），返回 `items` 和可空的 `nextOffset`；其他工具只接受空对象。
 
-### 关键技术选型
-
-| 决策点 | 方案 | 理由 |
+| 工具 | 读取来源 | 返回字段及语义 |
 |---|---|---|
-| 传输层 | **Streamable HTTP**，复用现有 `warp` 本地服务 | 已有 `utils/server.rs` 的 127.0.0.1 单例服务；stdio 不适合常驻 GUI 应用；SSE 已被 Streamable HTTP 取代 |
-| 绑定地址 | **仅 127.0.0.1** | 绝不绑 0.0.0.0，否则局域网任何人都能改代理 |
-| SDK | `rmcp` 官方 SDK 或轻量自研 JSON-RPC 层 | 自研只需处理 `initialize` / `tools/list` / `tools/call` 三个方法，可控性强 |
-| 端口 | 复用单例服务端口，加 `/mcp` 路由 | 最小改动，不新开端口 |
+| `get_profiles` | `Config::profiles()`，参考 `IProfiles::profiles_preview` | 按配置顺序列出 remote/local 主配置，只返回 `uid, name, isCurrent`。不含 URL、文件路径、扩展配置和请求头。无订阅是空列表。 |
+| `get_clash_info` | `cmd::get_clash_info` | 只返回配置中的 `mixed_port, socks_port, port`，不代表端口可达。`ClashInfo` 还含 `server, secret`，两者都不返回。 |
+| `get_proxy_mode` | `cmd::get_runtime_config` 的运行配置快照 | 只取 `mode`（rule/global/direct），不返回整份 YAML；没有可用值时返回不可用，不猜默认值。 |
+| `get_running_mode` | `cmd::get_running_mode` | 返回内核启动方式 `Service / Sidecar / NotRunning`，不同于上行的流量路由模式。 |
+| `list_nodes` | Rust 端 `Handle::mihomo().await.get_proxies()` | 过滤策略组和内置策略，按名称排序后分页，只返回节点名称。不触发测速；内核离线报工具错误，不能伪装成零个节点。 |
 
-### 工具清单（按权限分级）
+暂不暴露 `get_runtime_yaml`、通用系统信息或任意 URL 探测。`cmd::test_delay(url)` 测的是 URL，失败还可能返回 10000，并非指定节点的实测延迟。`test_proxy_delay` 才接收节点名称；它会发起网络请求，应单独评审探测目的地、超时、并发与副作用，不能算被动读取。
 
-| 级别 | 工具 | 复用现有能力 |
+### 传输与握手
+
+建议 P0 对齐 [MCP 2025-06-18 Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)，先做无会话、JSON 响应，不提供 SSE 流。旧的 HTTP+SSE 传输不是本期目标。以下流程应以真实客户端验证，而不是只用 HTTP 200 判定兼容：
+
+1. 客户端向 `/mcp` POST JSON-RPC 2.0，带 Bearer、`Content-Type: application/json`，并在 `Accept` 中声明 `application/json` 和 `text/event-stream`。`initialize` 协商版本，返回 `protocolVersion`、`serverInfo` 和仅含 `tools` 的能力声明。
+2. 客户端发送无 id 的 `notifications/initialized`，服务端返回 HTTP 202 空体；后续请求携带协商的 `MCP-Protocol-Version`。不支持的版本头返回 400；已认证的 GET 在不提供流时返回 405。
+3. `tools/list` 只列当前档位允许的工具；`tools/call` 即便收到客户端缓存的工具名，也必须重新检查权限。成功返回相同 id 和 MCP `result.content`；未知方法用 JSON-RPC `-32601`，无效参数用 `-32602`，内核离线等执行错误用工具结果 `isError: true`，不透传底层错误文本。
+
+### 权限、凭据与审计
+
+- **开关优先。** 建议 `ultra.yaml` 使用 `mcp_enabled: false`、`mcp_permission: read-only`、`mcp_allow_dangerous: false`。旧配置没有这些字段等同关闭，关闭时 `/mcp` 返回 404。P0 只支持只读；未来允许写入才新增 `full`，危险操作还需独立开关。不再用权限值 `off` 重复表达总开关，任何无法识别的配置都不授权。
+- **凭据不进通用配置。** 首次启用时用系统随机源生成 32 字节 token，编码后交付客户端。建议使用系统凭据存储，经专用设置命令复制或轮换；存取失败则保持关闭。不要写入 `ultra.yaml`、通用配置响应、备份、URL 或日志。轮换后旧 token 的下一次请求即失败。
+- **HTTP 边界。** 仅绑定 IPv4 loopback；校验 Host 与实际端点一致，P0 面向原生客户端，拒绝非受信的 Origin（403），不配通配 CORS。仅 MCP 路由要求 Bearer，缺失或错误返回 401；限制请求体（建议 64 KiB）并在调用内核前校验参数。
+- **最小化输出。** 用独立返回结构按白名单投影，而非序列化内部对象再删除几个键。订阅或节点显示名是外部输入，只作文本；限制长度、处理控制字符及疑似凭据链接。审计限量轮转，只记时间、已知工具名、授权决定、结果类别和耗时，不记录原始参数、请求头、返回体或异常堆栈。
+
+### 后续写入能力：不能只转发命令
+
+| 阶段 | 候选工具 | 放行前条件 |
 |---|---|---|
-| **读取**（默认开放） | `get_profiles`、`get_runtime_config`、`get_clash_info`、`list_nodes`、`test_delay`、`get_system_info` | `cmd::get_profiles`、`get_runtime_config`、`get_clash_info`、`test_delay`、mihomo `get_proxies`、sysinfo 插件 |
-| **写入**（full 开放，记审计） | `select_node`、`switch_profile`、`set_mode`、`import_profile`、`add_rule`、`create_group` | mihomo 切节点、`view_profile`+`enhance_profiles`、`patch_clash_mode`、`import_profile`、规则/代理组逻辑 |
-| **危险**（默认禁用，需二次开关） | `restart_core`、`restart_app`、`delete_profile`、`restore_backup`、`patch_clash_config` | `cmd::*` 同名命令 |
+| P1：有限写入 | `switch_profile`、`set_mode`、`select_node` | 仅 `full`。切换订阅走 `cmd::patch_profiles_config_by_profile_index(uid)` 并处理 `ValidationOutcome`（含 Busy）；`view_profile` 是打开文件，不是切换。模式限制为枚举，调用 `patch_clash_mode` 后回读；选节点须校验组成员并同步托盘/UI。 |
+| P2：单独评审 | 导入订阅、编辑规则或组、重启、删除、还原备份、TUN | 按工具评审网络请求、持久化、系统权限及回滚；破坏性操作需用户在本机确认。先实现有明确 Schema 的窄工具，不提供任意 `patch_clash_config` 转发。Resources 和客户端配置生成不阻塞 P0。 |
 
-**核心原则**：工具 handler 只做「参数校验 + 调用现有 `cmd::*` / `feat::*` 函数」，不重写业务逻辑。MCP 能力与前端 UI 共用同一套内核，避免两套行为分叉。
+### 验收清单（待实现后执行）
 
-### 安全模型（不可省略）
+| 场景 | 通过条件 |
+|---|---|
+| 升级与热开关 | 旧配置启动默认 404；开启后可握手，再关闭后已连接客户端的下一次调用失败。全程单例唤窗、scheme、PAC 行为不变。 |
+| 客户端互通 | 用 MCP Inspector 和至少一个支持本地 Streamable HTTP + 自定义 Authorization 的目标客户端走通 `initialize → notifications/initialized → tools/list → tools/call(get_profiles)`；记录客户端版本、协商版本及是否需要桥接，不预设所有桌面客户端原生支持。 |
+| 请求与权限 | 缺 token、旧 token、非法 Origin、超大请求体、未知参数分别被拒；只读时直接构造写工具调用也无副作用。两种构建的设置页均显示正确端口。 |
+| 数据与故障 | 用带测试凭据的订阅 URL、请求头、控制器 secret 和显示名作样本；响应、错误、审计和备份中不出现 MCP token，响应及审计不泄露样本凭据。覆盖空订阅、跨页、内核离线与正常查询。 |
+| 写入阶段回归 | 从 UI 和 MCP 分别切换同一订阅并比对生效状态；忙碌或验证失败不报告成功，切换失败不破坏原有配置。 |
 
-代理软件一旦暴露给 MCP，等于交出网络出口控制权，以下四层缺一不可：
-
-1. **Token 鉴权**：首次启动生成随机 token（32 字节），请求必须带 `Authorization: Bearer <token>`，设置页可查看/复制/重置。
-2. **三档权限**：`off` / `read-only` / `full`，默认 `read-only`；危险类工具在 `full` 下还需 `mcp_allow_dangerous` 显式开启。
-3. **审计日志**：每次 `tools/call` 记录工具名、参数、时间、结果到本地日志，前端可查。
-4. **敏感数据脱敏**：节点链接、订阅 URL 含 token，返回给 AI 时默认脱敏（只给节点名 + 延迟）。
-
-一次工具调用的处理链路：
-
-```
-收到 tools/call → Token 校验 → 权限档位判定 → 执行工具(复用 cmd::*) → 写审计日志
-```
-
-### 配置字段（拟写入 `ultra.yaml`）
-
-```yaml
-mcp_enabled: false          # 总开关，默认关
-mcp_permission: read-only   # off | read-only | full
-mcp_allow_dangerous: false  # full 下仍需显式开启危险类
-mcp_token: <随机32字节>     # 首次启动生成，设置页可重置
-```
-
-前端新增「设置 → MCP」页：开关、权限档位、token 显示/复制/重置、审计日志入口、一键生成 Claude Desktop / Cursor 配置片段。
-
-### 协议交互（JSON-RPC 2.0）
-
-- `initialize`：握手，返回协议版本与能力声明。
-- `tools/list`：按当前权限档位过滤后返回工具及 JSON Schema。
-- `tools/call`：走「鉴权 → 权限判定 → 执行 → 审计」链路。
-
-### 拟新增代码结构
-
-```
-src-tauri/src/mcp/
-  mod.rs              模块入口 + 生命周期
-  transport.rs        warp /mcp 路由
-  protocol.rs         JSON-RPC 分发
-  registry.rs         工具注册表 + Schema
-  tools/{read,write,danger}.rs
-  auth.rs             Bearer token 校验
-  audit.rs            审计日志
-src-tauri/src/lib.rs  注册 mcp 初始化（复用 APP_HANDLE）
-src-tauri/src/config/config.rs  增加 mcp 配置字段
-```
-
-启动层在 `app_init` 里按配置按需拉起 MCP 服务，与 `embed_server` 共用同一 warp server。
-
-### 分阶段实施
-
-- **P0**：骨架 + 传输 + 鉴权 + 5 个读取工具 + 设置页开关 → 目标：Claude Desktop 能连上读到订阅列表。
-- **P1**：写入工具 + 权限闸门 + 审计日志。
-- **P2**：危险工具、一键配置、敏感字段脱敏、Resources。
-
-### 待拍板决策（评审项）
-
-1. **默认权限档位**：建议 `read-only`（装完即安全，要操作手动调 full）；也可默认 `off` 完全不启动。
-2. **P0 范围**：只做读取工具（最稳），还是第一版就把写入工具一起做。
-3. **敏感信息**：节点链接/订阅 URL 返回给 AI 时脱敏还是原样（原样泄露风险高）。
-
-### 开发后需补充
-
-- 实际文件清单、工具 JSON Schema 与参数约束。
-- 配置字段落点与 `ultra.yaml` 兼容/迁移逻辑。
-- 权限闸门与审计日志的实测验证。
-- 前端设置页入口截图与验收要点。
+实施顺序：先用固定测试数据打通鉴权和握手，再用真实订阅列表替换桩，最后补齐其余四个读取工具和设置页。P0 的脱敏、权限检查和审计均为发布条件，不能留到写入阶段。通过验收后，再在本章登记实际 SDK 版本、实现文件、客户端配置示例（仅占位符）和测试结果。
