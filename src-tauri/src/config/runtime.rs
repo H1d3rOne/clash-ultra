@@ -21,6 +21,8 @@ pub type GroupOwners = HashMap<String, (String, Option<String>)>;
 pub struct IRuntime {
     pub config: Option<Mapping>,
     pub group_owners: GroupOwners,
+    /// Generated port id -> (source subscription, exact generated listener).
+    pub port_listeners: HashMap<String, (String, Mapping)>,
     pub generation: String,
     // 记录在订阅中（包括merge和script生成的）出现过的keys
     // 这些keys不一定都生效

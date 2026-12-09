@@ -212,11 +212,13 @@ impl Config {
                 group_owners.insert(group, (uid.clone(), None));
             }
         }
+        let mut port_listeners = HashMap::new();
         apply_port_proxies(
             &mut config,
             verge.port_proxies.as_deref(),
             verge.enabled_profile_uids.as_deref(),
             &mut group_owners,
+            &mut port_listeners,
         )
         .await?;
         sanitize_tunnels_proxy(&mut config);
@@ -225,6 +227,7 @@ impl Config {
             *d = IRuntime {
                 config: Some(config),
                 group_owners,
+                port_listeners,
                 generation: nanoid::nanoid!().into(),
                 exists_keys,
                 chain_logs: logs,
@@ -299,6 +302,7 @@ async fn apply_port_proxies(
     port_proxies: Option<&[IVergePortProxy]>,
     enabled_profile_uids: Option<&[String]>,
     owners: &mut GroupOwners,
+    port_listeners: &mut HashMap<String, (String, Mapping)>,
 ) -> Result<()> {
     let Some(port_proxies) = port_proxies else {
         return Ok(());
@@ -481,6 +485,9 @@ async fn apply_port_proxies(
             }
         }
 
+        if let (Some(id), Some(uid)) = (&item.id, &item.subscription_uid) {
+            port_listeners.insert(id.clone(), (uid.clone(), listener.clone()));
+        }
         next_listeners.push(Value::Mapping(listener));
     }
 

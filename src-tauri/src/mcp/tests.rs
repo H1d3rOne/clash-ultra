@@ -130,8 +130,10 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     );
     let client = ().serve(transport).await?;
     let tools = client.list_all_tools().await?;
-    assert_eq!(tools.len(), 8);
-    assert!(tools.iter().any(|t| t.name == "get_profiles"));
+    assert_eq!(tools.len(), 10);
+    for name in ["get_profiles", "preview_port_rebind", "explain_port_route"] {
+        assert!(tools.iter().any(|t| t.name == name));
+    }
     let args = JsonArgs::from_iter([("limit".into(), json!(1))]);
     let first = client
         .call_tool(CallToolRequestParams::new("get_profiles").with_arguments(args))
@@ -168,7 +170,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     }
     control.allowed.store(true, Ordering::Release);
     let controls = client.list_all_tools().await?;
-    assert_eq!(controls.len(), 12);
+    assert_eq!(controls.len(), 14);
     for (name, args) in [
         ("select_node", json!({"group":"." ,"node":"n"})),
         ("set_mode", json!({"mode":"invalid"})),
@@ -199,7 +201,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
         .await?;
     assert_eq!(failure.is_error, Some(true));
     control.allowed.store(false, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 8);
+    assert_eq!(client.list_all_tools().await?.len(), 10);
     assert!(
         client
             .call_tool(
@@ -211,7 +213,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     );
     assert_eq!(control.writes.load(Ordering::Relaxed), 3);
     control.tests.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 11);
+    assert_eq!(client.list_all_tools().await?.len(), 13);
     assert!(
         client
             .call_tool(CallToolRequestParams::new("test_group_nodes"))
@@ -219,7 +221,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     control.allowed.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 15);
+    assert_eq!(client.list_all_tools().await?.len(), 17);
     control.tests.store(false, Ordering::Release);
     assert!(
         client

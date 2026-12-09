@@ -19,6 +19,7 @@ use std::{
 use tauri_plugin_mihomo::models::{Proxies, Proxy, ProxyType};
 
 pub(super) mod jobs;
+mod ports;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Access {
@@ -30,6 +31,8 @@ pub(super) enum Access {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     Ports,
+    Explain,
+    Preview,
     Groups,
     Nodes,
     Test,
@@ -39,8 +42,10 @@ pub(super) enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Ports,
+        Self::Explain,
+        Self::Preview,
         Self::Groups,
         Self::Nodes,
         Self::Test,
@@ -51,6 +56,8 @@ impl Op {
     pub fn name(self) -> &'static str {
         match self {
             Self::Ports => "list_port_proxies",
+            Self::Explain => "explain_port_route",
+            Self::Preview => "preview_port_rebind",
             Self::Groups => "list_proxy_groups",
             Self::Nodes => "list_group_nodes",
             Self::Test => "test_group_nodes",
@@ -68,6 +75,8 @@ impl Op {
     }
     fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
+            Self::Explain => (&["scope", "domain"], &[]),
+            Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
             Self::Groups => (&["scope"], &["offset", "limit"]),
             Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy"]),
@@ -82,14 +91,24 @@ impl Op {
         let mut props = JsonObject::new();
         for &k in required.iter().chain(optional) {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
+            let scope_required = if matches!(self, Self::Explain | Self::Preview) {
+                vec!["profileUid", "portId"]
+            } else {
+                vec!["profileUid"]
+            };
             props.insert(k.into(),match k {
-                "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":["profileUid"],"additionalProperties":false}),
+                "domain"=>json!({"type":"string","minLength":1,"maxLength":253,"description":"ASCII DNS hostname, not a URL or IP address"}),
+                "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
                 "offset"=>json!({"type":"integer","minimum":0}), "limit"=>json!({"type":"integer","minimum":1,"maximum":100}),
                 "sortBy"=>json!({"enum":["default","name","latency"]}),
                 "nodeIds"=>json!({"type":"array","items":id,"minItems":1,"maxItems":64,"uniqueItems":true}),
                 _=>id });
         }
         let desc = match self {
+            Self::Preview => "Preview subscription rebinding impact without changing configuration.",
+            Self::Explain => {
+                "Explain the generated port route offline; unsupported earlier rules produce an indeterminate result."
+            }
             Self::Ports => "List configured port proxies and bound profiles (not proof of listening).",
             Self::Groups => "List live groups for a profile or its independent port view.",
             Self::Nodes => "List members, last known latency, saved selection and live selection without probing.",
@@ -121,9 +140,12 @@ impl Op {
                     && match k.as_str() {
                         "scope" => v.as_object().is_some_and(|s| {
                             s.contains_key("profileUid")
+                                && (!matches!(self, Self::Explain | Self::Preview) || s.contains_key("portId"))
                                 && s.iter()
                                     .all(|(k, v)| matches!(k.as_str(), "profileUid" | "portId") && id(v))
                         }),
+                        "domain" => v.as_str().is_some_and(ports::valid_domain),
+                        "targetProfileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
                         "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                         "sortBy" => matches!(v.as_str(), Some("default" | "name" | "latency")),
@@ -167,6 +189,20 @@ impl Op {
         let uid = args["scope"]["profileUid"].as_str().ok_or("Missing scope")?;
         let port = args["scope"]["portId"].as_str();
         let profiles = Config::profiles().await.data_arc();
+        if matches!(self, Self::Explain | Self::Preview) {
+            let id = port.ok_or("Missing portId")?;
+            let entry = ports::bound_port(&app, uid, id)?;
+            if self == Self::Preview {
+                return ports::preview(
+                    &app,
+                    &profiles,
+                    entry,
+                    args["targetProfileUid"].as_str().ok_or("Missing target")?,
+                );
+            }
+            let runtime = Config::runtime().await.data_arc();
+            return ports::explain(&runtime, entry, args["domain"].as_str().ok_or("Missing domain")?);
+        }
         let saved = scope_selection(&app, &profiles, uid, port)?;
         let runtime = Config::runtime().await.data_arc();
         let proxies = Handle::mihomo()
