@@ -2571,3 +2571,7 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" car
 
 `select_fastest_tested_node(scope,groupId,revision,jobId)` 同时要求「允许节点延迟测试」和「允许控制」。先用 `test_group_nodes` 启动测试，再用 `get_node_test_job` 等到 complete。只有显式调用切换工具才会改变手动选择组；不重复测速，不使用旧的内核延迟历史。测试只包含部分成员时，仅从这批成员中选择。并列时按组内原顺序。
 任务被替换、取消、过期、尚未完成、无成功项，或当前组版本不匹配时均不切换。成功返回 jobId、nodeId、latencyMs 及 saved；可用 `list_group_nodes` 回读。此处“最快”只指此次延迟最低，不代表下载速度最高。
+
+### 开发版启动验收（macOS）
+
+Vite 返回 200 只证明前端资源可读。桌面窗口初始化后还应直接检查开发版 loopback 服务（默认端口 11233，不使用系统代理）：`GET /commands/pac` 返回 PAC，未授权的 `POST /mcp` 在 MCP 关闭时返回 404、开启时返回 401，未知路径返回 404。各请求设 5 秒超时，启动稳定后重复一次。不要为了验收开启系统代理或改动真实订阅。

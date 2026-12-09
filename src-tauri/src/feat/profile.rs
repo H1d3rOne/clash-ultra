@@ -12,7 +12,6 @@ use anyhow::{Result, bail};
 use clash_ultra_logging::{Type, logging, logging_error};
 use serde_yaml_ng::{Mapping, Value as YamlValue};
 use smartstring::alias::String;
-use tauri::Emitter as _;
 
 /// Toggle proxy profile
 pub async fn toggle_proxy_profile(profile_index: String) {
@@ -30,7 +29,7 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
     {
         Ok(_) => {
             logging!(info, Type::Tray, "切换代理成功: {} -> {}", group_name, proxy_name);
-            let _ = handle::Handle::app_handle().emit("ultra://refresh-proxy-config", ());
+            handle::Handle::refresh_proxy();
             let _ = tray::Tray::global().update_menu().await;
             return;
         }

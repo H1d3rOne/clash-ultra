@@ -9,7 +9,6 @@ use rmcp::{
     model::{CallToolResult, Content, JsonObject, Tool},
 };
 use serde_json::{Value, json};
-use tauri::Emitter as _;
 use tauri_plugin_mihomo::models::ProxyType;
 
 #[derive(Clone, Copy)]
@@ -126,7 +125,7 @@ impl Backend for App {
             .map_err(|_| "Selection failed")?;
         let actual = core.get_proxy_by_name(group).await;
         drop(core);
-        let _ = Handle::app_handle().emit("ultra://refresh-proxy-config", ());
+        Handle::refresh_proxy();
         let _ = cmd::sync_tray_proxy_selection().await;
         if actual.map_err(|_| "Cannot verify selection")?.now.as_deref() != Some(node) {
             return Err("Selection did not take effect");

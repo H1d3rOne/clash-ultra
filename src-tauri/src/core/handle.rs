@@ -40,6 +40,10 @@ impl Handle {
         Self::send_event(FrontendEvent::RefreshClash);
     }
 
+    pub fn refresh_proxy() {
+        Self::send_event(FrontendEvent::RefreshProxy);
+    }
+
     pub fn refresh_verge() {
         Self::send_event(FrontendEvent::RefreshUltraConfig);
     }
