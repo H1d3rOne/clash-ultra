@@ -9,6 +9,12 @@
       }
     },
     "title": "Кагыйдәләр",
+    "columns": {
+      "source": "Subscription",
+      "content": "Rule Content",
+      "proxyPolicy": "Proxy Policy"
+    },
+    "mainSource": "Main",
     "defaultRuleTemplate": {
       "trigger": "Default Rule Template",
       "title": "Default Rule Template"

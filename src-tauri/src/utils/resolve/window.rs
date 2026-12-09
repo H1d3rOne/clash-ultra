@@ -128,14 +128,8 @@ mod tests {
 
     #[test]
     fn restored_window_size_rejects_dimensions_below_minimum() {
-        assert!(restored_window_size_is_too_small(
-            MINIMAL_WIDTH as u32 - 1,
-            700
-        ));
-        assert!(restored_window_size_is_too_small(
-            940,
-            MINIMAL_HEIGHT as u32 - 1
-        ));
+        assert!(restored_window_size_is_too_small(MINIMAL_WIDTH as u32 - 1, 700));
+        assert!(restored_window_size_is_too_small(940, MINIMAL_HEIGHT as u32 - 1));
     }
 
     #[test]

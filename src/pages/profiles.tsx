@@ -23,7 +23,7 @@ import {
 import { LoadingButton } from '@mui/lab'
 import { Box, Button, Divider, Grid, IconButton, Stack } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { TauriEvent } from '@tauri-apps/api/event'
+import { emit, TauriEvent } from '@tauri-apps/api/event'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readTextFile } from '@tauri-apps/plugin-fs'
 import { useLockFn } from 'ahooks'
@@ -2119,10 +2119,15 @@ const ProfilePage = () => {
                       }}
                       onEdit={() => viewerRef.current?.edit(item)}
                       onSave={async (prev, curr) => {
-                        if (prev !== curr && profiles.current === item.uid) {
-                          await onEnhance(false)
-                          //  await restartCore();
-                          //   Notice.success(t("settings.feedback.notifications.clash.restartSuccess"), 1000);
+                        if (prev !== curr) {
+                          // 通知节点页重读静态解析缓存：被端口代理使用、但非主订阅的
+                          // 订阅改节点后，节点页不会自己刷新，需显式通知。
+                          emit('ultra://profile-content-changed').catch(
+                            () => {},
+                          )
+                          if (profiles.current === item.uid) {
+                            await onEnhance(false)
+                          }
                         }
                       }}
                       onDelete={() => {

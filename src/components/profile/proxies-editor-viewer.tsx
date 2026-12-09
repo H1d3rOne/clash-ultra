@@ -43,6 +43,7 @@ import { readProfileFile, saveProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
 import type { MonacoEditorInstance } from '@/types/monaco'
+import { createUniqueProxyName } from '@/utils/clipboard-bare-nodes'
 import getSystem from '@/utils/get-system'
 import parseUri from '@/utils/uri-parser'
 
@@ -254,9 +255,15 @@ export const ProxiesEditorViewer = (props: Props) => {
     }
   }
   // 优化：异步分片解析，避免主线程阻塞，解析完成后批量setState
+  // 节点名在 Clash 配置里是唯一标识，导入时必须避开订阅已有节点以及本批次
+  // 先前的节点名；同名一律加 " 2"、" 3" 后缀，而不是直接丢弃节点。
   const handleParseAsync = (cb: (proxies: IProxyConfig[]) => void) => {
     const proxies: IProxyConfig[] = []
-    const names: string[] = []
+    const usedNames = new Set<string>([
+      ...proxyList.map((proxy) => proxy.name),
+      ...prependSeq.map((proxy) => proxy.name),
+      ...appendSeq.map((proxy) => proxy.name),
+    ])
     let uris: string
     try {
       uris = atob(proxyUri)
@@ -274,10 +281,8 @@ export const ProxiesEditorViewer = (props: Props) => {
         const uri = lines[idx]
         try {
           const proxy = parseUri(uri.trim())
-          if (!names.includes(proxy.name)) {
-            proxies.push(proxy)
-            names.push(proxy.name)
-          }
+          const name = createUniqueProxyName(proxy.name, usedNames)
+          proxies.push({ ...proxy, name })
         } catch (err) {
           console.warn(
             '[ProxiesEditorViewer] parseUri failed for line:',

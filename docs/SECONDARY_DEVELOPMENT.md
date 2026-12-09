@@ -2385,3 +2385,116 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ### 验证
 - `pnpm exec tsc --noEmit`、`pnpm run web:build` 通过。
+
+---
+
+## 第 52 章：MCP Server 功能设计方案（待开发）
+
+> **状态：待开发。** 方案已完成评审前的设计细化，尚未写入任何代码、配置字段或前端界面。功能实现后需补充实际文件清单、工具 Schema、配置字段与验收要点。
+
+### 目标
+
+让 Clash Ultra 作为 **MCP Server**，把已有的命令能力暴露成标准工具，使外部 AI 客户端（Claude Desktop、Cursor、WorkBuddy 等）可直接操控代理软件——例如"把节点切到延迟最低的""导入这个订阅""打开 TUN"。
+
+MCP 有两种角色，本章只取 **Server**（应用暴露工具给 AI）。Client（应用去连外部 MCP 服务）对代理软件意义不大，暂不考虑。
+
+### 分层架构
+
+```
+AI 客户端 (Claude / Cursor / WorkBuddy)
+    ↓ Streamable HTTP · 127.0.0.1 · Bearer Token
+MCP 传输层 (warp /mcp 路由，复用现有 embed_server)
+    ↓
+MCP 核心 (JSON-RPC 分发 / 工具注册表 / 权限闸门 / 审计)
+    ↓
+工具适配层 (复用 cmd::* / feat::* / Config / mihomo 插件)
+    ↓
+能力内核 (订阅 · 节点 · 代理 · 规则 · 模式 · 诊断)
+```
+
+### 关键技术选型
+
+| 决策点 | 方案 | 理由 |
+|---|---|---|
+| 传输层 | **Streamable HTTP**，复用现有 `warp` 本地服务 | 已有 `utils/server.rs` 的 127.0.0.1 单例服务；stdio 不适合常驻 GUI 应用；SSE 已被 Streamable HTTP 取代 |
+| 绑定地址 | **仅 127.0.0.1** | 绝不绑 0.0.0.0，否则局域网任何人都能改代理 |
+| SDK | `rmcp` 官方 SDK 或轻量自研 JSON-RPC 层 | 自研只需处理 `initialize` / `tools/list` / `tools/call` 三个方法，可控性强 |
+| 端口 | 复用单例服务端口，加 `/mcp` 路由 | 最小改动，不新开端口 |
+
+### 工具清单（按权限分级）
+
+| 级别 | 工具 | 复用现有能力 |
+|---|---|---|
+| **读取**（默认开放） | `get_profiles`、`get_runtime_config`、`get_clash_info`、`list_nodes`、`test_delay`、`get_system_info` | `cmd::get_profiles`、`get_runtime_config`、`get_clash_info`、`test_delay`、mihomo `get_proxies`、sysinfo 插件 |
+| **写入**（full 开放，记审计） | `select_node`、`switch_profile`、`set_mode`、`import_profile`、`add_rule`、`create_group` | mihomo 切节点、`view_profile`+`enhance_profiles`、`patch_clash_mode`、`import_profile`、规则/代理组逻辑 |
+| **危险**（默认禁用，需二次开关） | `restart_core`、`restart_app`、`delete_profile`、`restore_backup`、`patch_clash_config` | `cmd::*` 同名命令 |
+
+**核心原则**：工具 handler 只做「参数校验 + 调用现有 `cmd::*` / `feat::*` 函数」，不重写业务逻辑。MCP 能力与前端 UI 共用同一套内核，避免两套行为分叉。
+
+### 安全模型（不可省略）
+
+代理软件一旦暴露给 MCP，等于交出网络出口控制权，以下四层缺一不可：
+
+1. **Token 鉴权**：首次启动生成随机 token（32 字节），请求必须带 `Authorization: Bearer <token>`，设置页可查看/复制/重置。
+2. **三档权限**：`off` / `read-only` / `full`，默认 `read-only`；危险类工具在 `full` 下还需 `mcp_allow_dangerous` 显式开启。
+3. **审计日志**：每次 `tools/call` 记录工具名、参数、时间、结果到本地日志，前端可查。
+4. **敏感数据脱敏**：节点链接、订阅 URL 含 token，返回给 AI 时默认脱敏（只给节点名 + 延迟）。
+
+一次工具调用的处理链路：
+
+```
+收到 tools/call → Token 校验 → 权限档位判定 → 执行工具(复用 cmd::*) → 写审计日志
+```
+
+### 配置字段（拟写入 `ultra.yaml`）
+
+```yaml
+mcp_enabled: false          # 总开关，默认关
+mcp_permission: read-only   # off | read-only | full
+mcp_allow_dangerous: false  # full 下仍需显式开启危险类
+mcp_token: <随机32字节>     # 首次启动生成，设置页可重置
+```
+
+前端新增「设置 → MCP」页：开关、权限档位、token 显示/复制/重置、审计日志入口、一键生成 Claude Desktop / Cursor 配置片段。
+
+### 协议交互（JSON-RPC 2.0）
+
+- `initialize`：握手，返回协议版本与能力声明。
+- `tools/list`：按当前权限档位过滤后返回工具及 JSON Schema。
+- `tools/call`：走「鉴权 → 权限判定 → 执行 → 审计」链路。
+
+### 拟新增代码结构
+
+```
+src-tauri/src/mcp/
+  mod.rs              模块入口 + 生命周期
+  transport.rs        warp /mcp 路由
+  protocol.rs         JSON-RPC 分发
+  registry.rs         工具注册表 + Schema
+  tools/{read,write,danger}.rs
+  auth.rs             Bearer token 校验
+  audit.rs            审计日志
+src-tauri/src/lib.rs  注册 mcp 初始化（复用 APP_HANDLE）
+src-tauri/src/config/config.rs  增加 mcp 配置字段
+```
+
+启动层在 `app_init` 里按配置按需拉起 MCP 服务，与 `embed_server` 共用同一 warp server。
+
+### 分阶段实施
+
+- **P0**：骨架 + 传输 + 鉴权 + 5 个读取工具 + 设置页开关 → 目标：Claude Desktop 能连上读到订阅列表。
+- **P1**：写入工具 + 权限闸门 + 审计日志。
+- **P2**：危险工具、一键配置、敏感字段脱敏、Resources。
+
+### 待拍板决策（评审项）
+
+1. **默认权限档位**：建议 `read-only`（装完即安全，要操作手动调 full）；也可默认 `off` 完全不启动。
+2. **P0 范围**：只做读取工具（最稳），还是第一版就把写入工具一起做。
+3. **敏感信息**：节点链接/订阅 URL 返回给 AI 时脱敏还是原样（原样泄露风险高）。
+
+### 开发后需补充
+
+- 实际文件清单、工具 JSON Schema 与参数约束。
+- 配置字段落点与 `ultra.yaml` 兼容/迁移逻辑。
+- 权限闸门与审计日志的实测验证。
+- 前端设置页入口截图与验收要点。

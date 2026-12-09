@@ -8,6 +8,7 @@ import { BasePage } from '@/components/base'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
 import { useVerge } from '@/hooks/use-app-config'
+import { useListen } from '@/hooks/use-listen'
 import { useProfiles } from '@/hooks/use-profiles'
 import {
   useClashConfigData,
@@ -655,31 +656,59 @@ const ProxyPage = () => {
     showProfileTabs,
   ])
 
-  useEffect(() => {
+  const profileGroupsLoadIdRef = useRef(0)
+  const reloadProfileGroups = useCallback(async () => {
+    const loadId = ++profileGroupsLoadIdRef.current
     if (!showProfileTabs) {
-      // eslint-disable-next-line @eslint-react/set-state-in-effect
       setProfileGroupsMap({})
       return
     }
-
-    let cancelled = false
-    const loadGroups = async () => {
-      const entries = await Promise.all(
-        enabledProfiles.map(async (item) => {
-          if (item.uid === currentProfileUid) return [item.uid, []] as const
-          return [item.uid, await loadProfileGroups(item)] as const
-        }),
-      )
-
-      if (!cancelled) setProfileGroupsMap(Object.fromEntries(entries))
-    }
-
-    loadGroups()
-
-    return () => {
-      cancelled = true
+    const entries = await Promise.all(
+      enabledProfiles.map(async (item) => {
+        if (item.uid === currentProfileUid) return [item.uid, []] as const
+        return [item.uid, await loadProfileGroups(item)] as const
+      }),
+    )
+    // 只接受最后一次加载结果，避免切走再切回时的在途请求覆盖新数据
+    if (loadId === profileGroupsLoadIdRef.current) {
+      setProfileGroupsMap(Object.fromEntries(entries))
     }
   }, [currentProfileUid, enabledProfiles, loadProfileGroups, showProfileTabs])
+
+  useEffect(() => {
+    void reloadProfileGroups()
+  }, [reloadProfileGroups])
+
+  // 订阅内容变更（编辑节点/规则/代理组保存）后静态解析的订阅 Tab 缓存
+  // 不随 getProxies 变化，需显式重读：否则被端口代理使用的订阅加节点后，
+  // 要切走订阅再切回才显示。两个事件都覆盖：
+  // - profile-content-changed：前端保存后主动发，即时且自包含
+  // - refresh-clash-config：后端内核重合成（订阅更新/切换等）时发
+  const { addListener } = useListen()
+  useEffect(() => {
+    let disposed = false
+    const unlisteners: Array<() => void> = []
+    const onChanged = () => {
+      if (!disposed) void reloadProfileGroups()
+    }
+    for (const event of [
+      'ultra://profile-content-changed',
+      'ultra://refresh-clash-config',
+    ]) {
+      addListener(event, onChanged)
+        .then((fn) => {
+          if (disposed) fn()
+          else unlisteners.push(fn)
+        })
+        .catch((error) =>
+          console.error('[Proxies] 监听配置刷新事件失败:', error),
+        )
+    }
+    return () => {
+      disposed = true
+      unlisteners.forEach((fn) => fn())
+    }
+  }, [addListener, reloadProfileGroups])
 
   const activeView = proxyViews.find(
     (item) => item.key === effectiveActiveViewKey,

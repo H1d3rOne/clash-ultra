@@ -9,6 +9,12 @@
       }
     },
     "title": "规则",
+    "columns": {
+      "source": "订阅",
+      "content": "规则内容",
+      "proxyPolicy": "代理策略"
+    },
+    "mainSource": "主订阅",
     "defaultRuleTemplate": {
       "trigger": "默认规则模板",
       "title": "默认规则模板"

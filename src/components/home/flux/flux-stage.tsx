@@ -1019,7 +1019,8 @@ export const FluxStage = () => {
     const exit = chainNodes[chainNodes.length - 1]
     const type = exit.record?.type ? String(exit.record.type) : ''
     const role =
-      activeEntryRuntimeRoute?.rule ||
+      activeEntryRuntimeRoute?.displayGroupName ||
+      activeEntryRuntimeRoute?.groupName ||
       (chainNodes.length > 1 ? '链式代理出口' : exit.groupName)
     const caption = isDirectMode
       ? '直连模式'

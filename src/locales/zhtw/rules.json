@@ -9,6 +9,12 @@
       }
     },
     "title": "規則",
+    "columns": {
+      "source": "Subscription",
+      "content": "Rule Content",
+      "proxyPolicy": "Proxy Policy"
+    },
+    "mainSource": "Main",
     "defaultRuleTemplate": {
       "trigger": "默认规则模板",
       "title": "默认规则模板"

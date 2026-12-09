@@ -193,7 +193,7 @@ const getProxyFingerprint = (proxy: IProxyConfig) =>
     proxy.cipher,
   ].join('|')
 
-const createUniqueProxyName = (
+export const createUniqueProxyName = (
   name: string | undefined,
   usedNames: Set<string>,
 ) => {

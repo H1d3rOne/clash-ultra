@@ -99,7 +99,11 @@ export const ConnectionRowItem = memo(
             <span style={tagStyle}>{row.network}</span>
             <span style={tagStyle}>{row.type}</span>
             {row.process && <span style={tagStyle}>{row.process}</span>}
-            {row.chains && <span style={tagStyle}>{row.chains}</span>}
+            {row.chains && (
+              <span style={tagStyle} title={row.chains}>
+                {row.chains}
+              </span>
+            )}
             <span style={tagStyle}>
               <RelativeTime start={row.time} />
             </span>

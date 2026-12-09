@@ -378,6 +378,34 @@ const normalizeProxyMode = (verge?: IVergeConfig): ProxyMode => {
   return 'port'
 }
 
+/**
+ * 从内核运行时代理组还原某个订阅的代理组列表。
+ *
+ * 无规则订阅的 proxy-groups 来自默认规则模板 + 增强层注入，静态订阅文件里
+ * 读不到。运行时配置会把非当前订阅的组统一加上 `${订阅名} - ` 前缀，这里按
+ * 前缀过滤并剥离，得到可用于选择/匹配的显示名。
+ */
+const buildRuntimeSubscriptionGroups = (
+  groups: IProxyGroupItem[],
+  subscriptionName: string,
+  isCurrent: boolean,
+): SubscriptionProxyGroup[] => {
+  const prefix = isCurrent ? '' : `${subscriptionName} - `
+  const strip = (name?: string) =>
+    name && prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name
+  return groups
+    .filter((group) => Array.isArray(group.all))
+    .filter((group) => !prefix || group.name.startsWith(prefix))
+    .map((group) => ({
+      name: strip(group.name) ?? group.name,
+      all: (group.all ?? []).map((node) => ({
+        name: strip(node.name) ?? node.name,
+        type: node.type,
+        history: node.history,
+      })),
+    }))
+}
+
 const buildCurrentSubscriptionGroups = (
   groups: IProxyGroupItem[],
 ): SubscriptionProxyGroup[] =>
@@ -614,14 +642,24 @@ const buildPortProxyDynamicRoutes = (
         group: subscriptionGroups.find(
           (group) =>
             group.name === runtimeName ||
-            toRuntimeName(group.name) === runtimeName,
+            toRuntimeName(group.name) === runtimeName ||
+            toSubscriptionRuntimeName(subscription, group.name) === runtimeName,
         ),
       }))
       .find((item) => item.group)
     const runtimeGroupName = matchedGroup?.runtimeName
     const runtimeNodeName = route[route.length - 1]
+    // rulePayload 是规则命中内容（如 geolocation-!cn / google），不是代理组名。
+    // 匹配不到订阅组时，从链路里剥离前缀还原真正的代理组名。
+    const runtimeGroupFromChain = route.find(
+      (name) =>
+        (runtimePrefix && name.startsWith(runtimePrefix)) ||
+        (subscriptionRuntimePrefix &&
+          name.startsWith(subscriptionRuntimePrefix)),
+    )
     const groupName =
-      matchedGroup?.group?.name || matched.rulePayload || matched.rule || '-'
+      matchedGroup?.group?.name ||
+      (runtimeGroupFromChain ? toDisplayName(runtimeGroupFromChain) : '-')
     const nodeName = runtimeNodeName
       ? toDisplayName(runtimeNodeName)
       : groupName || '-'
@@ -1007,15 +1045,31 @@ const PortsPage = () => {
             ['remote', 'local'].includes(item.type ?? '') &&
             enabledUidSet.has(item.uid),
         )
-        .map((item) => ({
-          uid: item.uid,
-          name: item.name || item.uid,
-          isCurrent: item.uid === currentUid,
-          groups:
-            item.uid === currentUid
-              ? currentGroups
-              : (subscriptionGroupsMap[item.uid] ?? []),
-        })) ?? []
+        .map((item) => {
+          const isCurrent = item.uid === currentUid
+          const displayName = item.name || item.uid
+          // 非当前订阅的代理组可能来自默认规则模板 / 增强层，静态订阅文件里
+          // 读不到。优先从运行时配置按 `${订阅名} - ` 前缀还原，避免把订阅
+          // 误判成“没有代理组”，进而 fallback 显示成规则的 rulePayload。
+          const runtimeGroups = isCurrent
+            ? []
+            : buildRuntimeSubscriptionGroups(
+                selectableGroups,
+                displayName,
+                false,
+              )
+          return {
+            uid: item.uid,
+            name: displayName,
+            isCurrent,
+            groups:
+              isCurrent || runtimeGroups.length === 0
+                ? item.uid === currentUid
+                  ? currentGroups
+                  : (subscriptionGroupsMap[item.uid] ?? [])
+                : runtimeGroups,
+          }
+        }) ?? []
 
     if (
       currentUid &&

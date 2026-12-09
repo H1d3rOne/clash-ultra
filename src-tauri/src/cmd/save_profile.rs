@@ -118,21 +118,59 @@ pub(crate) async fn profile_affects_runtime(profiles: &IProfiles, index: &str) -
     // 与订阅页显示的 active_variant 不一致。
     let app_config = Config::app_config().await;
     let app_config_arc = app_config.latest_arc();
-    let affected = app_config_arc.port_proxies.as_ref().is_some_and(|port_proxies| {
-        port_proxies.iter().any(|port_proxy| {
-            if port_proxy.enabled == Some(false) {
-                return false;
-            }
-            port_proxy.subscription_uid.as_deref().is_some_and(|uid| uid == index)
-                || port_proxy
-                    .subscription_uids
-                    .as_ref()
-                    .is_some_and(|uids| uids.iter().any(|uid| uid.as_str() == index))
+    let port_proxy_uids: Vec<String> = app_config_arc
+        .port_proxies
+        .as_ref()
+        .map(|port_proxies| {
+            port_proxies
+                .iter()
+                .filter(|port_proxy| port_proxy.enabled != Some(false))
+                .flat_map(|port_proxy| {
+                    port_proxy
+                        .subscription_uid
+                        .iter()
+                        .cloned()
+                        .chain(port_proxy.subscription_uids.as_ref().into_iter().flatten().cloned())
+                })
+                .collect()
         })
-    });
+        .unwrap_or_default();
     drop(app_config_arc);
     drop(app_config);
-    affected
+
+    if port_proxy_uids.is_empty() {
+        return false;
+    }
+
+    // index 可能是订阅 uid 本身，也可能是该订阅的增强层 uid
+    // （option.merge/script/rules/proxies/groups）。编辑节点/规则/代理组保存的是
+    // 增强层文件，所以要把增强层 uid 反查到它归属的订阅，再判断是否被端口代理使用。
+    profiles.get_items().is_some_and(|items| {
+        items.iter().any(|item| {
+            let Some(owner) = item.uid.as_deref() else {
+                return false;
+            };
+            if !port_proxy_uids.iter().any(|uid| uid.as_str() == owner) {
+                return false;
+            }
+            if owner == index {
+                return true;
+            }
+            let Some(option) = &item.option else {
+                return false;
+            };
+            [
+                option.merge.as_ref(),
+                option.script.as_ref(),
+                option.rules.as_ref(),
+                option.proxies.as_ref(),
+                option.groups.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|uid| uid.as_str() == index)
+        })
+    })
 }
 
 async fn handle_saved_profile_file(

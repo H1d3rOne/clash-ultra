@@ -336,6 +336,10 @@ async fn apply_port_proxies(
 
     remove_managed_port_proxy_sub_rules(config);
 
+    // 端口代理子规则会把代理组名改写为带端口前缀的形式。收集「带前缀名 -> 原始名」
+    // 的反向映射写入运行时配置，供规则页精确还原组名（避免前端用正则猜测剥离前缀）。
+    let mut proxy_display_names: HashMap<String, String> = HashMap::new();
+
     let mut next_listeners = Vec::new();
     for item in active_port_proxies.iter() {
         let Some(port) = item.port else { continue };
@@ -440,6 +444,20 @@ async fn apply_port_proxies(
                         &valid,
                     );
                     listener.insert("rule".into(), rule_name.as_str().into());
+
+                    // 记录该端口代理把哪些原始组名改成了带前缀名，反向映射供前端显示还原。
+                    // outbound 是「原始名 -> 带前缀名」，这里反转成「带前缀名 -> 原始名」。
+                    if let Some(ref_map) = effective_ref_map {
+                        for (original, prefixed) in &ref_map.outbound {
+                            proxy_display_names.insert(prefixed.clone(), original.clone());
+                        }
+                        for (original, prefixed) in &ref_map.rule_providers {
+                            proxy_display_names.insert(prefixed.clone(), original.clone());
+                        }
+                        for (original, prefixed) in &ref_map.sub_rules {
+                            proxy_display_names.insert(prefixed.clone(), original.clone());
+                        }
+                    }
                 }
             }
         }
@@ -473,6 +491,14 @@ async fn apply_port_proxies(
             !(managed_rule || managed_port || managed_name)
         });
         items.extend(next_listeners);
+    }
+
+    if !proxy_display_names.is_empty() {
+        let mut display_mapping = Mapping::new();
+        for (prefixed, original) in proxy_display_names {
+            display_mapping.insert(Value::String(prefixed.to_string()), Value::String(original.to_string()));
+        }
+        config.insert("x-ultra-proxy-display-names".into(), Value::Mapping(display_mapping));
     }
 
     Ok(())

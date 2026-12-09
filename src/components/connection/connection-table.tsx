@@ -297,6 +297,7 @@ const RowComponent = memo(
         {columns.map((column) => (
           <div
             key={column.field}
+            title={column.field === 'chains' ? snapshot.chainsText : undefined}
             style={{
               boxSizing: 'border-box',
               flex: `0 0 ${column.size}px`,

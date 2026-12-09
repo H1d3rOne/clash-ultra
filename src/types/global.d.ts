@@ -87,6 +87,8 @@ interface IConfigData {
   listeners?: IListenerItem[]
   'sub-rules'?: Record<string, string[]>
   'proxy-groups'?: IProxyGroupItem[]
+  /** 端口代理改写后的组名 -> 原始组名，供规则页还原显示 */
+  'x-ultra-proxy-display-names'?: Record<string, string>
 }
 
 interface IListenerItem {

@@ -1,5 +1,5 @@
 import { PlaylistAddRounded } from '@mui/icons-material'
-import { Box, Button } from '@mui/material'
+import { Box, Button, useTheme } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -14,14 +14,18 @@ import {
 } from '@/components/base'
 import { ScrollTopButton } from '@/components/layout/scroll-top-button'
 import { ProviderButton } from '@/components/rule/provider-button'
-import RuleItem from '@/components/rule/rule-item'
+import RuleTableRow, {
+  RULE_TABLE_ROW_HEIGHT,
+} from '@/components/rule/rule-table-row'
 import { DefaultRuleTemplateViewer } from '@/components/setting/mods/default-rule-template-viewer'
+import { useAllRules } from '@/hooks/use-all-rules'
 import { useVisibility } from '@/hooks/use-visibility'
-import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
+import { useAppRefreshers } from '@/providers/app-data-context'
 
 const RulesPage = () => {
   const { t } = useTranslation()
-  const { rules = [] } = useRulesData()
+  const theme = useTheme()
+  const allRules = useAllRules()
   const { refreshRules, refreshRuleProviders } = useAppRefreshers()
   const [match, setMatch] = useState(() => (_: string) => true)
   const virtuosoRef = useRef<VirtualListHandle>(null)
@@ -41,14 +45,8 @@ const RulesPage = () => {
   }, [refreshRules, refreshRuleProviders, pageVisible])
 
   const filteredRules = useMemo(() => {
-    const rulesWithLineNo = rules.map((item, index) => ({
-      ...item,
-      // UI-only derived data; keep app context/SWR data immutable
-      lineNo: index + 1,
-    }))
-
-    return rulesWithLineNo.filter((item) => match(item.payload ?? ''))
-  }, [rules, match])
+    return allRules.filter((item) => match(item.payload ?? ''))
+  }, [allRules, match])
 
   const handleScroll = useCallback((e: Event) => {
     setShowScrollTop((e.target as HTMLElement).scrollTop > 100)
@@ -57,6 +55,10 @@ const RulesPage = () => {
   const scrollToTop = () => {
     virtuosoRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  const borderColor = theme.palette.divider
+  const headerBackground = theme.palette.background.paper
+  const mainSourceLabel = t('rules.page.mainSource')
 
   return (
     <BasePage
@@ -80,8 +82,8 @@ const RulesPage = () => {
           </Button>
           <ProviderButton />
           <TooltipIcon
-            title="用于订阅不带规则时生成可用规则；规则集合为模板里的 RULE-SET 提供本地数据。"
-            aria-label="规则模板和规则集合说明"
+            title="显示所有正在使用订阅的规则，按订阅去重：同一订阅只显示一份。列依次为订阅、规则内容、代理策略。"
+            aria-label="规则来源说明"
             sx={{ opacity: 0.7, ml: -0.5, flexShrink: 0 }}
           />
         </Box>
@@ -102,13 +104,70 @@ const RulesPage = () => {
         <BaseSearchBox onSearch={(match) => setMatch(() => match)} />
       </Box>
 
-      {filteredRules && filteredRules.length > 0 ? (
+      {/* 表头：订阅 / 规则内容 / 代理策略 */}
+      <Box
+        sx={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 2,
+          display: 'flex',
+          borderBottom: `1px solid ${borderColor}`,
+          backgroundColor: headerBackground,
+        }}
+      >
+        <Box
+          sx={{
+            flex: '0 0 200px',
+            px: 1.5,
+            py: 1,
+            fontSize: 13,
+            fontWeight: 600,
+            color: 'text.secondary',
+            borderRight: `1px solid ${borderColor}`,
+          }}
+        >
+          {t('rules.page.columns.source')}
+        </Box>
+        <Box
+          sx={{
+            flex: 1,
+            px: 1.5,
+            py: 1,
+            fontSize: 13,
+            fontWeight: 600,
+            color: 'text.secondary',
+          }}
+        >
+          {t('rules.page.columns.content')}
+        </Box>
+        <Box
+          sx={{
+            flex: '0 0 200px',
+            px: 1.5,
+            py: 1,
+            fontSize: 13,
+            fontWeight: 600,
+            color: 'text.secondary',
+            borderLeft: `1px solid ${borderColor}`,
+          }}
+        >
+          {t('rules.page.columns.proxyPolicy')}
+        </Box>
+      </Box>
+
+      {filteredRules.length > 0 ? (
         <>
           <VirtualList
             ref={virtuosoRef}
             count={filteredRules.length}
-            estimateSize={40}
-            renderItem={(i) => <RuleItem value={filteredRules[i]} />}
+            estimateSize={RULE_TABLE_ROW_HEIGHT}
+            renderItem={(i) => (
+              <RuleTableRow
+                value={filteredRules[i]}
+                mainSourceLabel={mainSourceLabel}
+                borderColor={borderColor}
+              />
+            )}
             style={{ flex: 1 }}
             onScroll={handleScroll}
           />

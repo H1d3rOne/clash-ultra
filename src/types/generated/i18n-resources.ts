@@ -564,10 +564,16 @@ export interface TranslationResources {
         }
       }
       page: {
+        columns: {
+          content: string
+          proxyPolicy: string
+          source: string
+        }
         defaultRuleTemplate: {
           title: string
           trigger: string
         }
+        mainSource: string
         provider: {
           actions: {
             update: string
