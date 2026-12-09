@@ -175,9 +175,13 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     }
     control.allowed.store(true, Ordering::Release);
     let controls = client.list_all_tools().await?;
-    assert_eq!(controls.len(), 16);
+    assert_eq!(controls.len(), 17);
     assert!(controls.iter().any(|t| t.name == "set_profile_preset"));
     for (name, args) in [
+        (
+            "rebind_disabled_port",
+            json!({"scope":{"profileUid":"R"},"targetProfileUid":"T","revision":"r","resetPortOverrides":true}),
+        ),
         ("select_node", json!({"group":"." ,"node":"n"})),
         ("set_mode", json!({"mode":"invalid"})),
         ("switch_profile", json!({"uid":"../x"})),
@@ -227,7 +231,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     control.allowed.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 19);
+    assert_eq!(client.list_all_tools().await?.len(), 20);
     control.tests.store(false, Ordering::Release);
     assert!(
         client

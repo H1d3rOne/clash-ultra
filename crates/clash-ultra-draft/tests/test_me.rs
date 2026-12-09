@@ -28,6 +28,32 @@ mod tests {
     }
 
     #[test]
+    fn clean_modify_rejects_pending_and_concurrent_drafts() {
+        block_on_ready(async {
+            let draft = Draft::new(1usize);
+            draft.edit_draft(|n| *n = 2);
+            let result = draft.with_clean_data_modify(|_| async { Ok((3, ())) }).await;
+            assert!(result.is_err());
+            draft.discard();
+            let result = draft
+                .with_clean_data_modify(|_| async {
+                    draft.edit_draft(|n| *n = 4);
+                    Ok((3, ()))
+                })
+                .await;
+            assert!(result.is_err());
+            assert_eq!(**draft.latest_arc(), 4);
+            assert_eq!(**draft.data_arc(), 1);
+            draft.apply();
+            draft
+                .with_clean_data_modify(|n| async move { Ok((n + 1, ())) })
+                .await
+                .unwrap();
+            assert_eq!(**draft.data_arc(), 5);
+        });
+    }
+
+    #[test]
     fn test_draft_basic_flow() {
         let draft = Draft::new(verge(true, false));
 

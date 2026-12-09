@@ -34,6 +34,7 @@ pub(super) enum Op {
     Ports,
     Explain,
     Preview,
+    RebindDisabled,
     Presets,
     SetPreset,
     Groups,
@@ -45,10 +46,11 @@ pub(super) enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Ports,
         Self::Explain,
         Self::Preview,
+        Self::RebindDisabled,
         Self::Presets,
         Self::SetPreset,
         Self::Groups,
@@ -62,6 +64,7 @@ impl Op {
         match self {
             Self::Ports => "list_port_proxies",
             Self::Explain => "explain_port_route",
+            Self::RebindDisabled => "rebind_disabled_port",
             Self::Preview => "preview_port_rebind",
             Self::Presets => "list_profile_presets",
             Self::SetPreset => "set_profile_preset",
@@ -75,7 +78,7 @@ impl Op {
     }
     pub fn access(self) -> Access {
         match self {
-            Self::Select | Self::SetPreset => Access::Control,
+            Self::Select | Self::SetPreset | Self::RebindDisabled => Access::Control,
             Self::Test | Self::Job | Self::Cancel => Access::Test,
             _ => Access::Read,
         }
@@ -85,6 +88,7 @@ impl Op {
             Self::Presets => (&["profileUid"], &["groupId", "offset", "limit"]),
             Self::SetPreset => (&["profileUid", "groupId", "nodeId", "revision"], &[]),
             Self::Explain => (&["scope", "domain"], &[]),
+            Self::RebindDisabled => (&["scope", "targetProfileUid", "revision", "resetPortOverrides"], &[]),
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
             Self::Groups => (&["scope"], &["offset", "limit"]),
@@ -100,12 +104,13 @@ impl Op {
         let mut props = JsonObject::new();
         for &k in required.iter().chain(optional) {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
-            let scope_required = if matches!(self, Self::Explain | Self::Preview) {
+            let scope_required = if matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled) {
                 vec!["profileUid", "portId"]
             } else {
                 vec!["profileUid"]
             };
             props.insert(k.into(),match k {
+                "resetPortOverrides"=>json!({"type":"boolean","description":"Confirm clearing port-specific references to the previous subscription"}),
                 "domain"=>json!({"type":"string","minLength":1,"maxLength":253,"description":"ASCII DNS hostname, not a URL or IP address"}),
                 "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
                 "offset"=>json!({"type":"integer","minimum":0}), "limit"=>json!({"type":"integer","minimum":1,"maximum":100}),
@@ -118,6 +123,9 @@ impl Op {
             Self::Presets => "List offline manual groups, or their explicit members, for one inactive profile.",
             Self::SetPreset => {
                 "Save a selection for an inactive profile without activating it or changing any live selector."
+            }
+            Self::RebindDisabled => {
+                "Save a previewed binding for a disabled port only, without restarting listeners or activating a subscription."
             }
             Self::Preview => "Preview subscription rebinding impact without changing configuration.",
             Self::Explain => {
@@ -154,10 +162,12 @@ impl Op {
                     && match k.as_str() {
                         "scope" => v.as_object().is_some_and(|s| {
                             s.contains_key("profileUid")
-                                && (!matches!(self, Self::Explain | Self::Preview) || s.contains_key("portId"))
+                                && (!matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled)
+                                    || s.contains_key("portId"))
                                 && s.iter()
                                     .all(|(k, v)| matches!(k.as_str(), "profileUid" | "portId") && id(v))
                         }),
+                        "resetPortOverrides" => v.is_boolean(),
                         "domain" => v.as_str().is_some_and(ports::valid_domain),
                         "targetProfileUid" | "profileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
@@ -188,7 +198,7 @@ impl Op {
         if matches!(self, Self::Job | Self::Cancel) {
             return jobs::inspect(args, self == Self::Cancel);
         }
-        let _reload_guard = if matches!(self, Self::Select | Self::SetPreset) {
+        let _reload_guard = if matches!(self, Self::Select | Self::SetPreset | Self::RebindDisabled) {
             Some(
                 crate::core::CoreManager::global()
                     .try_hold_config_update()
@@ -210,9 +220,12 @@ impl Op {
         let uid = args["scope"]["profileUid"].as_str().ok_or("Missing scope")?;
         let port = args["scope"]["portId"].as_str();
         let profiles = Config::profiles().await.data_arc();
-        if matches!(self, Self::Explain | Self::Preview) {
+        if matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled) {
             let id = port.ok_or("Missing portId")?;
             let entry = ports::bound_port(&app, uid, id)?;
+            if self == Self::RebindDisabled {
+                return ports::rebind_disabled(uid, id, args).await;
+            }
             if self == Self::Preview {
                 return ports::preview(
                     &app,

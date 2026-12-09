@@ -1,6 +1,6 @@
-//! Offline diagnostics. Do not fetch a profile, resolve a domain, or change a listener.
-use super::{label, safe_id};
-use crate::config::{IProfiles, IVerge, IVergePortProxy, runtime::IRuntime};
+//! Offline port operations. Never fetch a profile, resolve a domain, or change a live listener.
+use super::{label, opaque, safe_id};
+use crate::config::{Config, IProfiles, IVerge, IVergePortProxy, runtime::IRuntime};
 use serde_json::{Value, json};
 use serde_yaml_ng::Value as Yaml;
 
@@ -36,16 +36,27 @@ pub(super) fn preview(
     p: &IVergePortProxy,
     target: &str,
 ) -> Result<Value, &'static str> {
-    if !profiles
-        .get_item(target)
-        .is_ok_and(|t| matches!(t.itype.as_deref(), Some("remote" | "local")))
-    {
-        return Err("Unknown target subscription");
+    let mut matching = profiles
+        .items
+        .iter()
+        .flatten()
+        .filter(|p| p.uid.as_deref() == Some(target));
+    let profile = matching.next().ok_or("Unknown target subscription")?;
+    if matching.next().is_some() || !matches!(profile.itype.as_deref(), Some("remote" | "local")) {
+        return Err("Invalid or ambiguous target subscription");
     }
     let changes = p.subscription_uid.as_deref() != Some(target);
     let enabled = app.enabled_profile_uids.iter().flatten().any(|u| u == target);
+    let revision = opaque((
+        "rebind-v1",
+        serde_json::to_vec(p).map_err(|_| "Port unavailable")?,
+        target,
+        &profile.name,
+        &profile.itype,
+        enabled,
+    ));
     Ok(
-        json!({"portId":p.id,"fromProfileUid":p.subscription_uid,"targetProfileUid":target,"bindingChanges":changes,
+        json!({"revision":revision,"requiresOverrideReset":changes && has_overrides(p),"portId":p.id,"fromProfileUid":p.subscription_uid,"targetProfileUid":target,"bindingChanges":changes,
         "targetSubscriptionEnabled":enabled,"portEnabled":p.enabled.unwrap_or(true),
         "review":{"savedGroupSelections":if changes {p.selected.as_ref().map_or(0,Vec::len)} else {0},
         "preferredGroup":changes && p.node_group.as_deref().is_some_and(|s|!s.is_empty()),
@@ -53,6 +64,91 @@ pub(super) fn preview(
         "chainNodes":if changes {p.chain.as_ref().and_then(|c|c.nodes.as_ref()).map_or(0,Vec::len)} else {0}},
         "applied":false}),
     )
+}
+
+fn has_overrides(p: &IVergePortProxy) -> bool {
+    p.selected.as_ref().is_some_and(|s| !s.is_empty())
+        || p.node_group.as_deref().is_some_and(|s| !s.is_empty())
+        || p.proxy.as_deref().is_some_and(|s| !s.is_empty())
+        || p.chain.is_some()
+        || p.subscription_uids.as_ref().is_some_and(|s| !s.is_empty())
+}
+
+fn apply_binding(
+    app: &mut IVerge,
+    profiles: &IProfiles,
+    rt: &IRuntime,
+    uid: &str,
+    id: &str,
+    args: &Value,
+) -> Result<(), &'static str> {
+    let target = args["targetProfileUid"].as_str().ok_or("Missing target")?;
+    let p = bound_port(app, uid, id)?;
+    let config = rt.config.as_ref().ok_or("No generated configuration")?;
+    if p.enabled != Some(false)
+        || rt.port_listeners.contains_key(id)
+        || config
+            .get("listeners")
+            .and_then(Yaml::as_sequence)
+            .iter()
+            .flat_map(|x| x.iter())
+            .any(|l| {
+                p.port
+                    .is_some_and(|port| l.get("port").and_then(Yaml::as_u64) == Some(port.into()))
+            })
+    {
+        return Err("Only a disabled port without a generated listener can be rebound");
+    }
+    let view = preview(app, profiles, p, target)?;
+    if args["revision"] != view["revision"] {
+        return Err("Stale port preview");
+    }
+    if uid == target {
+        return Err("Port already bound to target");
+    }
+    if has_overrides(p) && args["resetPortOverrides"] != true {
+        return Err("Confirm reset of port overrides or leave the binding unchanged");
+    }
+    let profile = profiles.get_item(target).map_err(|_| "Unknown target subscription")?;
+    let entry = app
+        .port_proxies
+        .iter_mut()
+        .flatten()
+        .find(|p| p.id.as_deref() == Some(id))
+        .ok_or("Unknown port")?;
+    entry.subscription_uid = Some(target.into());
+    entry.subscription_name = profile.name.clone();
+    entry.subscription_uids = None;
+    entry.node_group = None;
+    entry.proxy = None;
+    entry.selected = None;
+    entry.chain = None;
+    Ok(())
+}
+
+pub(super) async fn rebind_disabled(uid: &str, id: &str, args: &Value) -> Result<Value, &'static str> {
+    let config = Config::app_config().await;
+    config
+        .with_clean_data_modify(|mut app| async move {
+            let profiles = Config::profiles().await.data_arc();
+            let rt = Config::runtime().await.data_arc();
+            let outcome = apply_binding(&mut app, &profiles, &rt, uid, id, args);
+            // Keep failed transactions out of committed state.
+            outcome.map_err(anyhow::Error::msg)?;
+            Ok((app, ()))
+        })
+        .await
+        .map_err(|e| match e.downcast_ref::<&'static str>() {
+            Some(message) => *message,
+            None => "Settings changed or busy; preview again",
+        })?;
+    config
+        .data_arc()
+        .save_file()
+        .await
+        .map_err(|_| "Binding changed in memory but not saved")?;
+    crate::core::handle::Handle::refresh_verge();
+    Ok(json!({"portId":id,"profileUid":args["targetProfileUid"],"saved":true,"appliedToCore":false}))
 }
 
 pub(super) fn explain(rt: &IRuntime, p: &IVergePortProxy, domain: &str) -> Result<Value, &'static str> {
@@ -192,6 +288,49 @@ mod tests {
         );
         rt.config.as_mut().unwrap()["listeners"][1]["proxy"] = Yaml::from("Alt");
         assert!(explain(&rt, &p, "a.local").is_err());
+    }
+
+    #[test]
+    fn disabled_rebind_requires_fresh_preview_preserves_sibling_and_refuses_live_ports() {
+        let profiles: IProfiles = serde_json::from_value(
+            json!({"items":[{"uid":"R1","type":"remote"},{"uid":"L2","name":"local","type":"local"}]}),
+        )
+        .unwrap();
+        let mut app:IVerge=serde_json::from_value(json!({"enable_system_proxy":true,"port_proxies":[
+            {"id":"a","port":3140,"enabled":false,"routeMode":"direct","subscriptionUid":"R1","chain":{"nodes":["private"]}},
+            {"id":"b","enabled":false,"subscriptionUid":"R1","selected":[{"name":"Pick","now":"Node"}]}
+        ]})).unwrap();
+        let sibling = serde_json::to_value(&app.port_proxies.as_ref().unwrap()[1]).unwrap();
+        let mut rt = IRuntime {
+            config: Some(Mapping::new()),
+            ..Default::default()
+        };
+        let preview_for = |app: &IVerge| preview(app, &profiles, bound_port(app, "R1", "a").unwrap(), "L2").unwrap();
+        let mut args =
+            json!({"targetProfileUid":"L2","revision":preview_for(&app)["revision"],"resetPortOverrides":false});
+        assert!(apply_binding(&mut app, &profiles, &rt, "R1", "a", &args).is_err());
+        app.port_proxies.as_mut().unwrap()[0].name = Some("changed".into());
+        args["resetPortOverrides"] = true.into();
+        assert!(apply_binding(&mut app, &profiles, &rt, "R1", "a", &args).is_err());
+        app.port_proxies.as_mut().unwrap()[0].enabled = Some(true);
+        args["revision"] = preview_for(&app)["revision"].clone();
+        assert!(apply_binding(&mut app, &profiles, &rt, "R1", "a", &args).is_err());
+        app.port_proxies.as_mut().unwrap()[0].enabled = Some(false);
+        args["revision"] = preview_for(&app)["revision"].clone();
+        rt.config = Some(serde_yaml_ng::from_str("listeners: [{name: other, port: 3140}]").unwrap());
+        assert!(apply_binding(&mut app, &profiles, &rt, "R1", "a", &args).is_err());
+        rt.config = Some(Mapping::new());
+        apply_binding(&mut app, &profiles, &rt, "R1", "a", &args).unwrap();
+        let roundtrip: IVerge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&app).unwrap()).unwrap();
+        let rebound = bound_port(&roundtrip, "L2", "a").unwrap();
+        assert_eq!(rebound.enabled, Some(false));
+        assert_eq!(rebound.route_mode.as_deref(), Some("direct"));
+        assert!(!has_overrides(rebound));
+        assert_eq!(roundtrip.enable_system_proxy, Some(true));
+        assert_eq!(
+            serde_json::to_value(&roundtrip.port_proxies.as_ref().unwrap()[1]).unwrap(),
+            sibling
+        );
     }
 
     #[test]

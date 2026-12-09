@@ -101,14 +101,35 @@ impl<T: Clone> Draft<T> {
         F: FnOnce(T) -> Fut + Send,
         Fut: std::future::Future<Output = Result<(T, R), anyhow::Error>> + Send,
     {
+        self.modify_committed(f, false).await
+    }
+
+    /// Reject changes when a pending draft could subsequently overwrite this commit.
+    pub async fn with_clean_data_modify<F, Fut, R>(&self, f: F) -> Result<R, anyhow::Error>
+    where
+        T: Send + Sync + 'static,
+        F: FnOnce(T) -> Fut + Send,
+        Fut: std::future::Future<Output = Result<(T, R), anyhow::Error>> + Send,
+    {
+        self.modify_committed(f, true).await
+    }
+
+    async fn modify_committed<F, Fut, R>(&self, f: F, require_clean: bool) -> Result<R, anyhow::Error>
+    where
+        T: Send + Sync + 'static,
+        F: FnOnce(T) -> Fut + Send,
+        Fut: std::future::Future<Output = Result<(T, R), anyhow::Error>> + Send,
+    {
         let _permit = self.acquire_data_modify_permit().await;
         let (local, original_arc) = {
             let guard = self.inner.data.lock();
+            anyhow::ensure!(!require_clean || guard.1.is_none(), "Uncommitted draft");
             let arc = Arc::clone(&guard.0);
             ((**arc).clone(), arc)
         };
         let (new_local, res) = f(local).await?;
         let mut guard = self.inner.data.lock();
+        anyhow::ensure!(!require_clean || guard.1.is_none(), "Uncommitted draft");
         if !Arc::ptr_eq(&guard.0, &original_arc) {
             return Err(anyhow::anyhow!(
                 "Optimistic lock failed: Committed data has changed during async operation"

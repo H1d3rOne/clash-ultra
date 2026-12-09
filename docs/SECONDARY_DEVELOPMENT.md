@@ -2438,7 +2438,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 | P1：有限写入 | `switch_profile`、`set_mode`、`select_node` | 仅 `control`。切换订阅走 `cmd::patch_profiles_config_by_profile_index(uid)` 并处理 `ValidationOutcome`（含 Busy）；`view_profile` 是打开文件，不是切换。模式限制为枚举，调用 `patch_clash_mode` 后回读；选节点须校验组成员并同步托盘/UI。 |
 | P2：单独评审 | 导入订阅、编辑规则或组、重启、删除、还原备份、TUN | 按工具评审网络请求、持久化、系统权限及回滚；破坏性操作需用户在本机确认。先实现有明确 Schema 的窄工具，不提供任意 `patch_clash_config` 转发。Resources 和客户端配置生成不阻塞 P0。 |
 
-在设置 → MCP 打开「允许控制」后，所有持令牌的客户端重新执行 `tools/list` 可看到 16 个工具（不另开节点测试；缓存列表的客户端可重连）。撤销后恢复 11 个；直接调用缓存的写工具也会被拒绝。控制工具不接收 URL、文件路径或任意配置补丁。
+在设置 → MCP 打开「允许控制」后，所有持令牌的客户端重新执行 `tools/list` 可看到 17 个工具（不另开节点测试；缓存列表的客户端可重连）。撤销后恢复 11 个；直接调用缓存的写工具也会被拒绝。控制工具不接收 URL、文件路径或任意配置补丁。
 
 | 工具 | `arguments` 示例 | 成功条件 |
 |---|---|---|
@@ -2478,7 +2478,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ### 已实现：按端口和订阅操作节点
 
-MCP 默认关闭。开启后只读有 11 个工具；另开「允许节点延迟测试」为 14 个，另开「允许控制」为 16 个，两者都开为 19 个。客户端在权限变化后重新执行 `tools/list`。
+MCP 默认关闭。开启后只读有 11 个工具；另开「允许节点延迟测试」为 14 个，另开「允许控制」为 17 个，两者都开为 20 个。客户端在权限变化后重新执行 `tools/list`。
 
 | 权限 | 调用顺序及返回值 |
 |---|---|
@@ -2515,3 +2515,7 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" \
 ### 节点结果排序
 
 `list_group_nodes` 默认保持内核成员顺序。按名称或延迟排序时可传 `sortOrder: "asc" | "desc"`，默认升序；降序时无有效延迟的节点也始终排最后。排序先于分页，不触发测试、不写节点页偏好、不切换节点。未指定排序字段或使用 `sortBy: "default"` 时不接受 `sortOrder`。
+
+### 将停用端口换绑到另一个订阅
+
+先运行 `preview_port_rebind(scope,targetProfileUid)`，查看目标订阅启用状态、原端口选择与出口引用，并取得本次预览的 `revision`。打开控制权限后，调用 `rebind_disabled_port(scope,targetProfileUid,revision,resetPortOverrides)`。若存在旧组、节点、链式配置或旧版订阅列表，必须显式传 `resetPortOverrides:true` 才会清除这些端口级引用；不清理源订阅本身。仅支持明确停用、且已生成配置中无对应 listener 的端口。端口、目标或预览状态变化需要重新预览。返回 `saved:true,appliedToCore:false` 表示只保存配置；不启用目标订阅、不启动监听、不改系统代理/TUN、不重载。启用中的端口只可预览，不隐式中断连接。
