@@ -328,11 +328,6 @@ async fn apply_port_proxies(
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let current_profile_uid = profiles_arc.get_current().cloned();
-    let fallback_selected_map = current_profile_uid
-        .as_deref()
-        .and_then(|uid| profiles_arc.get_item(uid).ok())
-        .map(|item| selected_entries_to_map(item.selected.as_deref()))
-        .unwrap_or_default();
     let runtime_rule_config = config.clone();
     let profile_config_map = read_port_proxy_subscription_configs(&active_port_proxies).await?;
     let proxy_name_map = merge_port_proxy_subscription_items(config, &profile_config_map).await?;
@@ -424,12 +419,8 @@ async fn apply_port_proxies(
                 // 绑定订阅预设的 select 组选择（原始组名/节点名）。
                 // 未绑定端口代理时在节点页预设的节点存于 profile.selected，
                 // 这里作为端口代理没有独立选择时的兜底，兼容旧的 current 订阅选择。
-                let subscription_selected_map = subscription_item
-                    .and_then(|profile| {
-                        let map = selected_entries_to_map(profile.selected.as_deref());
-                        (!map.is_empty()).then_some(map)
-                    })
-                    .unwrap_or_else(|| fallback_selected_map.clone());
+                let subscription_selected_map =
+                    selected_entries_to_map(subscription_item.and_then(|profile| profile.selected.as_deref()));
                 merge_port_scoped_proxy_groups(
                     config,
                     source,
@@ -1004,13 +995,7 @@ fn rule_target_index(rule_type: &str) -> Option<usize> {
 }
 
 async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) -> Result<PortProxyProfileConfigMap> {
-    let app_config = Config::app_config().await;
-    let app_config_arc = app_config.latest_arc();
-    let default_rule_template = app_config_arc.default_rule_template.clone();
-    let default_rule_template_extra_rules = app_config_arc.default_rule_template_extra_rules.clone();
-    drop(app_config_arc);
-    drop(app_config);
-
+    let app = Config::app_config().await.latest_arc();
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
     let current_profile_uid = profiles_arc.get_current().map(String::as_str);
@@ -1032,33 +1017,39 @@ async fn read_port_proxy_subscription_configs(port_proxies: &[IVergePortProxy]) 
             continue;
         };
 
-        let mut mapping = read_profile_mapping(item)
+        let mapping = load_subscription_mapping(&app, &profiles_arc, item)
             .await
             .with_context(|| format!("failed to read port proxy subscription profile {uid}"))?;
-        // Decide from the subscription, never from rules added by its enhancement layer.
-        let uses_template = mapping
-            .get("rules")
-            .and_then(Value::as_sequence)
-            .is_none_or(Vec::is_empty)
-            || crate::utils::subscription::is_placeholder_single_group_profile(&mapping);
-        mapping = apply_profile_seq_item(&profiles_arc, item.current_proxies(), mapping, "proxies").await;
-        ensure_default_rule_template_with_template(
-            &mut mapping,
-            default_rule_template.as_deref(),
-            default_rule_template_extra_rules.as_deref(),
-        );
-        if let Some(seq) = read_profile_seq(&profiles_arc, item.current_rules()).await {
-            mapping = if uses_template {
-                enhance::seq::use_rule_seq(seq, mapping)
-            } else {
-                enhance::seq::use_seq(seq, mapping, "rules")
-            };
-        }
-        mapping = apply_profile_seq_item(&profiles_arc, item.current_groups(), mapping, "proxy-groups").await;
         profile_config_map.insert(uid.into(), mapping);
     }
 
     Ok(profile_config_map)
+}
+
+/// Effective local profile before adding runtime/port namespaces. No network or core I/O.
+pub(crate) async fn load_subscription_mapping(app: &IVerge, profiles: &IProfiles, item: &PrfItem) -> Result<Mapping> {
+    let mut mapping = read_profile_mapping(item).await?;
+    // Decide from the subscription, never from rules added by its enhancement layer.
+    let uses_template = mapping
+        .get("rules")
+        .and_then(Value::as_sequence)
+        .is_none_or(Vec::is_empty)
+        || crate::utils::subscription::is_placeholder_single_group_profile(&mapping);
+    mapping = apply_profile_seq_item(profiles, item.current_proxies(), mapping, "proxies").await;
+    ensure_default_rule_template_with_template(
+        &mut mapping,
+        app.default_rule_template.as_deref(),
+        app.default_rule_template_extra_rules.as_deref(),
+    );
+    if let Some(seq) = read_profile_seq(profiles, item.current_rules()).await {
+        mapping = if uses_template {
+            enhance::seq::use_rule_seq(seq, mapping)
+        } else {
+            enhance::seq::use_seq(seq, mapping, "rules")
+        };
+    }
+    mapping = apply_profile_seq_item(profiles, item.current_groups(), mapping, "proxy-groups").await;
+    Ok(mapping)
 }
 
 async fn merge_port_proxy_subscription_items(

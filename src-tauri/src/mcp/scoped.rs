@@ -20,6 +20,7 @@ use tauri_plugin_mihomo::models::{Proxies, Proxy, ProxyType};
 
 pub(super) mod jobs;
 mod ports;
+mod presets;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Access {
@@ -33,6 +34,8 @@ pub(super) enum Op {
     Ports,
     Explain,
     Preview,
+    Presets,
+    SetPreset,
     Groups,
     Nodes,
     Test,
@@ -42,10 +45,12 @@ pub(super) enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Ports,
         Self::Explain,
         Self::Preview,
+        Self::Presets,
+        Self::SetPreset,
         Self::Groups,
         Self::Nodes,
         Self::Test,
@@ -58,6 +63,8 @@ impl Op {
             Self::Ports => "list_port_proxies",
             Self::Explain => "explain_port_route",
             Self::Preview => "preview_port_rebind",
+            Self::Presets => "list_profile_presets",
+            Self::SetPreset => "set_profile_preset",
             Self::Groups => "list_proxy_groups",
             Self::Nodes => "list_group_nodes",
             Self::Test => "test_group_nodes",
@@ -68,13 +75,15 @@ impl Op {
     }
     pub fn access(self) -> Access {
         match self {
-            Self::Select => Access::Control,
+            Self::Select | Self::SetPreset => Access::Control,
             Self::Test | Self::Job | Self::Cancel => Access::Test,
             _ => Access::Read,
         }
     }
     fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
+            Self::Presets => (&["profileUid"], &["groupId", "offset", "limit"]),
+            Self::SetPreset => (&["profileUid", "groupId", "nodeId", "revision"], &[]),
             Self::Explain => (&["scope", "domain"], &[]),
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
@@ -105,6 +114,10 @@ impl Op {
                 _=>id });
         }
         let desc = match self {
+            Self::Presets => "List offline manual groups, or their explicit members, for one inactive profile.",
+            Self::SetPreset => {
+                "Save a selection for an inactive profile without activating it or changing any live selector."
+            }
             Self::Preview => "Preview subscription rebinding impact without changing configuration.",
             Self::Explain => {
                 "Explain the generated port route offline; unsupported earlier rules produce an indeterminate result."
@@ -145,7 +158,7 @@ impl Op {
                                     .all(|(k, v)| matches!(k.as_str(), "profileUid" | "portId") && id(v))
                         }),
                         "domain" => v.as_str().is_some_and(ports::valid_domain),
-                        "targetProfileUid" => v.as_str().is_some_and(safe_id),
+                        "targetProfileUid" | "profileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
                         "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
                         "sortBy" => matches!(v.as_str(), Some("default" | "name" | "latency")),
@@ -170,7 +183,7 @@ impl Op {
         if matches!(self, Self::Job | Self::Cancel) {
             return jobs::inspect(args, self == Self::Cancel);
         }
-        let _reload_guard = if self == Self::Select {
+        let _reload_guard = if matches!(self, Self::Select | Self::SetPreset) {
             Some(
                 crate::core::CoreManager::global()
                     .try_hold_config_update()
@@ -185,6 +198,9 @@ impl Op {
                 let id=p.id.as_deref().filter(|s|safe_id(s))?;
                 Some(json!({"portId":id,"name":label(p.name.as_deref().unwrap_or("")),"port":p.port,"configuredEnabled":p.enabled.unwrap_or(true),"profileUid":p.subscription_uid.as_deref().filter(|s|safe_id(s)),"routeMode":match p.route_mode.as_deref(){Some("global")=>"global",Some("direct")=>"direct",_=>"rule"}}))
             })));
+        }
+        if matches!(self, Self::Presets | Self::SetPreset) {
+            return presets::run(self == Self::SetPreset, args, &app).await;
         }
         let uid = args["scope"]["profileUid"].as_str().ok_or("Missing scope")?;
         let port = args["scope"]["portId"].as_str();
