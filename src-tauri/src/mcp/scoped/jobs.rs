@@ -45,11 +45,24 @@ pub(in crate::mcp) fn clear() {
         job.worker.abort();
     }
 }
-pub(super) fn start(revision: String, nodes: Vec<(String, String)>, generation: String) -> Result<Value, &'static str> {
+pub(super) fn start(
+    revision: String,
+    nodes: Vec<(String, String)>,
+    generation: String,
+    uid: String,
+    port: Option<String>,
+) -> Result<Value, &'static str> {
     start_with(revision, nodes, move |name| {
         let generation = generation.clone();
+        let uid = uid.clone();
+        let port = port.clone();
         async move {
             if !auth::tests_allowed().await || Config::runtime().await.data_arc().generation.as_str() != generation {
+                return (None, "stale");
+            }
+            let app = Config::app_config().await.data_arc();
+            let profiles = Config::profiles().await.data_arc();
+            if super::scope_selection(&app, &profiles, &uid, port.as_deref()).is_err() {
                 return (None, "stale");
             }
             let result = tokio::time::timeout(Duration::from_secs(5), async {

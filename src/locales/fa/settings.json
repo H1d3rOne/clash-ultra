@@ -4,7 +4,7 @@
     "control": "Allow control",
     "tests": "Allow node latency tests",
     "testsHint": "Clients with the token may send requests through selected nodes to a fixed test endpoint.",
-    "controlHint": "All clients with the token can switch nodes, profiles and routing modes.",
+    "controlHint": "Token holders can switch nodes, profiles and routing modes, and change port bindings, rules and sort preferences. Reloading the configuration may interrupt connections.",
     "credentials": "Access token",
     "copy": "Copy token",
     "rotate": "Rotate token",

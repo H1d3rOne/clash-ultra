@@ -406,7 +406,13 @@ impl Op {
             if nodes.iter().any(|(_, n)| matches!(n.as_str(), "." | "..")) {
                 return Err("Unsupported node name");
             }
-            return jobs::start(revision, nodes, runtime.generation.to_string());
+            return jobs::start(
+                revision,
+                nodes,
+                runtime.generation.to_string(),
+                uid.to_owned(),
+                port.map(str::to_owned),
+            );
         }
         if !selectable(group) {
             return Err("Only manual selectors support saved selection");
@@ -496,7 +502,11 @@ fn scope_selection<'a>(
     if !matches!(profile.itype.as_deref(), Some("remote" | "local")) {
         return Err("Not a main profile");
     }
+    let subscription_enabled = app.enabled_profile_uids.iter().flatten().any(|u| u == uid);
     if let Some(id) = port {
+        if !subscription_enabled {
+            return Err("Port subscription disabled");
+        }
         let mut entries = app
             .port_proxies
             .iter()
@@ -511,11 +521,12 @@ fn scope_selection<'a>(
         if profiles.current.as_deref() != Some(uid) {
             return Err("Profile not active; provide its portId if bound");
         }
-        if app
-            .port_proxies
-            .iter()
-            .flatten()
-            .any(|p| p.enabled.unwrap_or(true) && p.subscription_uid.as_deref() == Some(uid))
+        if subscription_enabled
+            && app
+                .port_proxies
+                .iter()
+                .flatten()
+                .any(|p| p.enabled.unwrap_or(true) && p.subscription_uid.as_deref() == Some(uid))
         {
             return Err("Provide portId for a port-bound profile");
         }
@@ -531,6 +542,10 @@ fn store(entries: &mut Option<Vec<PrfSelected>>, g: &str, n: &str) {
     });
 }
 fn store_port_selection(cfg: &mut IVerge, uid: &str, id: &str, group: &str, node: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        cfg.enabled_profile_uids.iter().flatten().any(|u| u == uid),
+        "Port subscription disabled"
+    );
     let mut entries = cfg
         .port_proxies
         .iter_mut()
@@ -609,7 +624,9 @@ mod tests {
     }
     #[test]
     fn port_selection_is_local_and_rebinding_is_rejected() {
+        let profiles: IProfiles = serde_yaml_ng::from_str("current: R1\nitems: [{uid: R1, type: local}]").unwrap();
         let mut cfg = IVerge {
+            enabled_profile_uids: Some(vec!["R1".into()]),
             port_proxies: Some(
                 ["A", "B"]
                     .map(|id| IVergePortProxy {
@@ -627,5 +644,11 @@ mod tests {
         let ports = cfg.port_proxies.as_ref().unwrap();
         assert_eq!(ports[0].selected.as_ref().unwrap()[0].now.as_deref(), Some("first"));
         assert_eq!(ports[1].selected.as_ref().unwrap()[0].now.as_deref(), Some("second"));
+        assert!(scope_selection(&cfg, &profiles, "R1", Some("A")).is_ok());
+        assert!(scope_selection(&cfg, &profiles, "R1", None).is_err());
+        cfg.enabled_profile_uids = None;
+        assert!(scope_selection(&cfg, &profiles, "R1", Some("A")).is_err());
+        assert!(scope_selection(&cfg, &profiles, "R1", None).is_ok());
+        assert!(store_port_selection(&mut cfg, "R1", "A", "Pick", "second").is_err());
     }
 }
