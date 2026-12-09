@@ -2,7 +2,7 @@ use super::{IClashTemp, IProfiles, IVerge, IVergePortProxy, PrfItem, PrfSelected
 use crate::{
     config::{
         profiles_append_item_safe,
-        runtime::{GroupOwners, IRuntime},
+        runtime::{GroupOwners, IRuntime, InheritedSelections},
     },
     constants::{files, timing},
     core::{CoreManager, handle, service, tray, validate::CoreConfigValidator},
@@ -202,7 +202,7 @@ impl Config {
         } = enhance::enhance().await?;
 
         // 把当前订阅保存的节点选择静态写回顶层 select 组的 now，
-        // 保证系统代理 / 虚拟网卡代理在重启、强制重载配置后仍保持用户之前的选择。
+        // 此字段用于配置展示，不代表内核已应用选择。
         restore_current_profile_selected_now(&mut config).await;
 
         let verge = Self::app_config().await.latest_arc();
@@ -212,12 +212,14 @@ impl Config {
                 group_owners.insert(group, (uid.clone(), None));
             }
         }
+        let mut inherited = InheritedSelections::new();
         let mut port_listeners = HashMap::new();
         apply_port_proxies(
             &mut config,
             verge.port_proxies.as_deref(),
             verge.enabled_profile_uids.as_deref(),
             &mut group_owners,
+            &mut inherited,
             &mut port_listeners,
         )
         .await?;
@@ -227,6 +229,7 @@ impl Config {
             *d = IRuntime {
                 config: Some(config),
                 group_owners,
+                inherited,
                 port_listeners,
                 generation: nanoid::nanoid!().into(),
                 exists_keys,
@@ -302,6 +305,7 @@ async fn apply_port_proxies(
     port_proxies: Option<&[IVergePortProxy]>,
     enabled_profile_uids: Option<&[String]>,
     owners: &mut GroupOwners,
+    inherited: &mut InheritedSelections,
     port_listeners: &mut HashMap<String, (String, Mapping)>,
 ) -> Result<()> {
     let Some(port_proxies) = port_proxies else {
@@ -431,6 +435,7 @@ async fn apply_port_proxies(
                     &subscription_selected_map,
                     &mut valid,
                     owners,
+                    inherited,
                 )
             });
             let effective_ref_map = port_ref_map.as_ref().or(source_ref_map);
@@ -1165,6 +1170,7 @@ fn merge_port_scoped_proxy_groups(
     subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
     owners: &mut GroupOwners,
+    inherited: &mut InheritedSelections,
 ) -> PortProxyRefMap {
     let proxy_names = collect_sequence_names(source, "proxies");
     let group_names = collect_sequence_names(source, "proxy-groups");
@@ -1213,6 +1219,7 @@ fn merge_port_scoped_proxy_groups(
         subscription_selected_map,
         valid,
         owners,
+        inherited,
     );
 
     ref_map
@@ -1229,6 +1236,7 @@ fn merge_port_scoped_proxy_group_sequence(
     subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
     owners: &mut GroupOwners,
+    inherited: &mut InheritedSelections,
 ) {
     let Some(source_items) = source.get("proxy-groups").and_then(|v| v.as_sequence()) else {
         return;
@@ -1290,6 +1298,10 @@ fn merge_port_scoped_proxy_group_sequence(
                 .cloned()
                 .unwrap_or_else(|| saved_now.clone());
             if group_accepts_saved_now(mapping, mapped_now.as_str()) {
+                inherited.insert(
+                    port_group_name.clone(),
+                    (raw_name.as_str().into(), saved_now.clone(), mapped_now.clone()),
+                );
                 mapping.insert("now".into(), mapped_now.as_str().into());
             }
         }
@@ -1469,7 +1481,7 @@ fn restore_port_scoped_group_now(
 /// 应用重启 / 强制重载配置（reload_config(true)）时，内核会用 YAML 重新初始化代理组，
 /// mihomo 的 store-selected（cache.db）在 force reload 场景不保证恢复，导致 select 组
 /// 退回第一个节点。端口代理副本组已有 restore_port_scoped_group_now 兜底；这里对
-/// 当前订阅（系统代理 / 虚拟网卡代理使用的顶层组）做同样的静态注入，保证重启后保持选择。
+/// 当前订阅（系统代理 / 虚拟网卡代理使用的顶层组）做同样的静态注入；实际恢复必须通过控制器校验。
 async fn restore_current_profile_selected_now(config: &mut Mapping) {
     let profiles = Config::profiles().await;
     let profiles_arc = profiles.latest_arc();
@@ -1752,6 +1764,7 @@ mod tests {
                 &HashMap::new(),
                 &mut valid,
                 &mut owners,
+                &mut InheritedSelections::new(),
             );
             assert_eq!(owners.get(&group), Some(&("R1".into(), Some(id.into()))));
             assert_eq!(target["proxy-groups"][index]["now"].as_str(), Some(node));

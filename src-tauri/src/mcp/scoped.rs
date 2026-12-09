@@ -88,7 +88,7 @@ impl Op {
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
             Self::Groups => (&["scope"], &["offset", "limit"]),
-            Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy"]),
+            Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy", "sortOrder"]),
             Self::Test => (&["scope", "groupId", "revision"], &["nodeIds"]),
             Self::Select => (&["scope", "groupId", "revision", "nodeId"], &[]),
             Self::Job => (&["jobId"], &["offset", "limit"]),
@@ -109,6 +109,7 @@ impl Op {
                 "domain"=>json!({"type":"string","minLength":1,"maxLength":253,"description":"ASCII DNS hostname, not a URL or IP address"}),
                 "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
                 "offset"=>json!({"type":"integer","minimum":0}), "limit"=>json!({"type":"integer","minimum":1,"maximum":100}),
+                "sortOrder"=>json!({"enum":["asc","desc"],"description":"Only with name or latency; unknown latencies always sort last."}),
                 "sortBy"=>json!({"enum":["default","name","latency"]}),
                 "nodeIds"=>json!({"type":"array","items":id,"minItems":1,"maxItems":64,"uniqueItems":true}),
                 _=>id });
@@ -161,6 +162,10 @@ impl Op {
                         "targetProfileUid" | "profileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
                         "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
+                        "sortOrder" => {
+                            matches!(v.as_str(), Some("asc" | "desc"))
+                                && matches!(args.get("sortBy").and_then(Value::as_str), Some("name" | "latency"))
+                        }
                         "sortBy" => matches!(v.as_str(), Some("default" | "name" | "latency")),
                         "nodeIds" => v.as_array().is_some_and(|a| {
                             (1..=64).contains(&a.len())
@@ -268,11 +273,7 @@ impl Op {
                     )
                 })
                 .collect();
-            match args["sortBy"].as_str() {
-                Some("latency") => rows.sort_by_key(|(_, d)| (d.is_none(), *d)),
-                Some("name") => rows.sort_by(|a, b| a.0.cmp(b.0)),
-                _ => (),
-            }
+            sort_nodes(&mut rows, args["sortBy"].as_str(), args["sortOrder"] == "desc");
             let mut out=page(args,rows.into_iter().map(|(n,d)|json!({"nodeId":nid(n),"name":label(n),"latencyMs":d,"selected":group.now.as_ref()==Some(n)})));
             out["revision"] = json!(revision);
             out["liveSelection"] = json!(group.now.as_deref().map(label));
@@ -329,6 +330,21 @@ impl Op {
         }
         save_selection(uid, port, &group.name, node).await?;
         Ok(json!({"groupId":gid(group),"nodeId":nid(node),"name":label(node),"saved":true}))
+    }
+}
+
+fn sort_nodes<N: Ord, D: Ord>(rows: &mut [(N, Option<D>)], key: Option<&str>, descending: bool) {
+    use std::cmp::Ordering;
+    let direction = |o: Ordering| if descending { o.reverse() } else { o };
+    match key {
+        Some("name") => rows.sort_by(|a, b| direction(a.0.cmp(&b.0))),
+        Some("latency") => rows.sort_by(|a, b| match (&a.1, &b.1) {
+            (Some(x), Some(y)) => direction(x.cmp(y)),
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (None, None) => Ordering::Equal,
+        }),
+        _ => {}
     }
 }
 
@@ -464,6 +480,21 @@ async fn save_selection(uid: &str, port: Option<&str>, g: &str, n: &str) -> Resu
 mod tests {
     use super::*;
     use crate::config::IVergePortProxy;
+    #[test]
+    fn node_sort_is_stable_and_unknown_latency_is_always_last() {
+        let original = [("b", Some(5)), ("unknown", None), ("a", Some(5)), ("slow", Some(80))];
+        let mut rows = original;
+        sort_nodes(&mut rows, Some("latency"), true);
+        assert_eq!(rows.map(|r| r.0), ["slow", "b", "a", "unknown"]);
+        sort_nodes(&mut rows, Some("latency"), false);
+        assert_eq!(rows.map(|r| r.0), ["b", "a", "slow", "unknown"]);
+        sort_nodes(&mut rows, Some("name"), true);
+        assert_eq!(rows.map(|r| r.0), ["unknown", "slow", "b", "a"]);
+        let mut args = json!({"scope":{"profileUid":"R"},"groupId":"G","sortOrder":"desc"});
+        assert!(!Op::Nodes.valid(args.as_object().unwrap()));
+        args["sortBy"] = json!("latency");
+        assert!(Op::Nodes.valid(args.as_object().unwrap()));
+    }
     #[test]
     fn port_selection_is_local_and_rebinding_is_rejected() {
         let mut cfg = IVerge {

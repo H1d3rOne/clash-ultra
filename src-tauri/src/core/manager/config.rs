@@ -98,7 +98,7 @@ impl CoreManager {
             return Ok(ValidationOutcome::invalid_from_message(message));
         }
 
-        self.apply_generate_config_inner().await
+        self.apply_generate_config_inner(true).await
     }
 
     pub(crate) async fn update_runtime_config<F>(&self, f: F) -> Result<ValidationOutcome>
@@ -117,14 +117,14 @@ impl CoreManager {
             f(runtime);
             runtime.generation = nanoid::nanoid!().into();
         });
-        self.apply_generate_config_inner().await
+        self.apply_generate_config_inner(false).await
     }
 
-    async fn apply_generate_config_inner(&self) -> Result<ValidationOutcome> {
+    async fn apply_generate_config_inner(&self, restore_selection: bool) -> Result<ValidationOutcome> {
         match CoreConfigValidator::global().validate_config_outcome().await {
             Ok(outcome) if outcome.is_valid() => {
                 let run_path = Config::generate_file(ConfigType::Run).await?;
-                self.apply_config(run_path).await?;
+                self.apply_config(run_path, restore_selection).await?;
                 Ok(ValidationOutcome::Valid)
             }
             Ok(outcome) => {
@@ -138,11 +138,14 @@ impl CoreManager {
         }
     }
 
-    async fn apply_config(&self, path: PathBuf) -> Result<()> {
+    async fn apply_config(&self, path: PathBuf, restore_selection: bool) -> Result<()> {
         let path = dirs::path_to_str(&path)?;
         match self.reload_config(path).await {
             Ok(_) => {
                 Config::runtime().await.apply();
+                if restore_selection {
+                    super::selection::restore().await;
+                }
                 logging!(info, Type::Core, "Configuration applied");
                 Ok(())
             }

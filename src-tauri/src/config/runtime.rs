@@ -17,10 +17,14 @@ const PATCH_CONFIG_INNER: [&str; 7] = [
 /// Private provenance, never reconstructed from subscription-authored YAML fields.
 pub type GroupOwners = HashMap<String, (String, Option<String>)>;
 
+/// Generated port group -> (source group, saved source member, mapped live member).
+pub type InheritedSelections = HashMap<String, (String, String, String)>;
+
 #[derive(Default, Clone)]
 pub struct IRuntime {
     pub config: Option<Mapping>,
     pub group_owners: GroupOwners,
+    pub inherited: InheritedSelections,
     /// Generated port id -> (source subscription, exact generated listener).
     pub port_listeners: HashMap<String, (String, Mapping)>,
     pub generation: String,

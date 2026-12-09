@@ -2500,3 +2500,18 @@ MCP 默认关闭。开启后只读有 11 个工具；另开「允许节点延迟
 1. 用 `list_profile_presets(profileUid)` 找手动选择组，再传 `groupId` 分页读取显式成员、当前预设和 `revision`。读取使用与端口配置生成相同的本地订阅副本、模板与增强层，不下载 provider，也不把 provider 名当节点。
 2. 打开「允许控制」后调用 `set_profile_preset(profileUid,groupId,nodeId,revision)`。只写目标订阅自己的 selected，不启动内核、不改当前订阅或端口。结果 `appliedToCore:false` 表示这是下次使用时的预设；重复列举可回读。
 3. 当前订阅和已有启用端口绑定的订阅拒绝离线写入，请改用运行视图。配置成员或原选择变化后须刷新；同名组歧义时拒绝操作。写入失败时不宣称保存成功。
+
+### 内核启动与完整配置重载后的选择恢复
+
+生成文件里的 `now` 不等于实际选中项：关闭内核选择缓存后，冷启动可能仍选组内第一项。恢复依据应是应用自己保存的选择，而非订阅 YAML 的 `now`。启动或完整重载成功后，按生成时的组归属和当前绑定解析选择；同一订阅的端口优先使用各自选择，否则使用生成时映射且仍有效的订阅预设。只向内核实际存在的手动 Selector 写入其成员，最后回读；控制器不可用或回读不符时记录警告，不因节点失效循环重启。测速临时配置修改不主动重放预设。
+
+验收使用独立 mihomo、临时配置和控制套接字，不操作用户正在使用的端口或节点。禁用 store-selected，建立两个成员相同的组，分别设为 REJECT 和 DIRECT；分别验证冷启动与完整重载后的内核实际选择，而不只断言生成的 YAML。macOS ARM64 在仓库根目录可复验（其他 Unix 平台替换内核路径）：
+
+```sh
+ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" \
+  cargo test --locked -p clash-ultra --lib mcp_restore_two_live_selectors -- --ignored
+```
+
+### 节点结果排序
+
+`list_group_nodes` 默认保持内核成员顺序。按名称或延迟排序时可传 `sortOrder: "asc" | "desc"`，默认升序；降序时无有效延迟的节点也始终排最后。排序先于分页，不触发测试、不写节点页偏好、不切换节点。未指定排序字段或使用 `sortBy: "default"` 时不接受 `sortOrder`。

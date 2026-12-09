@@ -1,5 +1,6 @@
 mod config;
 mod lifecycle;
+mod selection;
 mod state;
 
 use anyhow::Result;
@@ -120,6 +121,8 @@ impl CoreManager {
 
     pub async fn init(&self) -> Result<()> {
         self.start_core().await?;
+        // Publish the boot configuration just like a successful full reload.
+        crate::config::Config::runtime().await.apply();
         Ok(())
     }
 }
