@@ -1,6 +1,8 @@
 {
   "mcp": {
-    "readOnly": "Allow local MCP clients (read-only)",
+    "enable": "Allow local MCP clients",
+    "control": "Allow control",
+    "controlHint": "All clients with the token can switch nodes, profiles and routing modes.",
     "credentials": "Access token",
     "copy": "Copy token",
     "rotate": "Rotate token",

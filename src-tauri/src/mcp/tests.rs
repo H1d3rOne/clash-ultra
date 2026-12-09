@@ -1,5 +1,5 @@
 //! Exercise the real transport over a private loopback port, never the user's singleton or credential store.
-use super::{route_with, tools::ReadTools};
+use super::{route_with, tools::McpTools};
 use reqwest::{Client, StatusCode};
 use rmcp::{
     ServiceExt as _,
@@ -13,8 +13,33 @@ use std::sync::{
 };
 use tokio::net::TcpListener;
 
+#[derive(Default)]
+pub(super) struct Fixture {
+    pub allowed: AtomicBool,
+    writes: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl super::control::Backend for Fixture {
+    async fn select_node(&self, group: &str, node: &str) -> Result<serde_json::Value, &'static str> {
+        if (group, node) != ("group A", "member B") {
+            return Err("Not a selectable group member");
+        }
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"group":group,"node":node}))
+    }
+    async fn switch_profile(&self, uid: &str) -> Result<serde_json::Value, &'static str> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"uid":uid}))
+    }
+    async fn set_mode(&self, mode: &str) -> Result<serde_json::Value, &'static str> {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"mode":mode}))
+    }
+}
+
 #[tokio::test]
-async fn read_only_over_http() -> anyhow::Result<()> {
+async fn gated_tools_over_http() -> anyhow::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let endpoint = format!("http://{addr}/mcp");
@@ -25,9 +50,11 @@ async fn read_only_over_http() -> anyhow::Result<()> {
     ]}))?;
     let enabled = Arc::new(AtomicBool::new(false));
     let rotated = Arc::new(AtomicBool::new(false));
+    let control = Arc::new(Fixture::default());
     let routes = route_with(
         addr.port(),
-        ReadTools {
+        McpTools {
+            control: Some(control.clone()),
             profiles: Some(Arc::new(profiles)),
         },
         {
@@ -138,6 +165,50 @@ async fn read_only_over_http() -> anyhow::Result<()> {
         assert_eq!(reply["error"]["code"], -32602);
         assert!(!reply.to_string().contains("fixture-secret"));
     }
+    control.allowed.store(true, Ordering::Release);
+    let controls = client.list_all_tools().await?;
+    assert_eq!(controls.len(), 8);
+    for (name, args) in [
+        ("select_node", json!({"group":"." ,"node":"n"})),
+        ("set_mode", json!({"mode":"invalid"})),
+        ("switch_profile", json!({"uid":"../x"})),
+    ] {
+        assert!(controls.iter().any(|t| t.name == name));
+        let result = client
+            .call_tool(CallToolRequestParams::new(name).with_arguments(args.as_object().unwrap().clone()))
+            .await;
+        assert!(result.is_err());
+    }
+    assert_eq!(control.writes.load(Ordering::Relaxed), 0);
+    for (name, args) in [
+        ("select_node", json!({"group":"group A", "node":"member B"})),
+        ("switch_profile", json!({"uid":"L2"})),
+        ("set_mode", json!({"mode":"global"})),
+    ] {
+        let reply = client
+            .call_tool(CallToolRequestParams::new(name).with_arguments(args.as_object().unwrap().clone()))
+            .await?;
+        assert_eq!(reply.structured_content.as_ref(), Some(&args));
+    }
+    let failure = client
+        .call_tool(
+            CallToolRequestParams::new("select_node")
+                .with_arguments(json!({"group":"group A","node":"wrong"}).as_object().unwrap().clone()),
+        )
+        .await?;
+    assert_eq!(failure.is_error, Some(true));
+    control.allowed.store(false, Ordering::Release);
+    assert_eq!(client.list_all_tools().await?.len(), 5);
+    assert!(
+        client
+            .call_tool(
+                CallToolRequestParams::new("set_mode")
+                    .with_arguments(JsonArgs::from_iter([("mode".into(), json!("direct"))]))
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(control.writes.load(Ordering::Relaxed), 3);
     let list = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
     assert_eq!(
         post()

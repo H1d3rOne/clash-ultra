@@ -9,6 +9,7 @@ import { SettingItem, SettingList } from './mods/setting-comp'
 
 interface McpStatus {
   enabled: boolean
+  control: boolean
   endpoint: string
 }
 
@@ -38,11 +39,13 @@ export const SettingMcp = () => {
       await action()
     } catch (err) {
       showNotice.error(String(err))
+      // A settings save failure closes the endpoint; discard stale switch state.
+      setStatus(await invoke<McpStatus>('mcp_status').catch(() => undefined))
     } finally {
       setBusy(false)
     }
   }
-  const label = t('settings.mcp.readOnly')
+  const label = t('settings.mcp.enable')
   return (
     <SettingList title="MCP">
       <SettingItem label={label} secondary={status?.endpoint}>
@@ -57,6 +60,23 @@ export const SettingMcp = () => {
           }
         />
       </SettingItem>
+      {status?.enabled && (
+        <SettingItem
+          label={t('settings.mcp.control')}
+          secondary={t('settings.mcp.controlHint')}
+        >
+          <Switch
+            checked={status.control}
+            disabled={busy}
+            slotProps={{ input: { 'aria-label': t('settings.mcp.control') } }}
+            onChange={(_, allow) =>
+              void run(async () => {
+                setStatus(await invoke<McpStatus>('set_mcp_control', { allow }))
+              })
+            }
+          />
+        </SettingItem>
+      )}
       {status?.enabled && (
         <SettingItem label={t('settings.mcp.credentials')}>
           <Stack direction="row" spacing={1}>

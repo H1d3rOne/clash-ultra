@@ -732,9 +732,11 @@ export interface TranslationResources {
         }
       }
       mcp: {
+        control: string
+        controlHint: string
         copy: string
         credentials: string
-        readOnly: string
+        enable: string
         rotate: string
         rotated: string
       }

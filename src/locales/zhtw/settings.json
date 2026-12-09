@@ -1,6 +1,8 @@
 {
   "mcp": {
-    "readOnly": "允許本機 MCP 用戶端讀取代理狀態",
+    "enable": "允許本機 MCP 用戶端連線",
+    "control": "允許控制",
+    "controlHint": "所有持有權杖的用戶端都能切換節點、訂閱與代理模式。",
     "credentials": "存取憑證",
     "copy": "複製權杖",
     "rotate": "更換權杖",

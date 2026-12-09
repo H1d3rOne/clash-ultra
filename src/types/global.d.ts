@@ -937,7 +937,7 @@ interface IProxyConfig
 
 interface IVergeConfig {
   mcp_enabled?: boolean
-  mcp_permission?: 'read-only'
+  mcp_permission?: 'read-only' | 'control'
   mcp_allow_dangerous?: boolean
   app_log_level?: 'trace' | 'debug' | 'info' | 'warn' | 'error' | string
   app_log_max_size?: number // KB

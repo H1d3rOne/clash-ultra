@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 // patch_app_config applies the in-memory draft before saving it. Keep the route
 // closed during that window and after a failed save, until settings are saved again.
-static SETTINGS_LOCK: Mutex<()> = Mutex::const_new(());
+pub(super) static SETTINGS_LOCK: Mutex<()> = Mutex::const_new(());
 static SETTINGS_BLOCKED: AtomicBool = AtomicBool::new(false);
 
 const STORE_ERROR: &str = "MCP credential store unavailable";
@@ -21,7 +21,7 @@ static TOKEN: Mutex<Option<String>> = Mutex::const_new(None);
 
 fn permitted(cfg: &IVerge) -> bool {
     cfg.mcp_enabled == Some(true)
-        && cfg.mcp_permission.as_deref().unwrap_or("read-only") == "read-only"
+        && matches!(cfg.mcp_permission.as_deref(), None | Some("read-only" | "control"))
         && !cfg.mcp_allow_dangerous.unwrap_or(false)
 }
 
@@ -70,9 +70,19 @@ pub(super) async fn matches(candidate: &str) -> bool {
             .is_ok_and(|s| bool::from(s.as_bytes().ct_eq(candidate.as_bytes())))
 }
 
+fn permits_control(cfg: &IVerge) -> bool {
+    permitted(cfg) && cfg.mcp_permission.as_deref() == Some("control")
+}
+
+pub(super) async fn control_allowed() -> bool {
+    let cfg = Config::app_config().await.data_arc();
+    permits_control(&cfg) && !SETTINGS_BLOCKED.load(Ordering::Acquire)
+}
+
 #[derive(Serialize)]
 pub(crate) struct Status {
     enabled: bool,
+    control: bool,
     endpoint: String,
 }
 
@@ -80,6 +90,7 @@ pub(crate) struct Status {
 pub(crate) async fn mcp_status() -> Status {
     Status {
         enabled: enabled().await,
+        control: control_allowed().await,
         endpoint: format!("http://127.0.0.1:{}/mcp", IVerge::get_singleton_port()),
     }
 }
@@ -91,10 +102,24 @@ pub(crate) async fn set_mcp_enabled(enabled: bool) -> Result<Status, &'static st
     if enabled {
         credential(true, false).await?;
     }
+    save_access(enabled, false).await
+}
+
+#[tauri::command]
+pub(crate) async fn set_mcp_control(allow: bool) -> Result<Status, &'static str> {
+    let _change = SETTINGS_LOCK.lock().await;
+    if !enabled().await {
+        return Err("MCP is disabled");
+    }
+    SETTINGS_BLOCKED.store(true, Ordering::Release);
+    save_access(true, allow).await
+}
+
+async fn save_access(enabled: bool, control: bool) -> Result<Status, &'static str> {
     feat::patch_app_config(
         &IVerge {
             mcp_enabled: Some(enabled),
-            mcp_permission: Some("read-only".into()),
+            mcp_permission: Some(if control { "control" } else { "read-only" }.into()),
             mcp_allow_dangerous: Some(false),
             ..Default::default()
         },
@@ -128,7 +153,7 @@ pub(crate) async fn rotate_mcp_token() -> Result<(), &'static str> {
 mod tests {
     use super::*;
     #[test]
-    fn permission_is_opt_in_and_read_only() {
+    fn control_requires_explicit_limited_permission() {
         let cfg = IVerge::default();
         assert!(!permitted(&cfg));
         let cfg = IVerge {
@@ -136,6 +161,20 @@ mod tests {
             ..cfg
         };
         assert!(permitted(&cfg));
+        assert!(!permits_control(&cfg));
+        let control = IVerge {
+            mcp_permission: Some("control".into()),
+            ..cfg.clone()
+        };
+        assert!(permits_control(&control));
+        assert!(!permits_control(&IVerge {
+            mcp_enabled: Some(false),
+            ..control.clone()
+        }));
+        assert!(!permits_control(&IVerge {
+            mcp_allow_dangerous: Some(true),
+            ..control
+        }));
         assert!(!permitted(&IVerge {
             mcp_allow_dangerous: Some(true),
             ..cfg.clone()

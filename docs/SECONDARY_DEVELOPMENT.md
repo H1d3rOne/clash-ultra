@@ -2388,9 +2388,9 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ---
 
-## 第 52 章：MCP Server 只读服务（P0 实现与验收）
+## 第 52 章：MCP Server：只读查询与有限控制
 
-> **状态：P0 已在功能分支实现，尚未发布；P1/P2 仍是设计。** Clash Ultra 作为 MCP Server，让本机 AI 客户端查询代理状态；不做 MCP Client。第一版的验收目标是：用户主动开启后，客户端可以列出订阅、辨认当前订阅，但不能改动网络出口。
+> **状态：P0 查询、P1 有限控制已在功能分支实现，尚未发布；P2 仍是设计。** Clash Ultra 作为 MCP Server，让本机 AI 客户端查询代理状态；不做 MCP Client。第一版的验收目标是：用户主动开启后，客户端可以列出订阅、辨认当前订阅，默认不能改动网络出口。
 
 ### 从哪里接入
 
@@ -2404,7 +2404,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ### P0 工具契约：五个被动读取工具
 
-工具注册表同时生成 `tools/list` 的 JSON Schema 并校验 `tools/call`。下表均为建议的 **MCP 名称**，不是把同名内部返回值原样序列化。输入一律为对象，拒绝未知属性。两个列表支持可选整数 `offset ≥ 0`（默认 0）、`limit = 1..100`（默认 50），返回 `items` 和可空的 `nextOffset`；其他工具只接受空对象。
+工具注册表同时生成 `tools/list` 的 JSON Schema 并校验 `tools/call`。下表均为建议的 **MCP 名称**，不是把同名内部返回值原样序列化。输入一律为对象，拒绝未知属性。两个列表支持可选整数 `offset ≥ 0`（默认 0）、`limit = 1..100`（默认 50），返回 `items` 和可空的 `nextOffset`；其他查询工具只接受空对象。
 
 | 工具 | 读取来源 | 返回字段及语义 |
 |---|---|---|
@@ -2426,19 +2426,27 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ### 权限、凭据与审计
 
-- **开关优先。** 建议 `ultra.yaml` 使用 `mcp_enabled: false`、`mcp_permission: read-only`、`mcp_allow_dangerous: false`。旧配置没有这些字段等同关闭，关闭时 `/mcp` 返回 404。P0 只支持只读；未来允许写入才新增 `full`，危险操作还需独立开关。不再用权限值 `off` 重复表达总开关，任何无法识别的配置都不授权。
+- **开关优先。** 建议 `ultra.yaml` 使用 `mcp_enabled: false`、`mcp_permission: read-only`、`mcp_allow_dangerous: false`。旧配置没有这些字段等同关闭，关闭时 `/mcp` 返回 404。单独打开「允许控制」才使用 `control`；主开关关闭再开启会恢复只读。`full` 或危险开关为真均不放行。不再用权限值 `off` 重复表达总开关，任何无法识别的配置都不授权。
 - **凭据不进通用配置。** 首次启用时用系统随机源生成 32 字节 token，编码后交付客户端。建议使用系统凭据存储，经专用设置命令复制或轮换；存取失败则保持关闭。不要写入 `ultra.yaml`、通用配置响应、备份、URL 或日志。轮换后旧 token 的下一次请求即失败。
 - **HTTP 边界。** 仅绑定 IPv4 loopback；校验 Host 与实际端点一致，P0 面向原生客户端，拒绝非受信的 Origin（403），不配通配 CORS。仅 MCP 路由要求 Bearer，缺失或错误返回 401；限制请求体（建议 64 KiB）并在调用内核前校验参数。
 - **最小化输出。** 用独立返回结构按白名单投影，而非序列化内部对象再删除几个键。订阅或节点显示名是外部输入，只作文本；限制长度、处理控制字符及疑似凭据链接。审计限量轮转，只记时间、已知工具名、授权决定、结果类别和耗时，不记录原始参数、请求头、返回体或异常堆栈。
 
-### 后续写入能力：不能只转发命令
+### 写入工具与权限
 
 | 阶段 | 候选工具 | 放行前条件 |
 |---|---|---|
-| P1：有限写入 | `switch_profile`、`set_mode`、`select_node` | 仅 `full`。切换订阅走 `cmd::patch_profiles_config_by_profile_index(uid)` 并处理 `ValidationOutcome`（含 Busy）；`view_profile` 是打开文件，不是切换。模式限制为枚举，调用 `patch_clash_mode` 后回读；选节点须校验组成员并同步托盘/UI。 |
+| P1：有限写入 | `switch_profile`、`set_mode`、`select_node` | 仅 `control`。切换订阅走 `cmd::patch_profiles_config_by_profile_index(uid)` 并处理 `ValidationOutcome`（含 Busy）；`view_profile` 是打开文件，不是切换。模式限制为枚举，调用 `patch_clash_mode` 后回读；选节点须校验组成员并同步托盘/UI。 |
 | P2：单独评审 | 导入订阅、编辑规则或组、重启、删除、还原备份、TUN | 按工具评审网络请求、持久化、系统权限及回滚；破坏性操作需用户在本机确认。先实现有明确 Schema 的窄工具，不提供任意 `patch_clash_config` 转发。Resources 和客户端配置生成不阻塞 P0。 |
 
-### 验收清单（待实现后执行）
+在设置 → MCP 打开「允许控制」后，所有持令牌的客户端重新执行 `tools/list` 可看到 8 个工具（缓存列表的客户端可重连）。撤销后恢复 5 个；直接调用缓存的写工具也会被拒绝。控制工具不接收 URL、文件路径或任意配置补丁。
+
+| 工具 | `arguments` 示例 | 成功条件 |
+|---|---|---|
+| `select_node` | `{"group":"手动选择","node":"节点 A"}` | 使用代理页中的实际组名与成员名；回读当前选中项一致。 |
+| `switch_profile` | `{"uid":"R1"}` | UID 来自 `get_profiles`；验证通过且当前订阅一致。 |
+| `set_mode` | `{"mode":"rule"}` | 仅接受 `rule/global/direct`，按内核实际模式确认，无法生效时报错。 |
+
+### 验收清单
 
 | 场景 | 通过条件 |
 |---|---|
@@ -2454,6 +2462,6 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 - **入口**：设置页的 **MCP** 区域显示后端实际端点。开启后，点「复制令牌」；客户端选 Streamable HTTP，URL 使用设置页地址，请求头使用 `Authorization: Bearer <复制的令牌>`。不要把令牌放在 URL 中。更换令牌后须更新客户端；关闭开关不影响 PAC 和单例服务。
 - **代码**：`src-tauri/src/mcp/mod.rs` 将限长的 warp 请求交给 `rmcp 1.3.0` 的无会话 HTTP 服务；`tools.rs` 定义工具及投影；`auth.rs` 管理开关和系统凭据；设置卡片为 `src/components/setting/setting-mcp.tsx`。Token 只通过原生剪贴板命令交付，不通过配置或 WebView IPC 返回。Linux 需要可用的 Secret Service，不可用时不回退到明文文件。
-- **协议验证**：运行 `cargo test --locked -p clash-ultra --lib mcp::`。测试在随机 loopback 端口启动同一条 warp 路由，用真实 rmcp 客户端握手、列出五个工具、分两页读测试订阅，并检查 Host、Origin、Bearer、64 KiB 限制、权限收回与敏感字段。测试使用内存凭据和订阅样本，不访问个人订阅或操作系统凭据。
+- **协议验证**：运行 `cargo test --locked -p clash-ultra --lib mcp::`。测试在随机 loopback 端口启动同一条 warp 路由，用真实 rmcp 客户端握手、列出五个工具、分两页读测试订阅，并检查 Host、Origin、Bearer、64 KiB 限制、权限收回与敏感字段。测试还热切换控制权限（5 → 8 → 5），用内存后端调用三个写工具，验证无效参数、执行失败和撤权后缓存调用被拒。测试不操作真实代理、个人订阅或系统凭据。
 - **已验证**：macOS 回环环境通过 rmcp 1.3.0 客户端和 MCP Inspector CLI 2.13.0 的只读订阅查询；设置环境变量 `MCP_INSPECTOR_CLI` 指向 Inspector 可执行文件后运行上述测试，即可复验两个客户端。前端类型检查及生产构建通过。
 - **尚需手工验收**：在目标桌面系统测试原生凭据授权、重启后连接、复制与轮换，在目标桌面客户端记录兼容版本，并在 MCP 开关前后验证唤窗和 PAC。SDK 回环测试不替代这些发布检查。

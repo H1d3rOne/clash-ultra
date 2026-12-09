@@ -1,3 +1,7 @@
+use super::{
+    auth,
+    control::{App, Control},
+};
 use crate::{
     cmd,
     config::{Config, IProfiles},
@@ -10,7 +14,9 @@ use std::time::Instant;
 use tauri_plugin_mihomo::models::ProxyType;
 
 #[derive(Clone, Default)]
-pub(super) struct ReadTools {
+pub(super) struct McpTools {
+    #[cfg(test)]
+    pub control: Option<std::sync::Arc<super::tests::Fixture>>,
     #[cfg(test)]
     pub profiles: Option<std::sync::Arc<IProfiles>>,
 }
@@ -94,7 +100,7 @@ impl Page {
     }
 }
 
-fn label(name: &str) -> String {
+pub(super) fn label(name: &str) -> String {
     let clean: String = name
         .chars()
         .filter(|ch| !ch.is_control() && !matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
@@ -119,7 +125,15 @@ fn profiles(snapshot: &IProfiles, page: &Page) -> Value {
     }))
 }
 
-impl ReadTools {
+impl McpTools {
+    async fn control_allowed(&self) -> bool {
+        #[cfg(test)]
+        if let Some(control) = &self.control {
+            return control.allowed.load(std::sync::atomic::Ordering::Acquire);
+        }
+        auth::control_allowed().await
+    }
+
     async fn execute(&self, tool: Read, page: &Page) -> Result<Value, &'static str> {
         match tool {
             Read::Profiles => {
@@ -181,7 +195,7 @@ impl ReadTools {
     }
 }
 
-impl ServerHandler for ReadTools {
+impl ServerHandler for McpTools {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2025_06_18)
@@ -192,9 +206,11 @@ impl ServerHandler for ReadTools {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(
-            Read::ALL.into_iter().map(Read::schema).collect(),
-        ))
+        let mut tools: Vec<_> = Read::ALL.into_iter().map(Read::schema).collect();
+        if self.control_allowed().await {
+            tools.extend(Control::ALL.into_iter().map(Control::schema));
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
     async fn call_tool(
         &self,
@@ -202,6 +218,25 @@ impl ServerHandler for ReadTools {
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let start = Instant::now();
+        if let Some(tool) = Control::ALL.into_iter().find(|t| t.name() == request.name) {
+            // Serialize admission and execution with permission changes, including revocation.
+            let _guard = auth::SETTINGS_LOCK.lock().await;
+            if !self.control_allowed().await {
+                log::info!(target: "clash_ultra::mcp::audit", "MCP control denied");
+                return Err(ErrorData::invalid_params("Unknown tool", None));
+            }
+            let args = request.arguments.unwrap_or_default();
+            #[cfg(test)]
+            let result = match &self.control {
+                Some(backend) => tool.call(args, backend.as_ref()).await,
+                None => tool.call(args, &App).await,
+            };
+            #[cfg(not(test))]
+            let result = tool.call(args, &App).await;
+            log::info!(target: "clash_ultra::mcp::audit", "MCP call: {} {} {}ms", tool.name(),
+                if result.as_ref().is_ok_and(|r| r.is_error != Some(true)) { "ok" } else { "failed" }, start.elapsed().as_millis());
+            return result;
+        }
         let Some(tool) = Read::ALL.into_iter().find(|t| t.description().0 == request.name) else {
             log::info!(target: "clash_ultra::mcp::audit", "MCP call: unknown tool denied");
             return Err(ErrorData::invalid_params("Unknown tool", None));

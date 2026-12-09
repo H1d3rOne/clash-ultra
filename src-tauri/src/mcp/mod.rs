@@ -1,5 +1,6 @@
 //! Native clients only. Authentication is scoped to /mcp, not the shared listener.
 pub(crate) mod auth;
+mod control;
 mod tools;
 
 use bytes::{Buf, Bytes, BytesMut};
@@ -15,7 +16,7 @@ use warp::{
 };
 
 const MAX_BODY: usize = 64 * 1024;
-type Service = StreamableHttpService<tools::ReadTools, LocalSessionManager>;
+type Service = StreamableHttpService<tools::McpTools, LocalSessionManager>;
 
 fn status(code: StatusCode) -> warp::reply::Response {
     warp::reply::with_status(warp::reply(), code).into_response()
@@ -47,7 +48,7 @@ where
         .map(|b| b.freeze())
 }
 
-fn service(tools: tools::ReadTools) -> Service {
+fn service(tools: tools::McpTools) -> Service {
     Service::new(
         move || Ok(tools.clone()),
         Default::default(),
@@ -61,7 +62,7 @@ fn service(tools: tools::ReadTools) -> Service {
 pub(crate) fn route(port: u16) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone {
     route_with(
         port,
-        tools::ReadTools::default(),
+        tools::McpTools::default(),
         || async { crate::utils::resolve::is_resolve_done() && auth::enabled().await },
         |token| async move { auth::matches(&token).await },
     )
@@ -70,7 +71,7 @@ pub(crate) fn route(port: u16) -> impl Filter<Extract = (impl Reply,), Error = w
 // Keep test credentials and profile fixtures out of user configuration and the keychain.
 fn route_with<E, EF, A, AF>(
     port: u16,
-    tools: tools::ReadTools,
+    tools: tools::McpTools,
     enabled: E,
     authenticate: A,
 ) -> impl Filter<Extract = (impl Reply,), Error = warp::Rejection> + Clone

@@ -256,6 +256,7 @@ mod app_init {
             cmd::get_clash_logs,
             mcp::auth::mcp_status,
             mcp::auth::set_mcp_enabled,
+            mcp::auth::set_mcp_control,
             mcp::auth::copy_mcp_token,
             mcp::auth::rotate_mcp_token,
             cmd::get_ultra_config,
