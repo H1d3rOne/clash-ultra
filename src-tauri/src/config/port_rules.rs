@@ -9,6 +9,8 @@ pub enum PortRule {
     Domain { domain: String, target: Target },
     DomainSuffix { domain: String, target: Target },
     DomainKeyword { domain: String, target: Target },
+    IpCidr { cidr: String, target: Target },
+    IpCidr6 { cidr: String, target: Target },
     DstPort { port: u16, target: Target },
     Network { network: Transport, target: Target },
 }
@@ -44,6 +46,14 @@ impl PortRule {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')) =>
             {
                 Some(("DOMAIN-KEYWORD", domain.to_ascii_lowercase(), *target))
+            }
+            Self::IpCidr { cidr, target } | Self::IpCidr6 { cidr, target } => {
+                let v6 = matches!(self, Self::IpCidr6 { .. });
+                let net = cidr.parse::<ipnet::IpNet>().ok()?;
+                if net.addr().is_ipv6() != v6 || net.addr() != net.network() {
+                    return None;
+                }
+                Some((if v6 { "IP-CIDR6" } else { "IP-CIDR" }, net.to_string(), *target))
             }
             Self::DstPort { port, target } if *port != 0 => Some(("DST-PORT", port.to_string(), *target)),
             Self::Network { network, target } => Some((
@@ -93,7 +103,12 @@ pub(super) fn prepend(rules: &[PortRule], fallback: &str, base: &mut Vec<Value>)
                 Target::PortDefault => fallback,
             };
             anyhow::ensure!(!target.contains([',', '\r', '\n']), "Invalid port rule target");
-            Ok(Value::String(format!("{kind},{condition},{target}")))
+            let flags = if matches!(r, PortRule::IpCidr { .. } | PortRule::IpCidr6 { .. }) {
+                ",no-resolve"
+            } else {
+                ""
+            };
+            Ok(Value::String(format!("{kind},{condition},{target}{flags}")))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     base.splice(..0, prefix);

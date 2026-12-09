@@ -1755,7 +1755,13 @@ mod tests {
             {"kind":"NETWORK","network":"tcp","target":"REJECT"}
         ]))
         .unwrap();
+        let nets: Vec<super::super::port_rules::PortRule> = serde_json::from_value(serde_json::json!([
+            {"kind":"IP-CIDR","cidr":"127.0.0.0/8","target":"REJECT"},
+            {"kind":"IP-CIDR6","cidr":"::1/128","target":"REJECT"}
+        ]))
+        .unwrap();
         for (name, rules) in [
+            ("port-proxy-d", nets.as_slice()),
             ("port-proxy-a", overrides.as_slice()),
             ("port-proxy-b", &[][..]),
             ("port-proxy-c", conditions.as_slice()),
@@ -1774,6 +1780,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rules["port-proxy-a"], expected);
+        assert_eq!(
+            rules["port-proxy-d"],
+            serde_yaml_ng::from_str::<Value>(
+                "['IP-CIDR,127.0.0.0/8,REJECT,no-resolve','IP-CIDR6,::1/128,REJECT,no-resolve','MATCH,DIRECT']"
+            )
+            .unwrap()
+        );
         assert_eq!(
             rules["port-proxy-b"],
             serde_yaml_ng::from_str::<Value>("['MATCH,DIRECT']").unwrap()

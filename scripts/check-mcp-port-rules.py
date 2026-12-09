@@ -23,6 +23,10 @@ class Origin(BaseHTTPRequestHandler):
         pass
 
 
+class IPv6Server(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def via(port, host, origin):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
     try:
@@ -37,30 +41,31 @@ def via(port, host, origin):
 
 def run():
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin, \
-            ThreadingHTTPServer(("127.0.0.1", 0), Origin) as second:
+            ThreadingHTTPServer(("127.0.0.1", 0), Origin) as second, IPv6Server(("::1", 0), Origin) as ipv6:
         print(origin.server_port, flush=True)  # Rust generates DST-PORT for the actual bound origin.
         config = json.load(sys.stdin)
+        threading.Thread(target=ipv6.serve_forever, daemon=True).start()
         threading.Thread(target=second.serve_forever, daemon=True).start()
         threading.Thread(target=origin.serve_forever, daemon=True).start()
         with contextlib.ExitStack() as ports:
-            sockets = [ports.enter_context(socket.socket()) for _ in range(4)]
+            sockets = [ports.enter_context(socket.socket()) for _ in range(5)]
             for s in sockets:
                 s.bind(("127.0.0.1", 0))
-            a, b, c, controller = [s.getsockname()[1] for s in sockets]
+            a, b, c, d, controller = [s.getsockname()[1] for s in sockets]
             config.update({
                 "listeners": [{"name": name, "port": port, "listen": "127.0.0.1",
-                               "type": "http", "rule": name} for name, port in [("port-proxy-a", a), ("port-proxy-b", b), ("port-proxy-c", c)]],
+                               "type": "http", "rule": name} for name, port in [("port-proxy-a", a), ("port-proxy-b", b), ("port-proxy-c", c), ("port-proxy-d", d)]],
                 "hosts": {"media.test": "127.0.0.1", "over.test": "127.0.0.1", "base.test": "127.0.0.1"},
                 "external-controller": f"127.0.0.1:{controller}",
                 "proxy-groups": [{"name": "FixturePick", "type": "select", "proxies": ["REJECT"]}],
-                "mode": "rule", "rules": ["MATCH,REJECT"],
+                "ipv6": True, "mode": "rule", "rules": ["MATCH,REJECT"],
             })
             path = pathlib.Path(tmp, "config.yaml")
             path.write_text(json.dumps(config))
         with subprocess.Popen([os.environ["ULTRA_TEST_MIHOMO"], "-d", tmp, "-f", str(path)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as core:
             try:
-                for port in (a, b, c):
+                for port in (a, b, c, d):
                     for _ in range(80):
                         if core.poll() is not None:
                             raise RuntimeError("fixture core exited")
@@ -79,6 +84,9 @@ def run():
                 assert via(b, "media.test", origin.server_port), "B must not inherit C keyword"
                 assert via(b, "base.test", second.server_port), "second origin must be reachable"
                 assert not via(c, "base.test", second.server_port), "C must reject TCP to the other port"
+                for host, port in [("127.0.0.1", origin.server_port), ("[::1]", ipv6.server_port)]:
+                    assert via(b, host, port), "sibling must reach the literal IP origin"
+                    assert not via(d, host, port), "D must reject the matching destination subnet"
                 for field, value, base_ok, over_ok in [
                     ("proxy", "DIRECT", True, True),
                     ("proxy", "FixturePick", False, False),
@@ -107,6 +115,7 @@ def run():
             finally:
                 core.kill()
                 core.wait()
+                ipv6.shutdown()
                 second.shutdown()
                 origin.shutdown()
 

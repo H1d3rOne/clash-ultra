@@ -43,6 +43,7 @@ pub(super) fn rules_schema() -> Value {
     json!({"type":"array","maxItems":64,"items":{"oneOf":[
         branch(&["DOMAIN","DOMAIN-SUFFIX"],"domain",json!({"type":"string","minLength":1,"maxLength":253})),
         branch(&["DOMAIN-KEYWORD"],"domain",json!({"type":"string","minLength":1,"maxLength":253,"pattern":"^[a-zA-Z0-9.-]+$"})),
+        branch(&["IP-CIDR","IP-CIDR6"],"cidr",json!({"type":"string","minLength":3,"maxLength":49,"description":"Network address and prefix length, without host bits; IP-CIDR requires IPv4 and IP-CIDR6 IPv6."})),
         branch(&["DST-PORT"],"port",json!({"type":"integer","minimum":1,"maximum":65535})),
         branch(&["NETWORK"],"network",json!({"enum":["tcp","udp"]}))
     ]}})
@@ -220,7 +221,8 @@ pub(super) async fn rebind_disabled(uid: &str, id: &str, args: &Value) -> Result
 pub(super) fn explain(
     rt: &IRuntime,
     p: &IVergePortProxy,
-    domain: &str,
+    domain: Option<&str>,
+    ip: Option<std::net::IpAddr>,
     port: Option<u16>,
     network: Option<&str>,
 ) -> Result<Value, &'static str> {
@@ -256,14 +258,20 @@ pub(super) fn explain(
             .and_then(|s| s.get(rule))
             .and_then(Yaml::as_sequence)
             .ok_or("No generated rule list")?;
-        match_rules(rules, domain, port, network)
+        match_rules(rules, domain, ip, port, network)
     };
     result["source"] = json!("generatedConfig");
     Ok(result)
 }
 
-fn match_rules(rules: &[Yaml], domain: &str, port: Option<u16>, network: Option<&str>) -> Value {
-    let host = domain.to_ascii_lowercase();
+fn match_rules(
+    rules: &[Yaml],
+    domain: Option<&str>,
+    ip: Option<std::net::IpAddr>,
+    port: Option<u16>,
+    network: Option<&str>,
+) -> Value {
+    let host = domain.map(str::to_ascii_lowercase);
     for (i, rule) in rules.iter().enumerate() {
         let mut parts = rule.as_str().unwrap_or("").split(',').map(str::trim);
         let kind = parts.next().unwrap_or("");
@@ -276,6 +284,20 @@ fn match_rules(rules: &[Yaml], domain: &str, port: Option<u16>, network: Option<
                 };
                 let Some(actual) = port else { return unknown() };
                 (actual == expected, parts.next())
+            }
+            "IP-CIDR" | "IP-CIDR6" => {
+                let Some(net) = parts.next().and_then(|s| s.parse::<ipnet::IpNet>().ok()) else {
+                    return unknown();
+                };
+                let Some(ip) = ip else { return unknown() };
+                if kind == "IP-CIDR6" && !net.addr().is_ipv6() {
+                    return unknown();
+                }
+                let target = parts.next();
+                if parts.next().is_some_and(|flag| flag != "no-resolve") {
+                    return unknown();
+                }
+                (net.contains(&ip), target)
             }
             "NETWORK" => {
                 let Some(expected) = parts
@@ -292,6 +314,7 @@ fn match_rules(rules: &[Yaml], domain: &str, port: Option<u16>, network: Option<
                 let Some(pattern) = parts.next().filter(|s| !s.is_empty()) else {
                     return unknown();
                 };
+                let Some(host) = host.as_deref() else { return unknown() };
                 let pattern = pattern.to_ascii_lowercase();
                 let hit = match kind {
                     "DOMAIN" => host == pattern,
@@ -337,13 +360,16 @@ mod tests {
             ("a.example.org", 1),
             ("three.local", 2),
         ] {
-            let v = match_rules(&rules, domain, None, None);
+            let v = match_rules(&rules, Some(domain), None, None, None);
             assert_eq!(v["ruleIndex"], index);
             assert_eq!(v["status"], "matched");
         }
-        let unknown = match_rules(&rules, "notexample.org", None, None);
+        let unknown = match_rules(&rules, Some("notexample.org"), None, None, None);
         assert_eq!(unknown, json!({"status":"indeterminate","ruleIndex":3}));
-        assert_eq!(match_rules(&rules[4..], "test.local", None, None)["target"], "Wrong");
+        assert_eq!(
+            match_rules(&rules[4..], Some("test.local"), None, None, None)["target"],
+            "Wrong"
+        );
         for s in ["a..b", "127.0.0.1", "https://example.org", "x:123", "-bad.local"] {
             assert!(!valid_domain(s));
         }
@@ -352,16 +378,74 @@ mod tests {
     #[test]
     fn connection_conditions_preserve_order_and_unknowns() {
         let rules = ["DST-PORT,443,Port", "NETWORK,udp,Udp", "MATCH,Default"].map(Yaml::from);
-        let eval = |port, net| match_rules(&rules, "example.test", port, net);
+        let eval = |port, net| match_rules(&rules, Some("example.test"), None, port, net);
         assert_eq!(eval(None, Some("udp"))["status"], "indeterminate");
         assert_eq!(eval(Some(443), None)["target"], "Port");
         assert_eq!(eval(Some(80), None), json!({"status":"indeterminate","ruleIndex":1}));
         assert_eq!(eval(Some(80), Some("udp"))["target"], "Udp");
         assert_eq!(eval(Some(80), Some("tcp"))["target"], "Default");
         assert_eq!(
-            match_rules(&["DST-PORT,80-443,Port".into()], "x", Some(80), Some("tcp"))["status"],
+            match_rules(&["DST-PORT,80-443,Port".into()], Some("x"), None, Some(80), Some("tcp"))["status"],
             "indeterminate"
         );
+    }
+    #[test]
+    fn mcp_cidr_validation_and_explanation() {
+        let v6 = json!({"kind":"IP-CIDR6","cidr":"2001:db8::/32","target":"REJECT"});
+        for bad in [
+            "192.0.2.0/24",
+            "2001:db8::1/32",
+            "2001:db8::/129",
+            "::1",
+            "::/0,no-resolve",
+        ] {
+            let mut item = v6.clone();
+            item["cidr"] = json!(bad);
+            assert!(parsed_rules(&json!([item])).is_none(), "{bad}");
+        }
+        let mut alias = v6.clone();
+        alias["cidr"] = json!("2001:0DB8:0:0::/32");
+        assert!(parsed_rules(&json!([alias])).is_some());
+        assert!(parsed_rules(&json!([v6, alias])).is_none());
+        let rules = [
+            "IP-CIDR,192.0.2.0/24,V4,no-resolve",
+            "IP-CIDR6,2001:db8::/32,V6,no-resolve",
+            "MATCH,Default",
+        ]
+        .map(Yaml::from);
+        for (ip, target) in [
+            ("192.0.2.255", "V4"),
+            ("2001:db8:ffff::1", "V6"),
+            ("192.0.3.0", "Default"),
+            ("2001:db9::1", "Default"),
+        ] {
+            assert_eq!(
+                match_rules(&rules, None, Some(ip.parse().unwrap()), None, None)["target"],
+                target
+            );
+        }
+        assert_eq!(
+            match_rules(&rules, Some("example.test"), None, None, None)["status"],
+            "indeterminate"
+        );
+        let ip = Some("192.0.2.1".parse().unwrap());
+        for malformed in [
+            "IP-CIDR,192.0.2.0/24,YES,src",
+            "IP-CIDR,192.0.2.0/24,YES,no-resolve,extra",
+            "IP-CIDR,bad,YES",
+        ] {
+            assert_eq!(
+                match_rules(&[Yaml::from(malformed)], None, ip, None, None)["status"],
+                "indeterminate"
+            );
+        }
+        let op = super::super::Op::Explain;
+        let mut args = json!({"scope":{"profileUid":"R","portId":"A"}});
+        assert!(!op.valid(args.as_object().unwrap()));
+        args["destinationIp"] = json!("::1");
+        assert!(op.valid(args.as_object().unwrap()));
+        args["destinationIp"] = json!("::1/128");
+        assert!(!op.valid(args.as_object().unwrap()));
     }
     #[test]
     fn typed_conditions_validate_before_saving() {
@@ -403,18 +487,18 @@ mod tests {
             port: Some(4001),
             ..Default::default()
         };
-        let result = explain(&rt, &p, "a.local", None, None).unwrap();
+        let result = explain(&rt, &p, Some("a.local"), None, None, None).unwrap();
         assert_eq!(result["target"], "[redacted]");
         assert_eq!(result["status"], "matched");
         p.id = Some("b".into());
         p.port = Some(4002);
-        let result = explain(&rt, &p, "a.local", None, None).unwrap();
+        let result = explain(&rt, &p, Some("a.local"), None, None, None).unwrap();
         assert_eq!(
             result,
             json!({"status":"fixed","target":"DIRECT","source":"generatedConfig"})
         );
         rt.config.as_mut().unwrap()["listeners"][1]["proxy"] = Yaml::from("Alt");
-        assert!(explain(&rt, &p, "a.local", None, None).is_err());
+        assert!(explain(&rt, &p, Some("a.local"), None, None, None).is_err());
     }
 
     #[test]

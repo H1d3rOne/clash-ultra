@@ -105,6 +105,7 @@ interface IVergePortProxy {
   ruleOverrides?: Array<
     { target: 'DIRECT' | 'REJECT' | 'PORT-DEFAULT' } & (
       | { kind: 'DOMAIN' | 'DOMAIN-SUFFIX' | 'DOMAIN-KEYWORD'; domain: string }
+      | { kind: 'IP-CIDR' | 'IP-CIDR6'; cidr: string }
       | { kind: 'DST-PORT'; port: number }
       | { kind: 'NETWORK'; network: 'tcp' | 'udp' }
     )

@@ -2492,7 +2492,7 @@ MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟
 
 ### 端口规则解释与换绑预览
 
-- `explain_port_route(scope,domain)`：从已生成配置中的端口入口解释规则，可选传入 destinationPort、network，不做 DNS、不访问目的地。要求同时传订阅和端口；直连、固定出口、链式出口读取 listener 的 proxy，规则入口按顺序检查 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、单一 DST-PORT、NETWORK 和 MATCH。遇到不能静态判断的前置规则即报告 indeterminate，不跳过它猜测后面的 MATCH。响应不包含原始规则、域名或订阅地址，不代表真实流量观测。
+- `explain_port_route(scope,domain)`：从已生成配置中的端口入口解释规则，可选传入 destinationIp、destinationPort、network（也可只给 destinationIp 而不给域名），不做 DNS、不访问目的地。要求同时传订阅和端口；直连、固定出口、链式出口读取 listener 的 proxy，规则入口按顺序检查 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、单一 DST-PORT、NETWORK、目标 IP-CIDR / IP-CIDR6 和 MATCH。遇到不能静态判断的前置规则即报告 indeterminate，不跳过它猜测后面的 MATCH。响应不包含原始规则、域名或订阅地址，不代表真实流量观测。
 - `preview_port_rebind(scope,targetProfileUid)`：只读比较当前绑定和目标订阅，列出换绑前需复核的节点选择、固定出口及链式配置，区分目标订阅是否启用。预览不激活订阅、不修改配置、不重载内核。
 
 ### 未激活订阅：离线节点预设
@@ -2538,7 +2538,7 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" \
 ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" cargo test --locked -p clash-ultra --lib mcp_rule_overrides_live_listeners -- --ignored
 ```
 
-测试通过三个临时 loopback HTTP 代理访问两个本地 HTTP 服务：同一域名在 A 被拒、在 B 可达；C 按域名关键词、目标端口、TCP 依次判定。同一请求经 B 不受 C 的规则影响。测试不读写真实端口配置。
+测试通过四个临时 loopback HTTP 代理访问本地 IPv4 和 IPv6 HTTP 服务：同一域名在 A 被拒、在 B 可达；C 按域名关键词、目标端口、TCP 依次判定。D 拒绝规则覆盖的 IPv4 和 IPv6 字面地址；同一请求经 B 不受 C、D 的规则影响。测试不读写真实端口配置。
 
 ### 切换单个端口的路由模式
 
@@ -2577,3 +2577,9 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" car
 Vite 返回 200 只证明前端资源可读。桌面窗口初始化后还应直接检查开发版 loopback 服务（默认端口 11233，不使用系统代理）：`GET /commands/pac` 返回 PAC，未授权的 `POST /mcp` 在 MCP 关闭时返回 404、开启时返回 401，未知路径返回 404。各请求设 5 秒超时，启动稳定后重复一次。不要为了验收开启系统代理或改动真实订阅。
 
 实时端口组操作要求端口已启用、绑定唯一且订阅仍在启用列表。关闭订阅后，即使内核尚未重载、仍报告旧组，也不能用旧端口作用域列组、测速或切换。离线预设和仅保存的端口配置不受此限制。设置页应说明控制授权也允许修改端口绑定、规则与排序；显式热加载可能中断连接。
+
+### 按目标 IP 网段设置端口规则
+
+`set_port_rule_overrides` 接受 `{"kind":"IP-CIDR","cidr":"192.0.2.0/24","target":"REJECT"}`（IPv4）和 `{"kind":"IP-CIDR6","cidr":"2001:db8::/32","target":"DIRECT"}`（IPv6）。必须显式给出前缀长度并使用网络地址；拒绝地址族不符、主机位非零或同一列表内语义重复的网段。生成规则带 `no-resolve`，不会仅为了匹配覆盖规则而发起 DNS；顺序及端口隔离与域名规则一致。
+
+`explain_port_route` 可传 `destinationIp`（单个 IP 字面量，无端口和前缀），不要求同时提供域名；也可以同时提供已知域名和 IP。缺少信息而无法判断前置条件时返回 `indeterminate`，不能用后面的 MATCH 冒充解释。返回值不回显目标地址。本工具只解释已生成的配置，不代表已观测到流量。

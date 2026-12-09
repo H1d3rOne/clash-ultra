@@ -119,7 +119,7 @@ impl Op {
             Self::GetRules => (&["scope"], &[]),
             Self::SetPortMode => (&["scope", "revision", "mode", "applyNow"], &[]),
             Self::SetRules => (&["scope", "revision", "rules"], &[]),
-            Self::Explain => (&["scope", "domain"], &["destinationPort", "network"]),
+            Self::Explain => (&["scope"], &["domain", "destinationIp", "destinationPort", "network"]),
             Self::RebindDisabled => (&["scope", "targetProfileUid", "revision", "resetPortOverrides"], &[]),
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
@@ -147,6 +147,7 @@ impl Op {
                 "mode"=>json!({"enum":["rule","global","direct"]}),
                 "applyNow"=>json!({"type":"boolean","description":"Reload the full core configuration now; may interrupt connections."}),
                 "rules"=>ports::rules_schema(),
+                "destinationIp"=>json!({"type":"string","anyOf":[{"format":"ipv4"},{"format":"ipv6"}],"description":"Known destination IP literal. No DNS is performed."}),
                 "destinationPort"=>json!({"type":"integer","minimum":1,"maximum":65535}),
                 "network"=>json!({"enum":["tcp","udp"]}),
                 "resetPortOverrides"=>json!({"type":"boolean","description":"Confirm clearing port-specific references to the previous subscription"}),
@@ -190,7 +191,7 @@ impl Op {
             }
             Self::Select => "Select and save a member in exactly one scoped selector; rejects stale revisions.",
         };
-        Tool::new(
+        let mut tool = Tool::new(
             self.name(),
             desc,
             JsonObject::from_iter([
@@ -199,7 +200,14 @@ impl Op {
                 ("required".into(), json!(required)),
                 ("additionalProperties".into(), json!(false)),
             ]),
-        )
+        );
+        if self == Self::Explain {
+            std::sync::Arc::make_mut(&mut tool.input_schema).insert(
+                "anyOf".into(),
+                json!([{"required":["domain"]},{"required":["destinationIp"]}]),
+            );
+        }
+        tool
     }
     fn valid(self, args: &JsonObject) -> bool {
         let (req, opt) = self.fields();
@@ -207,7 +215,8 @@ impl Op {
             v.as_str()
                 .is_some_and(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
         };
-        req.iter().all(|&k| args.contains_key(k))
+        (self != Self::Explain || args.contains_key("domain") || args.contains_key("destinationIp"))
+            && req.iter().all(|&k| args.contains_key(k))
             && args.iter().all(|(k, v)| {
                 (req.contains(&k.as_str()) || opt.contains(&k.as_str()))
                     && match k.as_str() {
@@ -220,6 +229,7 @@ impl Op {
                         "applyNow" | "resetPortOverrides" => v.is_boolean(),
                         "mode" => matches!(v.as_str(), Some("rule" | "global" | "direct")),
                         "rules" => ports::parsed_rules(v).is_some(),
+                        "destinationIp" => v.as_str().is_some_and(|s| s.parse::<std::net::IpAddr>().is_ok()),
                         "destinationPort" => v.as_u64().is_some_and(|p| (1..=65535).contains(&p)),
                         "network" => matches!(v.as_str(), Some("tcp" | "udp")),
                         "domain" => v.as_str().is_some_and(ports::valid_domain),
@@ -311,7 +321,8 @@ impl Op {
             return ports::explain(
                 &runtime,
                 entry,
-                args["domain"].as_str().ok_or("Missing domain")?,
+                args["domain"].as_str(),
+                args["destinationIp"].as_str().and_then(|s| s.parse().ok()),
                 args["destinationPort"].as_u64().and_then(|p| u16::try_from(p).ok()),
                 args["network"].as_str(),
             );
