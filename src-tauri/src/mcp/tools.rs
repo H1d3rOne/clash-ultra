@@ -131,7 +131,10 @@ impl McpTools {
         match access {
             Access::Read => true,
             Access::Control => self.control_allowed().await,
-            Access::Test => {
+            Access::Test | Access::TestAndControl => {
+                if access == Access::TestAndControl && !self.control_allowed().await {
+                    return false;
+                }
                 #[cfg(test)]
                 if let Some(fixture) = &self.control {
                     return fixture.tests.load(std::sync::atomic::Ordering::Acquire);

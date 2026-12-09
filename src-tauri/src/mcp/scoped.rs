@@ -28,6 +28,7 @@ pub(super) enum Access {
     Read,
     Test,
     Control,
+    TestAndControl,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,10 +49,11 @@ pub(super) enum Op {
     Job,
     Cancel,
     Select,
+    SelectFastest,
 }
 
 impl Op {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Ports,
         Self::Explain,
         Self::GetRules,
@@ -68,6 +70,7 @@ impl Op {
         Self::Job,
         Self::Cancel,
         Self::Select,
+        Self::SelectFastest,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -87,6 +90,7 @@ impl Op {
             Self::Job => "get_node_test_job",
             Self::Cancel => "cancel_node_test",
             Self::Select => "select_group_node",
+            Self::SelectFastest => "select_fastest_tested_node",
         }
     }
     pub fn access(self) -> Access {
@@ -98,6 +102,7 @@ impl Op {
             | Self::SetRules
             | Self::SetPortMode => Access::Control,
             Self::Test | Self::Job | Self::Cancel => Access::Test,
+            Self::SelectFastest => Access::TestAndControl,
             _ => Access::Read,
         }
     }
@@ -122,6 +127,7 @@ impl Op {
             Self::SetSort => (&["scope", "groupId", "revision", "sortBy"], &[]),
             Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy", "sortOrder"]),
             Self::Test => (&["scope", "groupId", "revision"], &["nodeIds"]),
+            Self::SelectFastest => (&["scope", "groupId", "revision", "jobId"], &[]),
             Self::Select => (&["scope", "groupId", "revision", "nodeId"], &[]),
             Self::Job => (&["jobId"], &["offset", "limit"]),
             Self::Cancel => (&["jobId"], &[]),
@@ -179,6 +185,9 @@ impl Op {
             Self::Test => "Start a bounded latency test of up to 64 group members. Does not select a node.",
             Self::Job => "Read latency results sorted fastest first, failures last.",
             Self::Cancel => "Cancel the active node test without changing node selections.",
+            Self::SelectFastest => {
+                "Explicitly select the lowest-latency successful member of this completed test job. Does not probe."
+            }
             Self::Select => "Select and save a member in exactly one scoped selector; rejects stale revisions.",
         };
         Tool::new(
@@ -246,7 +255,13 @@ impl Op {
         }
         let _reload_guard = if matches!(
             self,
-            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort | Self::SetRules | Self::SetPortMode
+            Self::Select
+                | Self::SelectFastest
+                | Self::SetPreset
+                | Self::RebindDisabled
+                | Self::SetSort
+                | Self::SetRules
+                | Self::SetPortMode
         ) {
             Some(
                 crate::core::CoreManager::global()
@@ -396,9 +411,18 @@ impl Op {
         if !selectable(group) {
             return Err("Only manual selectors support saved selection");
         }
+        let fastest = if self == Self::SelectFastest {
+            Some(jobs::fastest(
+                args["jobId"].as_str().ok_or("Missing jobId")?,
+                &revision,
+            )?)
+        } else {
+            None
+        };
+        let requested = fastest.as_ref().map(|(id, _)| id.as_str()).or(args["nodeId"].as_str());
         let node = all
             .iter()
-            .find(|n| Some(nid(n).as_str()) == args["nodeId"].as_str())
+            .find(|n| Some(nid(n).as_str()) == requested)
             .ok_or("Node not in this group")?;
         if matches!(group.name.as_str(), "." | "..") {
             return Err("Unsupported group name");
@@ -412,7 +436,12 @@ impl Op {
             return Err("Runtime changed during selection; refresh state");
         }
         save_selection(uid, port, &group.name, node).await?;
-        Ok(json!({"groupId":gid(group),"nodeId":nid(node),"name":label(node),"saved":true}))
+        let mut out = json!({"groupId":gid(group),"nodeId":nid(node),"name":label(node),"saved":true});
+        if let Some((_, ms)) = fastest {
+            out["jobId"] = args["jobId"].clone();
+            out["latencyMs"] = json!(ms);
+        }
+        Ok(out)
     }
 }
 
@@ -520,7 +549,7 @@ async fn save_selection(uid: &str, port: Option<&str>, g: &str, n: &str) -> Resu
     if let Some(id) = port {
         let config = Config::app_config().await;
         config
-            .with_data_modify(|mut cfg| async move {
+            .with_clean_data_modify(|mut cfg| async move {
                 store_port_selection(&mut cfg, uid, id, g, n)?;
                 Ok((cfg, ()))
             })
@@ -535,7 +564,7 @@ async fn save_selection(uid: &str, port: Option<&str>, g: &str, n: &str) -> Resu
     } else {
         let config = Config::profiles().await;
         config
-            .with_data_modify(|mut cfg| async move {
+            .with_clean_data_modify(|mut cfg| async move {
                 anyhow::ensure!(cfg.current.as_deref() == Some(uid));
                 let p = cfg
                     .items

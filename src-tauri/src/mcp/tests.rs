@@ -256,8 +256,22 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     control.allowed.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 24);
+    let both = client.list_all_tools().await?;
+    assert_eq!(both.len(), 25);
+    assert!(both.iter().any(|t| t.name == "select_fastest_tested_node"));
+    let fastest = || {
+        CallToolRequestParams::new("select_fastest_tested_node").with_arguments(
+            json!({"scope":{"profileUid":"R"},"groupId":"G","revision":"rev","jobId":"test"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+    };
+    control.allowed.store(false, Ordering::Release);
+    assert!(client.call_tool(fastest()).await.is_err());
+    control.allowed.store(true, Ordering::Release);
     control.tests.store(false, Ordering::Release);
+    assert!(client.call_tool(fastest()).await.is_err());
     assert!(
         client
             .call_tool(

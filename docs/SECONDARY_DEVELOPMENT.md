@@ -2478,7 +2478,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ### 已实现：按端口和订阅操作节点
 
-MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟测试」为 15 个，另开「允许控制」为 21 个，两者都开为 24 个。客户端在权限变化后重新执行 `tools/list`。
+MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟测试」为 15 个，另开「允许控制」为 21 个，两者都开为 25 个。客户端在权限变化后重新执行 `tools/list`。
 
 | 权限 | 调用顺序及返回值 |
 |---|---|
@@ -2566,3 +2566,8 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" car
 ```
 `port` 是目标服务端口（整数 1–65535），不是本地代理监听端口；`network` 为 tcp 或 udp。关键词为 1–253 字节的 ASCII 字母、数字、点或连字符，不区分大小写。不同类型的条件字段不能混用。
 `explain_port_route(scope,domain,destinationPort?,network?)` 可传相同连接信息，不发送流量。遇到可能先行命中但缺少必要信息或无法解析的条件时返回 indeterminate，不越过该条件报告后面的 MATCH。端口范围等更复杂的订阅规则不尝试推断。
+
+### 显式切换到一批测速结果中延迟最低的节点
+
+`select_fastest_tested_node(scope,groupId,revision,jobId)` 同时要求「允许节点延迟测试」和「允许控制」。先用 `test_group_nodes` 启动测试，再用 `get_node_test_job` 等到 complete。只有显式调用切换工具才会改变手动选择组；不重复测速，不使用旧的内核延迟历史。测试只包含部分成员时，仅从这批成员中选择。并列时按组内原顺序。
+任务被替换、取消、过期、尚未完成、无成功项，或当前组版本不匹配时均不切换。成功返回 jobId、nodeId、latencyMs 及 saved；可用 `list_group_nodes` 回读。此处“最快”只指此次延迟最低，不代表下载速度最高。
