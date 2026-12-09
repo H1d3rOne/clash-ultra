@@ -658,10 +658,8 @@ impl IVerge {
             };
         }
 
-        patch!(mcp_enabled);
-        patch!(mcp_allow_tests);
-        patch!(mcp_permission);
-        patch!(mcp_allow_dangerous);
+        // MCP grants are changed only by the dedicated authorization commands.
+        // A stale full-settings patch must not restore a revoked permission.
         patch!(app_log_level);
         patch!(app_log_max_size);
         patch!(app_log_max_count);

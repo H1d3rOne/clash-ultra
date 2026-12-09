@@ -1,23 +1,23 @@
-use crate::{
-    config::{Config, IVerge},
-    feat,
-};
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use super::credential::{Action, NativeToken};
+use crate::config::{Config, IVerge};
 use serde::Serialize;
-use subtle::ConstantTimeEq;
+use std::sync::LazyLock;
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 use tokio::sync::Mutex;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-// patch_app_config applies the in-memory draft before saving it. Keep the route
+// The in-memory grant changes before it reaches disk. Keep the route
 // closed during that window and after a failed save, until settings are saved again.
 pub(super) static SETTINGS_LOCK: Mutex<()> = Mutex::const_new(());
 static SETTINGS_BLOCKED: AtomicBool = AtomicBool::new(false);
 
-const STORE_ERROR: &str = "MCP credential store unavailable";
-// Keep secrets out of IVerge, backups, logs, generic IPC and the WebView.
-static TOKEN: Mutex<Option<String>> = Mutex::const_new(None);
+static TOKEN: LazyLock<NativeToken> = LazyLock::new(|| {
+    NativeToken::new(
+        "app.clash-ultra.desktop.mcp",
+        format!("port-{}", IVerge::get_singleton_port()),
+    )
+});
 
 fn permitted(cfg: &IVerge) -> bool {
     cfg.mcp_enabled == Some(true)
@@ -25,49 +25,12 @@ fn permitted(cfg: &IVerge) -> bool {
         && !cfg.mcp_allow_dangerous.unwrap_or(false)
 }
 
-fn generate() -> Result<String, &'static str> {
-    let mut random = [0; 32];
-    getrandom::fill(&mut random).map_err(|_| STORE_ERROR)?;
-    Ok(URL_SAFE_NO_PAD.encode(random))
-}
-
-async fn credential(create: bool, rotate: bool) -> Result<String, &'static str> {
-    let mut cache = TOKEN.lock().await;
-    if !rotate && let Some(token) = cache.as_ref() {
-        return Ok(token.clone());
-    }
-    let token = tokio::task::spawn_blocking(move || {
-        let entry = keyring::Entry::new(
-            "app.clash-ultra.desktop.mcp",
-            &format!("port-{}", IVerge::get_singleton_port()),
-        )
-        .map_err(|_| STORE_ERROR)?;
-        if !rotate {
-            match entry.get_password() {
-                Ok(s) if URL_SAFE_NO_PAD.decode(&s).is_ok_and(|v| v.len() == 32) => return Ok(s),
-                Err(keyring::Error::NoEntry) if create => (),
-                _ => return Err(STORE_ERROR),
-            }
-        }
-        let token = generate()?;
-        entry.set_password(&token).map_err(|_| STORE_ERROR)?;
-        Ok(token)
-    })
-    .await
-    .map_err(|_| STORE_ERROR)??;
-    *cache = Some(token.clone());
-    Ok(token)
-}
-
 pub(super) async fn enabled() -> bool {
     !SETTINGS_BLOCKED.load(Ordering::Acquire) && permitted(&Config::app_config().await.data_arc())
 }
 
 pub(super) async fn matches(candidate: &str) -> bool {
-    candidate.len() == 43
-        && credential(false, false)
-            .await
-            .is_ok_and(|s| bool::from(s.as_bytes().ct_eq(candidate.as_bytes())))
+    TOKEN.matches(candidate).await
 }
 
 fn permits_control(cfg: &IVerge) -> bool {
@@ -118,7 +81,7 @@ pub(crate) async fn set_mcp_enabled(enabled: bool) -> Result<Status, &'static st
     let _change = SETTINGS_LOCK.lock().await;
     SETTINGS_BLOCKED.store(true, Ordering::Release);
     if enabled {
-        credential(true, false).await?;
+        TOKEN.get(Action::ReadOrCreate).await?;
     }
     save_access(enabled, false, false).await
 }
@@ -138,45 +101,79 @@ async fn save_access(enabled: bool, control: bool, tests: bool) -> Result<Status
     if !tests {
         super::scoped::jobs::clear();
     }
-    feat::patch_app_config(
-        &IVerge {
-            mcp_enabled: Some(enabled),
-            mcp_allow_tests: Some(tests),
-            mcp_permission: Some(if control { "control" } else { "read-only" }.into()),
-            mcp_allow_dangerous: Some(false),
-            ..Default::default()
-        },
-        false,
-    )
-    .await
-    .map_err(|_| "Failed to save MCP settings")?;
+    let config = Config::app_config().await;
+    config
+        .with_clean_data_modify(|mut cfg| async move {
+            update_access(&mut cfg, enabled, control, tests);
+            Ok((cfg, ()))
+        })
+        .await
+        .map_err(|_| "Settings changed concurrently; retry the MCP settings update")?;
+    config
+        .data_arc()
+        .save_file()
+        .await
+        .map_err(|_| "Failed to save MCP settings")?;
     SETTINGS_BLOCKED.store(false, Ordering::Release);
     Ok(mcp_status().await)
 }
 
+fn update_access(cfg: &mut IVerge, enabled: bool, control: bool, tests: bool) {
+    cfg.mcp_enabled = Some(enabled);
+    cfg.mcp_permission = Some(if enabled && control { "control" } else { "read-only" }.into());
+    cfg.mcp_allow_tests = Some(enabled && tests);
+    cfg.mcp_allow_dangerous = Some(false);
+}
+
 #[tauri::command]
 pub(crate) async fn copy_mcp_token(app: tauri::AppHandle) -> Result<(), &'static str> {
+    let _change = SETTINGS_LOCK.lock().await;
     if !enabled().await {
         return Err("MCP is disabled");
     }
     app.clipboard()
-        .write_text(credential(false, false).await?)
+        .write_text(TOKEN.get(Action::Read).await?)
         .map_err(|_| "Clipboard unavailable")
 }
 
 #[tauri::command]
 pub(crate) async fn rotate_mcp_token() -> Result<(), &'static str> {
+    let _change = SETTINGS_LOCK.lock().await;
     if !enabled().await {
         return Err("MCP is disabled");
     }
-    let _change = SETTINGS_LOCK.lock().await;
     super::scoped::jobs::clear();
-    credential(false, true).await.map(|_| ())
+    TOKEN.get(Action::Rotate).await.map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stale_general_patch_cannot_restore_revoked_grants() {
+        let stale = IVerge {
+            mcp_enabled: Some(true),
+            mcp_permission: Some("control".into()),
+            mcp_allow_tests: Some(true),
+            mcp_allow_dangerous: Some(true),
+            language: Some("zh".into()),
+            ..Default::default()
+        };
+        for enabled in [false, true] {
+            let mut cfg = IVerge::default();
+            update_access(&mut cfg, true, true, true);
+            assert!(permits_control(&cfg));
+            assert_eq!(cfg.mcp_allow_tests, Some(true));
+            update_access(&mut cfg, enabled, false, false);
+            cfg.patch_config(&stale);
+            assert_eq!(cfg.language.as_deref(), Some("zh"));
+            assert_eq!(cfg.mcp_enabled, Some(enabled));
+            assert_eq!(cfg.mcp_permission.as_deref(), Some("read-only"));
+            assert_eq!(cfg.mcp_allow_tests, Some(false));
+            assert_eq!(cfg.mcp_allow_dangerous, Some(false));
+        }
+    }
+
     #[test]
     fn control_requires_explicit_limited_permission() {
         let cfg = IVerge::default();
