@@ -1,0 +1,19 @@
+{
+  "servers": {
+    "clash-ultra-dev": {
+      "type": "http",
+      "url": "http://127.0.0.1:11233/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:clash-ultra-token}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "clash-ultra-token",
+      "type": "promptString",
+      "description": "Clash Ultra development MCP token",
+      "password": true
+    }
+  ]
+}

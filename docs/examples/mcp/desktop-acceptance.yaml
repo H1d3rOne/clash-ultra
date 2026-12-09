@@ -1,0 +1,10 @@
+# Local subscription fixture: no provider URLs or credentials.
+proxies:
+  - { name: Direct-B, type: direct }
+  - { name: Direct-A, type: direct }
+proxy-groups:
+  - name: Fixture-Pick
+    type: select
+    proxies: [Direct-B, Direct-A, REJECT]
+rules:
+  - MATCH,Fixture-Pick
