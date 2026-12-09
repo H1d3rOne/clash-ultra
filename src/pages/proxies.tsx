@@ -1047,6 +1047,12 @@ const ProxyPage = () => {
             overrideGroups={overrideGroups}
             excludeRuntimeGroupPrefixes={excludeRuntimeGroupPrefixes}
             getGroupDisplayName={getGroupDisplayName}
+            sortProfileUid={
+              activePortView?.portProxy.id
+                ? activePortView.profile.uid
+                : activeProfileForNodeAction?.uid
+            }
+            sortPortId={activePortView?.portProxy.id}
             profileUid={activeProfileForNodeAction?.uid}
             readOnly={false}
             skipSelectionSave={

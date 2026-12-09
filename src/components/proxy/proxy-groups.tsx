@@ -40,6 +40,7 @@ import { useProxiesData } from '@/providers/app-data-context'
 import {
   calcuProxies,
   readProfileFile,
+  saveNodeSortPreference,
   saveProfileFile,
   updateProxyChainConfigInRuntime,
 } from '@/services/cmds'
@@ -51,6 +52,7 @@ import { proxiesToShareText } from '@/utils/uri-serializer'
 
 import { ScrollTopButton } from '../layout/scroll-top-button'
 
+import { SORT_KEYS } from './node-sort-preference'
 import { ProxyChain } from './proxy-chain'
 import { ProxyGroupBuilderDrawer } from './proxy-group-builder-drawer'
 import {
@@ -74,6 +76,8 @@ interface Props {
   overrideGroups?: IProxyGroupItem[]
   excludeRuntimeGroupPrefixes?: string[]
   getGroupDisplayName?: (groupName: string) => string
+  sortProfileUid?: string
+  sortPortId?: string
   profileUid?: string
   readOnly?: boolean
   skipSelectionSave?: boolean
@@ -255,6 +259,8 @@ export const ProxyGroups = (props: Props) => {
     overrideGroups,
     excludeRuntimeGroupPrefixes,
     getGroupDisplayName,
+    sortProfileUid,
+    sortPortId,
     profileUid,
     readOnly = false,
     skipSelectionSave = false,
@@ -366,6 +372,24 @@ export const ProxyGroups = (props: Props) => {
     isChainMode,
     activeSelectedGroup,
     renderOverrideGroups,
+    sortProfileUid,
+    sortPortId,
+  )
+
+  const onUserHeadState = useCallback(
+    (group: string, patch: Partial<HeadState>) => {
+      if (sortProfileUid && patch.sortType !== undefined) {
+        void saveNodeSortPreference(
+          sortProfileUid,
+          sortPortId,
+          group,
+          SORT_KEYS[patch.sortType],
+        ).catch((error) => showNotice.error(error))
+        return
+      }
+      onHeadState(group, patch)
+    },
+    [sortProfileUid, sortPortId, onHeadState],
   )
 
   const getGroupHeadState = useCallback(
@@ -1105,7 +1129,7 @@ export const ProxyGroups = (props: Props) => {
       onDeleteNodes={profileUid ? handleDeleteNodes : undefined}
       onSelectSingleNode={selectSingleNode}
       onToggleNodeSelection={toggleNodeSelection}
-      onHeadState={onHeadState}
+      onHeadState={onUserHeadState}
       onChangeProxy={handleChangeProxy}
       testDisabled={false}
       profileUid={profileUid}

@@ -6,6 +6,7 @@ import { useAppRefreshers, useProxiesData } from '@/providers/app-data-context'
 import delayManager from '@/services/delay'
 import { debugLog } from '@/utils/debug'
 
+import { applySortPreferences } from './node-sort-preference'
 import { filterSort } from './use-filter-sort'
 import {
   DEFAULT_STATE,
@@ -107,13 +108,26 @@ export const useRenderList = (
   isChainMode?: boolean,
   selectedGroup?: string | null,
   overrideGroups?: IProxyGroupItem[],
+  sortProfileUid?: string,
+  sortPortId?: string,
 ) => {
   // 使用全局数据提供者
   const { proxies: proxiesData } = useProxiesData()
   const { refreshProxy } = useAppRefreshers()
   const { verge } = useVerge()
   const { width } = useWindowWidth()
-  const [headStates, setHeadState] = useHeadStateNew()
+  const [localHeads, setHeadState] = useHeadStateNew(sortProfileUid, sortPortId)
+  const headStates = useMemo(
+    () =>
+      applySortPreferences(
+        localHeads,
+        DEFAULT_STATE,
+        verge?.node_sort_preferences,
+        sortProfileUid,
+        sortPortId,
+      ),
+    [localHeads, verge?.node_sort_preferences, sortProfileUid, sortPortId],
+  )
   const latencyTimeout = verge?.default_latency_timeout
 
   // 获取运行时配置用于链式代理模式

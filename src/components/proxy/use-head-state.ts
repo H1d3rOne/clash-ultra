@@ -54,9 +54,12 @@ function headStateReducer(
   }
 }
 
-export function useHeadStateNew() {
+export function useHeadStateNew(profileUid?: string, portId?: string) {
   const { profiles } = useProfiles()
-  const current = profiles?.current || ''
+  const current =
+    profileUid && portId
+      ? JSON.stringify([profileUid, portId])
+      : (profileUid ?? profiles?.current ?? '')
 
   const [state, dispatch] = useReducer(headStateReducer, {})
 

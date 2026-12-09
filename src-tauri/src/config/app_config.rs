@@ -31,6 +31,8 @@ pub struct IRuleTemplateExtraRule {
 /// ### `ultra.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct IVerge {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub node_sort_preferences: Vec<super::node_sort::NodeSort>,
     pub mcp_enabled: Option<bool>,
     pub mcp_allow_tests: Option<bool>,
     pub mcp_permission: Option<String>,

@@ -935,7 +935,15 @@ interface IProxyConfig
     | 'sudoku'
 }
 
+interface INodeSortPreference {
+  profileUid: string
+  portId?: string
+  group: string
+  sortBy: 'default' | 'latency' | 'name' | 'speed'
+}
+
 interface IVergeConfig {
+  node_sort_preferences?: INodeSortPreference[]
   mcp_enabled?: boolean
   mcp_allow_tests?: boolean
   mcp_permission?: 'read-only' | 'control'

@@ -3,6 +3,7 @@ mod clash;
 #[allow(clippy::module_inception)]
 mod config;
 mod encrypt;
+pub mod node_sort;
 mod prfitem;
 pub mod profiles;
 pub mod runtime;

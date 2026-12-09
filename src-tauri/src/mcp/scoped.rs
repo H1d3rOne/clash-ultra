@@ -39,6 +39,7 @@ pub(super) enum Op {
     SetPreset,
     Groups,
     Nodes,
+    SetSort,
     Test,
     Job,
     Cancel,
@@ -46,7 +47,7 @@ pub(super) enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Ports,
         Self::Explain,
         Self::Preview,
@@ -55,6 +56,7 @@ impl Op {
         Self::SetPreset,
         Self::Groups,
         Self::Nodes,
+        Self::SetSort,
         Self::Test,
         Self::Job,
         Self::Cancel,
@@ -69,6 +71,7 @@ impl Op {
             Self::Presets => "list_profile_presets",
             Self::SetPreset => "set_profile_preset",
             Self::Groups => "list_proxy_groups",
+            Self::SetSort => "set_group_sort_preference",
             Self::Nodes => "list_group_nodes",
             Self::Test => "test_group_nodes",
             Self::Job => "get_node_test_job",
@@ -78,7 +81,7 @@ impl Op {
     }
     pub fn access(self) -> Access {
         match self {
-            Self::Select | Self::SetPreset | Self::RebindDisabled => Access::Control,
+            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort => Access::Control,
             Self::Test | Self::Job | Self::Cancel => Access::Test,
             _ => Access::Read,
         }
@@ -92,6 +95,7 @@ impl Op {
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
             Self::Groups => (&["scope"], &["offset", "limit"]),
+            Self::SetSort => (&["scope", "groupId", "revision", "sortBy"], &[]),
             Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy", "sortOrder"]),
             Self::Test => (&["scope", "groupId", "revision"], &["nodeIds"]),
             Self::Select => (&["scope", "groupId", "revision", "nodeId"], &[]),
@@ -115,6 +119,7 @@ impl Op {
                 "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
                 "offset"=>json!({"type":"integer","minimum":0}), "limit"=>json!({"type":"integer","minimum":1,"maximum":100}),
                 "sortOrder"=>json!({"enum":["asc","desc"],"description":"Only with name or latency; unknown latencies always sort last."}),
+                "sortBy" if self == Self::SetSort=>json!({"enum":["default","name","latency","speed"]}),
                 "sortBy"=>json!({"enum":["default","name","latency"]}),
                 "nodeIds"=>json!({"type":"array","items":id,"minItems":1,"maxItems":64,"uniqueItems":true}),
                 _=>id });
@@ -133,6 +138,7 @@ impl Op {
             }
             Self::Ports => "List configured port proxies and bound profiles (not proof of listening).",
             Self::Groups => "List live groups for a profile or its independent port view.",
+            Self::SetSort => "Persist node-page sort order for one scoped group. Does not probe or select nodes.",
             Self::Nodes => "List members, last known latency, saved selection and live selection without probing.",
             Self::Test => "Start a bounded latency test of up to 64 group members. Does not select a node.",
             Self::Job => "Read latency results sorted fastest first, failures last.",
@@ -176,6 +182,7 @@ impl Op {
                             matches!(v.as_str(), Some("asc" | "desc"))
                                 && matches!(args.get("sortBy").and_then(Value::as_str), Some("name" | "latency"))
                         }
+                        "sortBy" if self == Self::SetSort => v.as_str().is_some_and(crate::config::node_sort::valid),
                         "sortBy" => matches!(v.as_str(), Some("default" | "name" | "latency")),
                         "nodeIds" => v.as_array().is_some_and(|a| {
                             (1..=64).contains(&a.len())
@@ -198,7 +205,10 @@ impl Op {
         if matches!(self, Self::Job | Self::Cancel) {
             return jobs::inspect(args, self == Self::Cancel);
         }
-        let _reload_guard = if matches!(self, Self::Select | Self::SetPreset | Self::RebindDisabled) {
+        let _reload_guard = if matches!(
+            self,
+            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort
+        ) {
             Some(
                 crate::core::CoreManager::global()
                     .try_hold_config_update()
@@ -289,6 +299,7 @@ impl Op {
             sort_nodes(&mut rows, args["sortBy"].as_str(), args["sortOrder"] == "desc");
             let mut out=page(args,rows.into_iter().map(|(n,d)|json!({"nodeId":nid(n),"name":label(n),"latencyMs":d,"selected":group.now.as_ref()==Some(n)})));
             out["revision"] = json!(revision);
+            out["savedUiSort"] = json!(crate::config::node_sort::saved(&app, uid, port, &group.name));
             out["liveSelection"] = json!(group.now.as_deref().map(label));
             out["savedSelection"] = json!(
                 saved
@@ -301,6 +312,11 @@ impl Op {
         }
         if args["revision"].as_str() != Some(&revision) {
             return Err("Scope changed; refresh members and retest");
+        }
+        if self == Self::SetSort {
+            let sort = args["sortBy"].as_str().ok_or("Missing sort order")?;
+            crate::config::node_sort::save(uid, port, &group.name, sort).await?;
+            return Ok(json!({"groupId":gid(group),"savedUiSort":sort,"saved":true}));
         }
         if self == Self::Test {
             let ids = args["nodeIds"].as_array();

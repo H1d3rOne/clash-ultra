@@ -722,3 +722,17 @@ export const isPortInUse = async (port: number) => {
     return false
   }
 }
+
+export function saveNodeSortPreference(
+  profileUid: string,
+  portId: string | undefined,
+  group: string,
+  sortBy: INodeSortPreference['sortBy'],
+) {
+  return invoke<void>('save_node_sort_preference', {
+    profileUid,
+    portId,
+    group,
+    sortBy,
+  })
+}

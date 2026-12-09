@@ -262,6 +262,7 @@ mod app_init {
             mcp::auth::rotate_mcp_token,
             cmd::get_ultra_config,
             cmd::patch_ultra_config,
+            cmd::save_node_sort_preference,
             cmd::test_delay,
             cmd::test_proxy_delay,
             cmd::test_proxy_delay_batch,
