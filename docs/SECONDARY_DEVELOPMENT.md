@@ -2388,9 +2388,9 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 ---
 
-## 第 52 章：MCP Server 功能设计方案（待开发）
+## 第 52 章：MCP Server 只读服务（P0 实现与验收）
 
-> **状态：待开发，以下是建议契约，不是已发布接口。** Clash Ultra 作为 MCP Server，让本机 AI 客户端查询代理状态；不做 MCP Client。第一版的验收目标是：用户主动开启后，客户端可以列出订阅、辨认当前订阅，但不能改动网络出口。
+> **状态：P0 已在功能分支实现，尚未发布；P1/P2 仍是设计。** Clash Ultra 作为 MCP Server，让本机 AI 客户端查询代理状态；不做 MCP Client。第一版的验收目标是：用户主动开启后，客户端可以列出订阅、辨认当前订阅，但不能改动网络出口。
 
 ### 从哪里接入
 
@@ -2410,7 +2410,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 |---|---|---|
 | `get_profiles` | `Config::profiles()`，参考 `IProfiles::profiles_preview` | 按配置顺序列出 remote/local 主配置，只返回 `uid, name, isCurrent`。不含 URL、文件路径、扩展配置和请求头。无订阅是空列表。 |
 | `get_clash_info` | `cmd::get_clash_info` | 只返回配置中的 `mixed_port, socks_port, port`，不代表端口可达。`ClashInfo` 还含 `server, secret`，两者都不返回。 |
-| `get_proxy_mode` | `cmd::get_runtime_config` 的运行配置快照 | 只取 `mode`（rule/global/direct），不返回整份 YAML；没有可用值时返回不可用，不猜默认值。 |
+| `get_proxy_mode` | mihomo `get_base_config()` 生效状态（热切换不一定更新生成的 YAML） | 只取 `mode`（rule/global/direct），不返回整份 YAML；没有可用值时返回不可用，不猜默认值。 |
 | `get_running_mode` | `cmd::get_running_mode` | 返回内核启动方式 `Service / Sidecar / NotRunning`，不同于上行的流量路由模式。 |
 | `list_nodes` | Rust 端 `Handle::mihomo().await.get_proxies()` | 过滤策略组和内置策略，按名称排序后分页，只返回节点名称。不触发测速；内核离线报工具错误，不能伪装成零个节点。 |
 
@@ -2449,3 +2449,11 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 | 写入阶段回归 | 从 UI 和 MCP 分别切换同一订阅并比对生效状态；忙碌或验证失败不报告成功，切换失败不破坏原有配置。 |
 
 实施顺序：先用固定测试数据打通鉴权和握手，再用真实订阅列表替换桩，最后补齐其余四个读取工具和设置页。P0 的脱敏、权限检查和审计均为发布条件，不能留到写入阶段。通过验收后，再在本章登记实际 SDK 版本、实现文件、客户端配置示例（仅占位符）和测试结果。
+
+### P0 实现与复验
+
+- **入口**：设置页的 **MCP** 区域显示后端实际端点。开启后，点「复制令牌」；客户端选 Streamable HTTP，URL 使用设置页地址，请求头使用 `Authorization: Bearer <复制的令牌>`。不要把令牌放在 URL 中。更换令牌后须更新客户端；关闭开关不影响 PAC 和单例服务。
+- **代码**：`src-tauri/src/mcp/mod.rs` 将限长的 warp 请求交给 `rmcp 1.3.0` 的无会话 HTTP 服务；`tools.rs` 定义工具及投影；`auth.rs` 管理开关和系统凭据；设置卡片为 `src/components/setting/setting-mcp.tsx`。Token 只通过原生剪贴板命令交付，不通过配置或 WebView IPC 返回。Linux 需要可用的 Secret Service，不可用时不回退到明文文件。
+- **协议验证**：运行 `cargo test --locked -p clash-ultra --lib mcp::`。测试在随机 loopback 端口启动同一条 warp 路由，用真实 rmcp 客户端握手、列出五个工具、分两页读测试订阅，并检查 Host、Origin、Bearer、64 KiB 限制、权限收回与敏感字段。测试使用内存凭据和订阅样本，不访问个人订阅或操作系统凭据。
+- **已验证**：macOS 回环环境通过 rmcp 1.3.0 客户端和 MCP Inspector CLI 2.13.0 的只读订阅查询；设置环境变量 `MCP_INSPECTOR_CLI` 指向 Inspector 可执行文件后运行上述测试，即可复验两个客户端。前端类型检查及生产构建通过。
+- **尚需手工验收**：在目标桌面系统测试原生凭据授权、重启后连接、复制与轮换，在目标桌面客户端记录兼容版本，并在 MCP 开关前后验证唤窗和 PAC。SDK 回环测试不替代这些发布检查。

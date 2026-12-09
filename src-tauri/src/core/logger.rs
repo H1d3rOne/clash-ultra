@@ -125,7 +125,9 @@ impl Logger {
             .ok()
             .and_then(|v| log::LevelFilter::from_str(&v).ok())
             .unwrap_or(log_level);
-        spec.default(log_level);
+        spec.default(log_level)
+            .module("clash_ultra::mcp::audit", LevelFilter::Info)
+            .module("rmcp", LevelFilter::Warn);
         #[cfg(feature = "tracing")]
         spec.module("tauri", log::LevelFilter::Debug)
             .module("wry", log::LevelFilter::Off)

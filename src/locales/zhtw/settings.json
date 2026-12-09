@@ -1,4 +1,11 @@
 {
+  "mcp": {
+    "readOnly": "允許本機 MCP 用戶端讀取代理狀態",
+    "credentials": "存取憑證",
+    "copy": "複製權杖",
+    "rotate": "更換權杖",
+    "rotated": "舊權杖已失效，請複製新權杖並更新用戶端。"
+  },
   "page": {
     "actions": {
       "manual": "使用手冊",

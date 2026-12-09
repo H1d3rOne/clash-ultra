@@ -110,7 +110,7 @@ pub fn embed_server() {
             ))
         });
 
-    let commands = visible.or(scheme).or(pac);
+    let commands = visible.or(scheme).or(pac).or(crate::mcp::route(port));
 
     AsyncHandler::spawn(move || async move {
         warp::serve(commands)

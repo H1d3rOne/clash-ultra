@@ -731,6 +731,13 @@ export interface TranslationResources {
           }
         }
       }
+      mcp: {
+        copy: string
+        credentials: string
+        readOnly: string
+        rotate: string
+        rotated: string
+      }
       modals: {
         backup: {
           actions: {

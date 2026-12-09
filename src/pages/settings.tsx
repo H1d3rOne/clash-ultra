@@ -7,6 +7,7 @@ import { BasePage } from '@/components/base'
 import SettingAppAdvanced from '@/components/setting/setting-app-advanced'
 import SettingAppBasic from '@/components/setting/setting-app-basic'
 import SettingClash from '@/components/setting/setting-clash'
+import { SettingMcp } from '@/components/setting/setting-mcp'
 import SettingSystem from '@/components/setting/setting-system'
 import { openWebUrl } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
@@ -91,6 +92,7 @@ const SettingPage = () => {
             }}
           >
             <SettingAppAdvanced onError={onError} />
+            <SettingMcp />
           </Box>
         </Grid>
       </Grid>

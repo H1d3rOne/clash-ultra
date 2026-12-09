@@ -1,4 +1,11 @@
 {
+  "mcp": {
+    "readOnly": "允许本机 MCP 客户端读取代理状态",
+    "credentials": "访问凭据",
+    "copy": "复制令牌",
+    "rotate": "更换令牌",
+    "rotated": "旧令牌已失效，请复制新令牌并更新客户端。"
+  },
   "page": {
     "actions": {
       "manual": "使用手册",

@@ -1,4 +1,11 @@
 {
+  "mcp": {
+    "readOnly": "Allow local MCP clients (read-only)",
+    "credentials": "Access token",
+    "copy": "Copy token",
+    "rotate": "Rotate token",
+    "rotated": "Token rotated. Copy it to reconnect your clients."
+  },
   "page": {
     "actions": {
       "manual": "Manual",

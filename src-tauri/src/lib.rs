@@ -7,6 +7,7 @@ mod constants;
 mod core;
 mod enhance;
 mod feat;
+mod mcp;
 mod module;
 mod process;
 pub mod utils;
@@ -253,6 +254,10 @@ mod app_init {
             cmd::get_dns_config_content,
             cmd::validate_dns_config,
             cmd::get_clash_logs,
+            mcp::auth::mcp_status,
+            mcp::auth::set_mcp_enabled,
+            mcp::auth::copy_mcp_token,
+            mcp::auth::rotate_mcp_token,
             cmd::get_ultra_config,
             cmd::patch_ultra_config,
             cmd::test_delay,
