@@ -2492,7 +2492,7 @@ MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟
 
 ### 端口规则解释与换绑预览
 
-- `explain_port_route(scope,domain)`：从已生成配置中的端口入口解释规则，不做 DNS、不访问目的地。要求同时传订阅和端口；直连、固定出口、链式出口读取 listener 的 proxy，规则入口按顺序检查 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、MATCH。遇到不能静态判断的前置规则即报告 indeterminate，不跳过它猜测后面的 MATCH。响应不包含原始规则、域名或订阅地址，不代表真实流量观测。
+- `explain_port_route(scope,domain)`：从已生成配置中的端口入口解释规则，可选传入 destinationPort、network，不做 DNS、不访问目的地。要求同时传订阅和端口；直连、固定出口、链式出口读取 listener 的 proxy，规则入口按顺序检查 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、单一 DST-PORT、NETWORK 和 MATCH。遇到不能静态判断的前置规则即报告 indeterminate，不跳过它猜测后面的 MATCH。响应不包含原始规则、域名或订阅地址，不代表真实流量观测。
 - `preview_port_rebind(scope,targetProfileUid)`：只读比较当前绑定和目标订阅，列出换绑前需复核的节点选择、固定出口及链式配置，区分目标订阅是否启用。预览不激活订阅、不修改配置、不重载内核。
 
 ### 未激活订阅：离线节点预设
@@ -2526,9 +2526,9 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" \
 
 隔离验证：`node --experimental-strip-types --test scripts/node-sort-preference.test.mjs`。覆盖同一订阅的两个端口、订阅自身、同名组，以及旧过滤条件保留；后端持久化和工具权限运行 `cargo test --locked -p clash-ultra --lib mcp`。节点页端口标签支持共享偏好，端口管理页的独立卡片不在此范围。
 
-### 端口自己的域名规则（配置层）
+### 端口自己的覆盖规则（配置层）
 
-先用 `get_port_rule_overrides(scope)` 读取端口的有序覆盖列表和 `revision`。开启「允许控制」后用 `set_port_rule_overrides(scope,revision,rules)` 替换整张列表，传空数组清除。规则形如 `{"kind":"DOMAIN-SUFFIX","domain":"example.test","target":"REJECT"}`；支持 DOMAIN / DOMAIN-SUFFIX，出口可选 DIRECT、REJECT、PORT-DEFAULT（生成时使用该端口首选出口）。每个端口最多 64 条，按顺序首次命中，拒绝重复条件。订阅或端口变化须重新读取。
+先用 `get_port_rule_overrides(scope)` 读取端口的有序覆盖列表和 `revision`。开启「允许控制」后用 `set_port_rule_overrides(scope,revision,rules)` 替换整张列表，传空数组清除。规则形如 `{"kind":"DOMAIN-SUFFIX","domain":"example.test","target":"REJECT"}`；支持 DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD；另外可按目标端口及传输协议分流（见下）。出口可选 DIRECT、REJECT、PORT-DEFAULT（生成时使用该端口首选出口）。每个端口最多 64 条，按顺序首次命中，拒绝重复条件。订阅或端口变化须重新读取。
 
 只保存当前绑定的端口，不改共享订阅文件、顶层规则或同订阅的其他端口；规则模式下下次正常生成并加载配置时，覆盖规则排在订阅规则之前。global/direct 和链式出口不使用这些规则。写入返回 `saved:true,appliedToCore:false`，不会重启内核或更改系统代理/TUN。`explain_port_route` 解释已生成的规则，不把刚保存的列表冒充为实时状态。MCP 换绑时，覆盖列表也计入需要显式确认清理的端口设置。
 
@@ -2538,7 +2538,7 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" \
 ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" cargo test --locked -p clash-ultra --lib mcp_rule_overrides_live_listeners -- --ignored
 ```
 
-测试通过两个临时 loopback HTTP 代理访问本地 HTTP 服务：同一域名在 A 被拒、在 B 可达；未覆盖域名在 A 仍按订阅规则可达。测试不读写真实端口配置。
+测试通过三个临时 loopback HTTP 代理访问两个本地 HTTP 服务：同一域名在 A 被拒、在 B 可达；C 按域名关键词、目标端口、TCP 依次判定。同一请求经 B 不受 C 的规则影响。测试不读写真实端口配置。
 
 ### 切换单个端口的路由模式
 
@@ -2553,3 +2553,16 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" car
 - 只保存成功时返回 `saved:true, appliedToCore:false` 和新的 `portRevision`。之后可用新版本、相同模式和 `applyNow:true` 显式加载。
 - 立即加载前会校验候选配置，并比对已生成配置和内核报告的顶层模式、基础监听端口、LAN 与 TUN 开关。若无法证明改动只属于目标端口（例如涉及其他子规则），拒绝加载；不丢弃桌面草稿。内核接受重载时返回 `coreReloadAcknowledged:true, trafficVerified:false`，不会替用户访问任何测试站点。
 - 上述 `mcp_rule_overrides_live_listeners` 隔离测试也验证同一个 mihomo 进程中 A 按 rule → direct → global → rule 改变请求结果，B 仍可访问，顶层始终为 rule。这是内核数据面验证；MCP 权限、版本和配置差异检查由 Rust 测试单独覆盖。
+
+### 端口覆盖规则：目标端口、传输协议及域名关键词
+
+同一张有序列表可混用以下条件；首条命中生效，不按规则类型重新分组：
+```json
+[
+  {"kind":"DST-PORT","port":443,"target":"PORT-DEFAULT"},
+  {"kind":"NETWORK","network":"udp","target":"REJECT"},
+  {"kind":"DOMAIN-KEYWORD","domain":"media","target":"DIRECT"}
+]
+```
+`port` 是目标服务端口（整数 1–65535），不是本地代理监听端口；`network` 为 tcp 或 udp。关键词为 1–253 字节的 ASCII 字母、数字、点或连字符，不区分大小写。不同类型的条件字段不能混用。
+`explain_port_route(scope,domain,destinationPort?,network?)` 可传相同连接信息，不发送流量。遇到可能先行命中但缺少必要信息或无法解析的条件时返回 indeterminate，不越过该条件报告后面的 MATCH。端口范围等更复杂的订阅规则不尝试推断。

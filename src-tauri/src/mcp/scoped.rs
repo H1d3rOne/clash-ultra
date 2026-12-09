@@ -114,7 +114,7 @@ impl Op {
             Self::GetRules => (&["scope"], &[]),
             Self::SetPortMode => (&["scope", "revision", "mode", "applyNow"], &[]),
             Self::SetRules => (&["scope", "revision", "rules"], &[]),
-            Self::Explain => (&["scope", "domain"], &[]),
+            Self::Explain => (&["scope", "domain"], &["destinationPort", "network"]),
             Self::RebindDisabled => (&["scope", "targetProfileUid", "revision", "resetPortOverrides"], &[]),
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
             Self::Ports => (&[], &["offset", "limit"]),
@@ -140,9 +140,9 @@ impl Op {
             props.insert(k.into(),match k {
                 "mode"=>json!({"enum":["rule","global","direct"]}),
                 "applyNow"=>json!({"type":"boolean","description":"Reload the full core configuration now; may interrupt connections."}),
-                "rules"=>json!({"type":"array","maxItems":64,"items":{"type":"object","properties":{
-                    "kind":{"enum":["DOMAIN","DOMAIN-SUFFIX"]},"domain":{"type":"string","minLength":1,"maxLength":253},"target":{"enum":["DIRECT","REJECT","PORT-DEFAULT"]}},
-                    "required":["kind","domain","target"],"additionalProperties":false}}),
+                "rules"=>ports::rules_schema(),
+                "destinationPort"=>json!({"type":"integer","minimum":1,"maximum":65535}),
+                "network"=>json!({"enum":["tcp","udp"]}),
                 "resetPortOverrides"=>json!({"type":"boolean","description":"Confirm clearing port-specific references to the previous subscription"}),
                 "domain"=>json!({"type":"string","minLength":1,"maxLength":253,"description":"ASCII DNS hostname, not a URL or IP address"}),
                 "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
@@ -164,7 +164,7 @@ impl Op {
             Self::SetPortMode => {
                 "Save one port route mode; applyNow requests a guarded full core reload, never a restart."
             }
-            Self::GetRules => "Read saved port-local domain overrides and revision. Not proof of live routing.",
+            Self::GetRules => "Read saved port-local rule overrides and revision. Not proof of live routing.",
             Self::SetRules => {
                 "Replace one port's saved ordered rule overrides. No reload; takes effect after a normal rule-mode configuration load."
             }
@@ -211,6 +211,8 @@ impl Op {
                         "applyNow" | "resetPortOverrides" => v.is_boolean(),
                         "mode" => matches!(v.as_str(), Some("rule" | "global" | "direct")),
                         "rules" => ports::parsed_rules(v).is_some(),
+                        "destinationPort" => v.as_u64().is_some_and(|p| (1..=65535).contains(&p)),
+                        "network" => matches!(v.as_str(), Some("tcp" | "udp")),
                         "domain" => v.as_str().is_some_and(ports::valid_domain),
                         "targetProfileUid" | "profileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
@@ -291,7 +293,13 @@ impl Op {
                 );
             }
             let runtime = Config::runtime().await.data_arc();
-            return ports::explain(&runtime, entry, args["domain"].as_str().ok_or("Missing domain")?);
+            return ports::explain(
+                &runtime,
+                entry,
+                args["domain"].as_str().ok_or("Missing domain")?,
+                args["destinationPort"].as_u64().and_then(|p| u16::try_from(p).ok()),
+                args["network"].as_str(),
+            );
         }
         let saved = scope_selection(&app, &profiles, uid, port)?;
         let runtime = Config::runtime().await.data_arc();

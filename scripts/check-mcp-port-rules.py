@@ -36,18 +36,21 @@ def via(port, host, origin):
 
 
 def run():
-    config = json.load(sys.stdin)
-    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin:
+    with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin, \
+            ThreadingHTTPServer(("127.0.0.1", 0), Origin) as second:
+        print(origin.server_port, flush=True)  # Rust generates DST-PORT for the actual bound origin.
+        config = json.load(sys.stdin)
+        threading.Thread(target=second.serve_forever, daemon=True).start()
         threading.Thread(target=origin.serve_forever, daemon=True).start()
         with contextlib.ExitStack() as ports:
-            sockets = [ports.enter_context(socket.socket()) for _ in range(3)]
+            sockets = [ports.enter_context(socket.socket()) for _ in range(4)]
             for s in sockets:
                 s.bind(("127.0.0.1", 0))
-            a, b, controller = [s.getsockname()[1] for s in sockets]
+            a, b, c, controller = [s.getsockname()[1] for s in sockets]
             config.update({
                 "listeners": [{"name": name, "port": port, "listen": "127.0.0.1",
-                               "type": "http", "rule": name} for name, port in [("port-proxy-a", a), ("port-proxy-b", b)]],
-                "hosts": {"over.test": "127.0.0.1", "base.test": "127.0.0.1"},
+                               "type": "http", "rule": name} for name, port in [("port-proxy-a", a), ("port-proxy-b", b), ("port-proxy-c", c)]],
+                "hosts": {"media.test": "127.0.0.1", "over.test": "127.0.0.1", "base.test": "127.0.0.1"},
                 "external-controller": f"127.0.0.1:{controller}",
                 "proxy-groups": [{"name": "FixturePick", "type": "select", "proxies": ["REJECT"]}],
                 "mode": "rule", "rules": ["MATCH,REJECT"],
@@ -57,7 +60,7 @@ def run():
         with subprocess.Popen([os.environ["ULTRA_TEST_MIHOMO"], "-d", tmp, "-f", str(path)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as core:
             try:
-                for port in (a, b):
+                for port in (a, b, c):
                     for _ in range(80):
                         if core.poll() is not None:
                             raise RuntimeError("fixture core exited")
@@ -71,6 +74,11 @@ def run():
                 assert via(a, "base.test", origin.server_port), "A must still use the base subscription rules"
                 assert via(b, "over.test", origin.server_port), "B must not inherit A's override"
                 assert not via(a, "over.test", origin.server_port), "A must reject the overridden domain"
+                assert via(c, "base.test", origin.server_port), "C must match destination port before NETWORK"
+                assert not via(c, "media.test", origin.server_port), "C keyword must precede the port match"
+                assert via(b, "media.test", origin.server_port), "B must not inherit C keyword"
+                assert via(b, "base.test", second.server_port), "second origin must be reachable"
+                assert not via(c, "base.test", second.server_port), "C must reject TCP to the other port"
                 for field, value, base_ok, over_ok in [
                     ("proxy", "DIRECT", True, True),
                     ("proxy", "FixturePick", False, False),
@@ -99,6 +107,7 @@ def run():
             finally:
                 core.kill()
                 core.wait()
+                second.shutdown()
                 origin.shutdown()
 
 

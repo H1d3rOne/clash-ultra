@@ -1740,7 +1740,7 @@ mod tests {
     use super::*;
     use std::mem;
 
-    fn port_rules_fixture() -> Mapping {
+    fn port_rules_fixture(origin_port: u16) -> Mapping {
         let source: Mapping = serde_yaml_ng::from_str("rules: ['MATCH,DIRECT']").unwrap();
         let overrides = serde_json::from_value::<Vec<super::super::port_rules::PortRule>>(serde_json::json!([
             {"kind":"DOMAIN","domain":"over.test","target":"REJECT"},
@@ -1749,7 +1749,17 @@ mod tests {
         .unwrap();
         let mut cfg = Mapping::new();
         let valid = HashSet::from(["DIRECT".into(), "REJECT".into()]);
-        for (name, rules) in [("port-proxy-a", overrides.as_slice()), ("port-proxy-b", &[][..])] {
+        let conditions: Vec<super::super::port_rules::PortRule> = serde_json::from_value(serde_json::json!([
+            {"kind":"DOMAIN-KEYWORD","domain":"MEDIA","target":"REJECT"},
+            {"kind":"DST-PORT","port":origin_port,"target":"DIRECT"},
+            {"kind":"NETWORK","network":"tcp","target":"REJECT"}
+        ]))
+        .unwrap();
+        for (name, rules) in [
+            ("port-proxy-a", overrides.as_slice()),
+            ("port-proxy-b", &[][..]),
+            ("port-proxy-c", conditions.as_slice()),
+        ] {
             ensure_port_proxy_sub_rule(&mut cfg, name, Some(&source), None, "DIRECT", &valid, rules).unwrap();
         }
         cfg
@@ -1757,7 +1767,7 @@ mod tests {
 
     #[test]
     fn mcp_rule_overrides_precede_subscription_only_in_target_port() {
-        let cfg = port_rules_fixture();
+        let cfg = port_rules_fixture(8080);
         let rules = &cfg["sub-rules"];
         let expected = serde_yaml_ng::from_str::<Value>(
             "['DOMAIN,over.test,REJECT','DOMAIN-SUFFIX,other.test,DIRECT','MATCH,DIRECT']",
@@ -1774,7 +1784,7 @@ mod tests {
     #[ignore = "requires python3 and ULTRA_TEST_MIHOMO"]
     fn mcp_rule_overrides_live_listeners() {
         use std::{
-            io::Write,
+            io::{BufRead, BufReader, Write},
             process::{Command, Stdio},
         };
         let mut python = Command::new("python3")
@@ -1783,13 +1793,23 @@ mod tests {
                 "/../scripts/check-mcp-port-rules.py"
             ))
             .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        let mut line = std::string::String::new();
+        BufReader::new(python.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let origin_port = line.trim().parse::<u16>().unwrap();
         python
             .stdin
             .take()
             .unwrap()
-            .write_all(serde_json::to_string(&port_rules_fixture()).unwrap().as_bytes())
+            .write_all(
+                serde_json::to_string(&port_rules_fixture(origin_port))
+                    .unwrap()
+                    .as_bytes(),
+            )
             .unwrap();
         assert!(python.wait().unwrap().success());
     }

@@ -34,6 +34,20 @@ pub(super) fn rule_view(p: &IVergePortProxy) -> Result<Value, &'static str> {
     Ok(json!({"source":"savedConfig", "rules":p.rule_overrides,"revision":rule_revision(p)?}))
 }
 
+pub(super) fn rules_schema() -> Value {
+    let branch = |kinds: &[&str], field: &str, condition: Value| {
+        json!({"type":"object","properties":{
+        "kind":{"enum":kinds},(field):condition,"target":{"enum":["DIRECT","REJECT","PORT-DEFAULT"]}},
+        "required":["kind",field,"target"],"additionalProperties":false})
+    };
+    json!({"type":"array","maxItems":64,"items":{"oneOf":[
+        branch(&["DOMAIN","DOMAIN-SUFFIX"],"domain",json!({"type":"string","minLength":1,"maxLength":253})),
+        branch(&["DOMAIN-KEYWORD"],"domain",json!({"type":"string","minLength":1,"maxLength":253,"pattern":"^[a-zA-Z0-9.-]+$"})),
+        branch(&["DST-PORT"],"port",json!({"type":"integer","minimum":1,"maximum":65535})),
+        branch(&["NETWORK"],"network",json!({"enum":["tcp","udp"]}))
+    ]}})
+}
+
 pub(super) fn parsed_rules(input: &Value) -> Option<Vec<PortRule>> {
     if input.as_array()?.len() > 64 {
         return None;
@@ -203,7 +217,13 @@ pub(super) async fn rebind_disabled(uid: &str, id: &str, args: &Value) -> Result
     Ok(json!({"portId":id,"profileUid":args["targetProfileUid"],"saved":true,"appliedToCore":false}))
 }
 
-pub(super) fn explain(rt: &IRuntime, p: &IVergePortProxy, domain: &str) -> Result<Value, &'static str> {
+pub(super) fn explain(
+    rt: &IRuntime,
+    p: &IVergePortProxy,
+    domain: &str,
+    port: Option<u16>,
+    network: Option<&str>,
+) -> Result<Value, &'static str> {
     let id = p.id.as_deref().ok_or("Missing portId")?;
     let (uid, expected) = rt.port_listeners.get(id).ok_or("No generated listener for port")?;
     let cfg = rt.config.as_ref().ok_or("No generated configuration")?;
@@ -236,13 +256,13 @@ pub(super) fn explain(rt: &IRuntime, p: &IVergePortProxy, domain: &str) -> Resul
             .and_then(|s| s.get(rule))
             .and_then(Yaml::as_sequence)
             .ok_or("No generated rule list")?;
-        match_rules(rules, domain)
+        match_rules(rules, domain, port, network)
     };
     result["source"] = json!("generatedConfig");
     Ok(result)
 }
 
-fn match_rules(rules: &[Yaml], domain: &str) -> Value {
+fn match_rules(rules: &[Yaml], domain: &str, port: Option<u16>, network: Option<&str>) -> Value {
     let host = domain.to_ascii_lowercase();
     for (i, rule) in rules.iter().enumerate() {
         let mut parts = rule.as_str().unwrap_or("").split(',').map(str::trim);
@@ -250,6 +270,24 @@ fn match_rules(rules: &[Yaml], domain: &str) -> Value {
         let unknown = || json!({"status":"indeterminate","ruleIndex":i});
         let (matches, target) = match kind {
             "MATCH" => (true, parts.next()),
+            "DST-PORT" => {
+                let Some(expected) = parts.next().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p > 0) else {
+                    return unknown();
+                };
+                let Some(actual) = port else { return unknown() };
+                (actual == expected, parts.next())
+            }
+            "NETWORK" => {
+                let Some(expected) = parts
+                    .next()
+                    .map(str::to_ascii_lowercase)
+                    .filter(|s| matches!(s.as_str(), "tcp" | "udp"))
+                else {
+                    return unknown();
+                };
+                let Some(actual) = network else { return unknown() };
+                (actual == expected, parts.next())
+            }
             "DOMAIN" | "DOMAIN-SUFFIX" | "DOMAIN-KEYWORD" => {
                 let Some(pattern) = parts.next().filter(|s| !s.is_empty()) else {
                     return unknown();
@@ -299,15 +337,52 @@ mod tests {
             ("a.example.org", 1),
             ("three.local", 2),
         ] {
-            let v = match_rules(&rules, domain);
+            let v = match_rules(&rules, domain, None, None);
             assert_eq!(v["ruleIndex"], index);
             assert_eq!(v["status"], "matched");
         }
-        let unknown = match_rules(&rules, "notexample.org");
+        let unknown = match_rules(&rules, "notexample.org", None, None);
         assert_eq!(unknown, json!({"status":"indeterminate","ruleIndex":3}));
-        assert_eq!(match_rules(&rules[4..], "test.local")["target"], "Wrong");
+        assert_eq!(match_rules(&rules[4..], "test.local", None, None)["target"], "Wrong");
         for s in ["a..b", "127.0.0.1", "https://example.org", "x:123", "-bad.local"] {
             assert!(!valid_domain(s));
+        }
+    }
+
+    #[test]
+    fn connection_conditions_preserve_order_and_unknowns() {
+        let rules = ["DST-PORT,443,Port", "NETWORK,udp,Udp", "MATCH,Default"].map(Yaml::from);
+        let eval = |port, net| match_rules(&rules, "example.test", port, net);
+        assert_eq!(eval(None, Some("udp"))["status"], "indeterminate");
+        assert_eq!(eval(Some(443), None)["target"], "Port");
+        assert_eq!(eval(Some(80), None), json!({"status":"indeterminate","ruleIndex":1}));
+        assert_eq!(eval(Some(80), Some("udp"))["target"], "Udp");
+        assert_eq!(eval(Some(80), Some("tcp"))["target"], "Default");
+        assert_eq!(
+            match_rules(&["DST-PORT,80-443,Port".into()], "x", Some(80), Some("tcp"))["status"],
+            "indeterminate"
+        );
+    }
+    #[test]
+    fn typed_conditions_validate_before_saving() {
+        let list = json!([{"kind":"DOMAIN-KEYWORD","domain":"MeDiA","target":"REJECT"},
+            {"kind":"DST-PORT","port":65535,"target":"DIRECT"},
+            {"kind":"NETWORK","network":"udp","target":"PORT-DEFAULT"}]);
+        let rules = parsed_rules(&list).unwrap();
+        assert_eq!(serde_json::to_value(rules).unwrap(), list);
+        for bad in [
+            json!({"kind":"DST-PORT","port":0,"target":"REJECT"}),
+            json!({"kind":"DST-PORT","port":65536,"target":"REJECT"}),
+            json!({"kind":"DST-PORT","port":"443","target":"REJECT"}),
+            json!({"kind":"NETWORK","network":"icmp","target":"REJECT"}),
+            json!({"kind":"NETWORK","network":"tcp","domain":"x","target":"REJECT"}),
+            json!({"kind":"DOMAIN-KEYWORD","domain":"x,y","target":"REJECT"}),
+            json!({"kind":"DOMAIN-KEYWORD","domain":"media","target":"DIRECT"}),
+            json!({"kind":"DST-PORT","port":65535,"target":"REJECT"}),
+        ] {
+            let mut copy = list.clone();
+            copy.as_array_mut().unwrap().push(bad);
+            assert!(parsed_rules(&copy).is_none());
         }
     }
 
@@ -328,18 +403,18 @@ mod tests {
             port: Some(4001),
             ..Default::default()
         };
-        let result = explain(&rt, &p, "a.local").unwrap();
+        let result = explain(&rt, &p, "a.local", None, None).unwrap();
         assert_eq!(result["target"], "[redacted]");
         assert_eq!(result["status"], "matched");
         p.id = Some("b".into());
         p.port = Some(4002);
-        let result = explain(&rt, &p, "a.local").unwrap();
+        let result = explain(&rt, &p, "a.local", None, None).unwrap();
         assert_eq!(
             result,
             json!({"status":"fixed","target":"DIRECT","source":"generatedConfig"})
         );
         rt.config.as_mut().unwrap()["listeners"][1]["proxy"] = Yaml::from("Alt");
-        assert!(explain(&rt, &p, "a.local").is_err());
+        assert!(explain(&rt, &p, "a.local", None, None).is_err());
     }
 
     #[test]
