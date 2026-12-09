@@ -154,8 +154,8 @@ ${PRIVATE_DIRECT_RULES}
   - RULE-SET,Reject,全球拦截
   - GEOSITE,category-ads-all,全球拦截
   - RULE-SET,Direct,全球直连
-  - GEOSITE,apple,全球直连
-  - GEOSITE,microsoft,全球直连
+  - GEOSITE,apple,节点选择
+  - GEOSITE,microsoft,节点选择
   - GEOSITE,google,节点选择
   - GEOSITE,telegram,节点选择
   - GEOSITE,geolocation-!cn,节点选择
@@ -821,8 +821,8 @@ const insertMissingBuiltinRuleSetRules = (rules: unknown[]) => {
     ]) || changed
   changed =
     insertMissingRuleBeforeAnchor(rules, directRule, [
-      'GEOSITE,apple,全球直连',
-      'GEOSITE,microsoft,全球直连',
+      'GEOSITE,apple,节点选择',
+      'GEOSITE,microsoft,节点选择',
       'GEOSITE,google,节点选择',
       'GEOSITE,telegram,节点选择',
       'GEOSITE,geolocation-!cn,节点选择',

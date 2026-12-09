@@ -380,8 +380,8 @@ rules:
   - RULE-SET,Reject,全球拦截
   - GEOSITE,category-ads-all,全球拦截
   - RULE-SET,Direct,全球直连
-  - GEOSITE,apple,全球直连
-  - GEOSITE,microsoft,全球直连
+  - GEOSITE,apple,节点选择
+  - GEOSITE,microsoft,节点选择
   - GEOSITE,google,节点选择
   - GEOSITE,telegram,节点选择
   - GEOSITE,geolocation-!cn,节点选择
@@ -718,8 +718,8 @@ fn insert_missing_builtin_rule_set_rules(rules: &mut Sequence) {
         rules,
         BUILTIN_RULE_SET_RULES[1],
         &[
-            "GEOSITE,apple,全球直连",
-            "GEOSITE,microsoft,全球直连",
+            "GEOSITE,apple,节点选择",
+            "GEOSITE,microsoft,节点选择",
             "GEOSITE,google,节点选择",
             "GEOSITE,telegram,节点选择",
             "GEOSITE,geolocation-!cn,节点选择",
@@ -886,9 +886,11 @@ fn apply_extra_rules_to_default_rule_template(template: &mut Mapping, extra_rule
     }
 
     if !inserting_rules.is_empty() {
-        let match_index = rules.iter().position(is_match_rule).unwrap_or(rules.len());
+        // 用户补充规则优先级高于默认模板：插到模板规则最前面（MATCH 仍留在末尾）。
+        // 之后 rules 增强层再把用户添加规则整体提到更前面，形成
+        // 「用户添加规则 > 用户补充规则 > 默认模板」的顺序。
         for (offset, rule) in inserting_rules.into_iter().enumerate() {
-            rules.insert(match_index + offset, rule);
+            rules.insert(offset, rule);
         }
     }
 
@@ -2190,6 +2192,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn extra_rules_are_placed_before_template_rules() -> Result<(), Box<dyn std::error::Error>> {
+        // 用户补充规则优先级高于默认模板：必须排在模板规则之前，MATCH 仍在最后。
+        let template_str = r"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - __ALL_PROXIES__
+rules:
+  - GEOSITE,cn,全球直连
+  - MATCH,节点选择
+";
+        let mut template = serde_yaml_ng::from_str::<Mapping>(template_str)?;
+        let extra = vec![IRuleTemplateExtraRule {
+            id: None,
+            rule: Some("DOMAIN,extra.example,节点选择".into()),
+            enabled: Some(true),
+            source: None,
+            created_at: None,
+            updated_at: None,
+        }];
+        apply_extra_rules_to_default_rule_template(&mut template, Some(&extra));
+
+        let rules = template
+            .get("rules")
+            .and_then(YamlValue::as_sequence)
+            .ok_or("missing rules")?;
+        let values: Vec<&str> = rules.iter().filter_map(YamlValue::as_str).collect();
+        assert_eq!(
+            values,
+            vec!["DOMAIN,extra.example,节点选择", "GEOSITE,cn,全球直连", "MATCH,节点选择",]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn builtin_templates_contain_dns_config() -> Result<(), Box<dyn std::error::Error>> {
         for template in [DEFAULT_RULE_TEMPLATE, UNIVERSAL_RECOMMENDED_RULE_TEMPLATE] {
             let parsed = serde_yaml_ng::from_str::<Mapping>(template)?;
@@ -2404,7 +2441,7 @@ rules:
       - REJECT
 rules:
   - GEOSITE,category-ads-all,全球拦截
-  - GEOSITE,apple,全球直连
+  - GEOSITE,apple,节点选择
   - GEOSITE,geolocation-!cn,节点选择
   - GEOSITE,cn,全球直连
   - GEOIP,CN,全球直连
@@ -2424,7 +2461,7 @@ rules:
                 < normalized.find("GEOSITE,category-ads-all,全球拦截").unwrap()
         );
         assert!(
-            normalized.find("RULE-SET,Direct,全球直连").unwrap() < normalized.find("GEOSITE,apple,全球直连").unwrap()
+            normalized.find("RULE-SET,Direct,全球直连").unwrap() < normalized.find("GEOSITE,apple,节点选择").unwrap()
         );
         assert!(normalized.find("RULE-SET,Proxy,节点选择").unwrap() < normalized.find("MATCH,节点选择").unwrap());
         assert!(normalized.contains("GEOIP,CN,全球直连,no-resolve"));

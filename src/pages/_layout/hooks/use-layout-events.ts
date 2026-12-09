@@ -58,6 +58,11 @@ export const useLayoutEvents = (
           'getVersion',
           'getClashConfig',
           'getProxyProviders',
+          // 规则页依赖顶层规则与运行时配置（含端口代理 sub-rules）。
+          // 给正在使用的订阅加规则/补充规则后内核会重合成并发出本事件，
+          // 必须一并失效这两项，否则规则页仍显示旧规则。
+          'getRules',
+          'getRuntimeConfig',
         ])
       }),
     )

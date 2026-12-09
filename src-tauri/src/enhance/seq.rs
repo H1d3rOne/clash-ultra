@@ -148,18 +148,14 @@ pub fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping {
     config
 }
 
-fn is_match_rule(value: &Value) -> bool {
-    let Some(rule) = value.as_str() else {
-        return false;
-    };
-    let rule = rule.trim().to_ascii_uppercase();
-    rule == "MATCH" || rule.starts_with("MATCH,")
-}
-
-/// 无规则订阅在套用默认规则模板后才应用 rules 增强层：
-/// - prepend 放在所有默认规则之前（最高优先级）；
-/// - append 放在第一条 MATCH 之前，即默认规则之后、兜底之前；
-/// - delete 删除默认规则中完全相同的规则项。
+/// 无规则订阅在套用默认规则模板后才应用 rules 增强层。最终顺序（优先级从高到低）：
+/// 1. 用户添加规则（prepend + append，prepend 在前）；
+/// 2. 用户补充规则；
+/// 3. 默认规则模板（含 MATCH 兜底，始终在最后）。
+///
+/// 调用本函数时 config.rules 已按「用户补充规则 → 默认模板」排好序，这里把
+/// prepend/append 整体提到最前面，形成「用户规则 > 补充规则 > 模板」的顺序。
+/// - delete 删除基础规则（补充规则/模板）中完全相同的规则项。
 pub fn use_rule_seq(seq: SeqMap, mut config: Mapping) -> Mapping {
     let SeqMap {
         prepend,
@@ -185,18 +181,8 @@ pub fn use_rule_seq(seq: SeqMap, mut config: Mapping) -> Mapping {
 
     let mut merged = Sequence::new();
     merged.extend(prepend);
-
-    match kept.iter().position(is_match_rule) {
-        Some(index) => {
-            merged.extend(kept.iter().take(index).cloned());
-            merged.extend(append);
-            merged.extend(kept.into_iter().skip(index));
-        }
-        None => {
-            merged.extend(kept);
-            merged.extend(append);
-        }
-    }
+    merged.extend(append);
+    merged.extend(kept);
 
     config.insert(Value::String("rules".into()), Value::Sequence(merged));
     config
@@ -434,8 +420,8 @@ rules:
             values,
             vec![
                 "DOMAIN,pre.com,节点选择",
-                "DOMAIN,base.com,节点选择",
                 "DOMAIN,app.com,节点选择",
+                "DOMAIN,base.com,节点选择",
             ]
         );
     }
