@@ -33,6 +33,8 @@ pub(super) enum Access {
 pub(super) enum Op {
     Ports,
     Explain,
+    GetRules,
+    SetRules,
     Preview,
     RebindDisabled,
     Presets,
@@ -47,9 +49,11 @@ pub(super) enum Op {
 }
 
 impl Op {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Ports,
         Self::Explain,
+        Self::GetRules,
+        Self::SetRules,
         Self::Preview,
         Self::RebindDisabled,
         Self::Presets,
@@ -64,6 +68,8 @@ impl Op {
     ];
     pub fn name(self) -> &'static str {
         match self {
+            Self::GetRules => "get_port_rule_overrides",
+            Self::SetRules => "set_port_rule_overrides",
             Self::Ports => "list_port_proxies",
             Self::Explain => "explain_port_route",
             Self::RebindDisabled => "rebind_disabled_port",
@@ -81,15 +87,23 @@ impl Op {
     }
     pub fn access(self) -> Access {
         match self {
-            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort => Access::Control,
+            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort | Self::SetRules => Access::Control,
             Self::Test | Self::Job | Self::Cancel => Access::Test,
             _ => Access::Read,
         }
+    }
+    fn requires_port(self) -> bool {
+        matches!(
+            self,
+            Self::Explain | Self::Preview | Self::RebindDisabled | Self::GetRules | Self::SetRules
+        )
     }
     fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
         match self {
             Self::Presets => (&["profileUid"], &["groupId", "offset", "limit"]),
             Self::SetPreset => (&["profileUid", "groupId", "nodeId", "revision"], &[]),
+            Self::GetRules => (&["scope"], &[]),
+            Self::SetRules => (&["scope", "revision", "rules"], &[]),
             Self::Explain => (&["scope", "domain"], &[]),
             Self::RebindDisabled => (&["scope", "targetProfileUid", "revision", "resetPortOverrides"], &[]),
             Self::Preview => (&["scope", "targetProfileUid"], &[]),
@@ -108,12 +122,15 @@ impl Op {
         let mut props = JsonObject::new();
         for &k in required.iter().chain(optional) {
             let id = json!({"type":"string","minLength":1,"maxLength":128});
-            let scope_required = if matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled) {
+            let scope_required = if self.requires_port() {
                 vec!["profileUid", "portId"]
             } else {
                 vec!["profileUid"]
             };
             props.insert(k.into(),match k {
+                "rules"=>json!({"type":"array","maxItems":64,"items":{"type":"object","properties":{
+                    "kind":{"enum":["DOMAIN","DOMAIN-SUFFIX"]},"domain":{"type":"string","minLength":1,"maxLength":253},"target":{"enum":["DIRECT","REJECT","PORT-DEFAULT"]}},
+                    "required":["kind","domain","target"],"additionalProperties":false}}),
                 "resetPortOverrides"=>json!({"type":"boolean","description":"Confirm clearing port-specific references to the previous subscription"}),
                 "domain"=>json!({"type":"string","minLength":1,"maxLength":253,"description":"ASCII DNS hostname, not a URL or IP address"}),
                 "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":scope_required,"additionalProperties":false}),
@@ -131,6 +148,10 @@ impl Op {
             }
             Self::RebindDisabled => {
                 "Save a previewed binding for a disabled port only, without restarting listeners or activating a subscription."
+            }
+            Self::GetRules => "Read saved port-local domain overrides and revision. Not proof of live routing.",
+            Self::SetRules => {
+                "Replace one port's saved ordered rule overrides. No reload; takes effect after a normal rule-mode configuration load."
             }
             Self::Preview => "Preview subscription rebinding impact without changing configuration.",
             Self::Explain => {
@@ -168,12 +189,12 @@ impl Op {
                     && match k.as_str() {
                         "scope" => v.as_object().is_some_and(|s| {
                             s.contains_key("profileUid")
-                                && (!matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled)
-                                    || s.contains_key("portId"))
+                                && (!self.requires_port() || s.contains_key("portId"))
                                 && s.iter()
                                     .all(|(k, v)| matches!(k.as_str(), "profileUid" | "portId") && id(v))
                         }),
                         "resetPortOverrides" => v.is_boolean(),
+                        "rules" => ports::parsed_rules(v).is_some(),
                         "domain" => v.as_str().is_some_and(ports::valid_domain),
                         "targetProfileUid" | "profileUid" => v.as_str().is_some_and(safe_id),
                         "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
@@ -207,7 +228,7 @@ impl Op {
         }
         let _reload_guard = if matches!(
             self,
-            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort
+            Self::Select | Self::SetPreset | Self::RebindDisabled | Self::SetSort | Self::SetRules
         ) {
             Some(
                 crate::core::CoreManager::global()
@@ -230,9 +251,15 @@ impl Op {
         let uid = args["scope"]["profileUid"].as_str().ok_or("Missing scope")?;
         let port = args["scope"]["portId"].as_str();
         let profiles = Config::profiles().await.data_arc();
-        if matches!(self, Self::Explain | Self::Preview | Self::RebindDisabled) {
+        if self.requires_port() {
             let id = port.ok_or("Missing portId")?;
             let entry = ports::bound_port(&app, uid, id)?;
+            if self == Self::GetRules {
+                return ports::rule_view(entry);
+            }
+            if self == Self::SetRules {
+                return ports::save_rules(uid, id, args).await;
+            }
             if self == Self::RebindDisabled {
                 return ports::rebind_disabled(uid, id, args).await;
             }

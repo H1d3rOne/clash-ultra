@@ -109,6 +109,7 @@ type PortProxyChainConfig = {
 }
 
 type PortProxyItem = {
+  ruleOverrides?: IVergePortProxy['ruleOverrides']
   id: string
   enabled: boolean
   name: string
@@ -317,6 +318,7 @@ const normalizePortProxy = (
     udp: proxy.type === 'http' ? false : (proxy.udp ?? true),
     chain: proxy.chain,
     selected: proxy.selected,
+    ruleOverrides: proxy.ruleOverrides,
   }
 }
 
@@ -2144,6 +2146,10 @@ const PortsPage = () => {
       proxy: previous?.proxy ?? '',
       chain: previous?.chain,
       selected: previous?.selected,
+      ruleOverrides:
+        previous?.subscriptionUid === selectedSubscription.uid
+          ? previous.ruleOverrides
+          : undefined,
       ...(form.type !== 'http' ? { udp: form.udp } : {}),
     }
 

@@ -4,18 +4,8 @@ use crate::config::{Config, IProfiles, IVerge, IVergePortProxy, runtime::IRuntim
 use serde_json::{Value, json};
 use serde_yaml_ng::Value as Yaml;
 
-pub(super) fn valid_domain(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 253
-        && s.parse::<std::net::IpAddr>().is_err()
-        && s.split('.').all(|l| {
-            !l.is_empty()
-                && l.len() <= 63
-                && !l.starts_with('-')
-                && !l.ends_with('-')
-                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-}
+pub(super) use crate::config::port_rules::valid_domain;
+use crate::config::port_rules::{self, PortRule};
 
 pub(super) fn bound_port<'a>(app: &'a IVerge, uid: &str, id: &str) -> Result<&'a IVergePortProxy, &'static str> {
     let mut ports = app
@@ -28,6 +18,66 @@ pub(super) fn bound_port<'a>(app: &'a IVerge, uid: &str, id: &str) -> Result<&'a
         return Err("Port binding changed or ambiguous");
     }
     Ok(entry)
+}
+
+fn rule_revision(p: &IVergePortProxy) -> Result<String, &'static str> {
+    Ok(opaque((
+        "port-rules-v1",
+        serde_json::to_vec(p).map_err(|_| "Port unavailable")?,
+    )))
+}
+
+pub(super) fn rule_view(p: &IVergePortProxy) -> Result<Value, &'static str> {
+    if !port_rules::validate(&p.rule_overrides) {
+        return Err("Invalid configured port rules");
+    }
+    Ok(json!({"source":"savedConfig", "rules":p.rule_overrides,"revision":rule_revision(p)?}))
+}
+
+pub(super) fn parsed_rules(input: &Value) -> Option<Vec<PortRule>> {
+    if input.as_array()?.len() > 64 {
+        return None;
+    }
+    let rules: Vec<PortRule> = serde_json::from_value(input.clone()).ok()?;
+    port_rules::validate(&rules).then_some(rules)
+}
+
+fn replace_rules(app: &mut IVerge, uid: &str, id: &str, args: &Value) -> Result<Value, &'static str> {
+    let p = bound_port(app, uid, id)?;
+    if args["revision"].as_str() != Some(&rule_revision(p)?) {
+        return Err("Stale port rules; read overrides again");
+    }
+    let rules = parsed_rules(&args["rules"]).ok_or("Invalid rules")?;
+    let p = app
+        .port_proxies
+        .iter_mut()
+        .flatten()
+        .find(|p| p.id.as_deref() == Some(id))
+        .ok_or("Unknown port")?;
+    p.rule_overrides = rules;
+    Ok(json!({"portId":id,"revision":rule_revision(p)?,"saved":true,"appliedToCore":false}))
+}
+
+pub(super) async fn save_rules(uid: &str, id: &str, args: &Value) -> Result<Value, &'static str> {
+    let config = Config::app_config().await;
+    let result = config
+        .with_clean_data_modify(|mut app| async move {
+            let reply = replace_rules(&mut app, uid, id, args).map_err(anyhow::Error::msg)?;
+            Ok((app, reply))
+        })
+        .await
+        .map_err(|e| {
+            e.downcast_ref::<&'static str>()
+                .copied()
+                .unwrap_or("Settings busy; read overrides again")
+        })?;
+    config
+        .data_arc()
+        .save_file()
+        .await
+        .map_err(|_| "Rules changed in memory but not saved")?;
+    crate::core::handle::Handle::refresh_verge();
+    Ok(result)
 }
 
 pub(super) fn preview(
@@ -58,7 +108,7 @@ pub(super) fn preview(
     Ok(
         json!({"revision":revision,"requiresOverrideReset":changes && has_overrides(p),"portId":p.id,"fromProfileUid":p.subscription_uid,"targetProfileUid":target,"bindingChanges":changes,
         "targetSubscriptionEnabled":enabled,"portEnabled":p.enabled.unwrap_or(true),
-        "review":{"savedGroupSelections":if changes {p.selected.as_ref().map_or(0,Vec::len)} else {0},
+        "review":{"ruleOverrides":if changes {p.rule_overrides.len()} else {0},"savedGroupSelections":if changes {p.selected.as_ref().map_or(0,Vec::len)} else {0},
         "preferredGroup":changes && p.node_group.as_deref().is_some_and(|s|!s.is_empty()),
         "preferredProxy":changes && p.proxy.as_deref().is_some_and(|s|!s.is_empty()),
         "chainNodes":if changes {p.chain.as_ref().and_then(|c|c.nodes.as_ref()).map_or(0,Vec::len)} else {0}},
@@ -67,7 +117,8 @@ pub(super) fn preview(
 }
 
 fn has_overrides(p: &IVergePortProxy) -> bool {
-    p.selected.as_ref().is_some_and(|s| !s.is_empty())
+    !p.rule_overrides.is_empty()
+        || p.selected.as_ref().is_some_and(|s| !s.is_empty())
         || p.node_group.as_deref().is_some_and(|s| !s.is_empty())
         || p.proxy.as_deref().is_some_and(|s| !s.is_empty())
         || p.chain.is_some()
@@ -123,6 +174,7 @@ fn apply_binding(
     entry.proxy = None;
     entry.selected = None;
     entry.chain = None;
+    entry.rule_overrides.clear();
     Ok(())
 }
 
@@ -291,13 +343,55 @@ mod tests {
     }
 
     #[test]
+    fn mcp_rules_save_roundtrip_and_reject_stale_cross_port_and_invalid_lists() {
+        let mut app: IVerge = serde_json::from_value(
+            json!({"port_proxies":[{"id":"a","subscriptionUid":"R"},{"id":"b","subscriptionUid":"R"}]}),
+        )
+        .unwrap();
+        let read = |app: &IVerge, id: &str| rule_view(bound_port(app, "R", id).unwrap()).unwrap();
+        let original = read(&app, "a");
+        let rule = json!({"kind":"DOMAIN","domain":"one.example","target":"REJECT"});
+        let mut args = json!({"rules":[rule],"revision":original["revision"]});
+        assert!(replace_rules(&mut app, "R", "b", &args).is_err());
+        assert!(replace_rules(&mut app, "changed", "a", &args).is_err());
+        assert_eq!(
+            replace_rules(&mut app, "R", "a", &args).unwrap()["appliedToCore"],
+            false
+        );
+        assert!(replace_rules(&mut app, "R", "a", &args).is_err());
+        let mut app: IVerge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&app).unwrap()).unwrap();
+        let stale_ui: IVerge = serde_json::from_value(
+            json!({"port_proxies":[{"id":"a","subscriptionUid":"R"},{"id":"b","subscriptionUid":"R"}]}),
+        )
+        .unwrap();
+        app.patch_config(&stale_ui);
+        let saved = read(&app, "a");
+        assert_eq!(saved["rules"], args["rules"]);
+        assert_eq!(read(&app, "b")["rules"], json!([]));
+        args["revision"] = saved["revision"].clone();
+        for bad in [
+            json!([rule,{"kind":"DOMAIN","domain":"ONE.EXAMPLE","target":"DIRECT"}]),
+            json!([{"kind":"DOMAIN","domain":"a,b","target":"DIRECT"}]),
+            json!([{"kind":"DOMAIN","domain":"a.test","target":"other group"}]),
+            json!(vec![rule.clone(); 65]),
+        ] {
+            args["rules"] = bad;
+            assert!(replace_rules(&mut app, "R", "a", &args).is_err());
+            assert_eq!(read(&app, "a"), saved);
+        }
+        args["rules"] = json!([]);
+        replace_rules(&mut app, "R", "a", &args).unwrap();
+        assert_eq!(read(&app, "a"), original);
+    }
+
+    #[test]
     fn disabled_rebind_requires_fresh_preview_preserves_sibling_and_refuses_live_ports() {
         let profiles: IProfiles = serde_json::from_value(
             json!({"items":[{"uid":"R1","type":"remote"},{"uid":"L2","name":"local","type":"local"}]}),
         )
         .unwrap();
         let mut app:IVerge=serde_json::from_value(json!({"enable_system_proxy":true,"port_proxies":[
-            {"id":"a","port":3140,"enabled":false,"routeMode":"direct","subscriptionUid":"R1","chain":{"nodes":["private"]}},
+            {"id":"a","port":3140,"enabled":false,"routeMode":"direct","subscriptionUid":"R1","ruleOverrides":[{"kind":"DOMAIN","domain":"one.example","target":"DIRECT"}]},
             {"id":"b","enabled":false,"subscriptionUid":"R1","selected":[{"name":"Pick","now":"Node"}]}
         ]})).unwrap();
         let sibling = serde_json::to_value(&app.port_proxies.as_ref().unwrap()[1]).unwrap();
@@ -344,7 +438,7 @@ mod tests {
         let v = preview(&app, &profiles, p, "L2").unwrap();
         assert_eq!(
             v["review"],
-            json!({"savedGroupSelections":1,"preferredGroup":true,"preferredProxy":false,"chainNodes":1})
+            json!({"ruleOverrides":0,"savedGroupSelections":1,"preferredGroup":true,"preferredProxy":false,"chainNodes":1})
         );
         assert_eq!(v["targetSubscriptionEnabled"], false);
         assert_eq!(v["applied"], false);

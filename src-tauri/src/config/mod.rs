@@ -4,6 +4,7 @@ mod clash;
 mod config;
 mod encrypt;
 pub mod node_sort;
+pub mod port_rules;
 mod prfitem;
 pub mod profiles;
 pub mod runtime;

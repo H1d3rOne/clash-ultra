@@ -130,12 +130,13 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     );
     let client = ().serve(transport).await?;
     let tools = client.list_all_tools().await?;
-    assert_eq!(tools.len(), 11);
+    assert_eq!(tools.len(), 12);
     for name in [
         "list_profile_presets",
         "get_profiles",
         "preview_port_rebind",
         "explain_port_route",
+        "get_port_rule_overrides",
     ] {
         assert!(tools.iter().any(|t| t.name == name));
     }
@@ -161,6 +162,10 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     assert!(!raw.contains("fixture-secret"));
     for (name, args) in [
         ("switch_profile", json!({})),
+        (
+            "set_port_rule_overrides",
+            json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","rules":[]}),
+        ),
         ("get_profiles", json!({"limit":101})),
         ("get_profiles", json!({"url":"fixture-secret"})),
     ] {
@@ -175,7 +180,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     }
     control.allowed.store(true, Ordering::Release);
     let controls = client.list_all_tools().await?;
-    assert_eq!(controls.len(), 18);
+    assert_eq!(controls.len(), 20);
     assert!(controls.iter().any(|t| t.name == "set_profile_preset"));
     for (name, args) in [
         (
@@ -185,6 +190,10 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
         (
             "set_group_sort_preference",
             json!({"scope":{"profileUid":"R"},"groupId":"G","revision":"r","sortBy":"unknown"}),
+        ),
+        (
+            "set_port_rule_overrides",
+            json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","rules":[{"kind":"DOMAIN","domain":"injected,test","target":"DIRECT"}]}),
         ),
         ("select_node", json!({"group":"." ,"node":"n"})),
         ("set_mode", json!({"mode":"invalid"})),
@@ -215,7 +224,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
         .await?;
     assert_eq!(failure.is_error, Some(true));
     control.allowed.store(false, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 11);
+    assert_eq!(client.list_all_tools().await?.len(), 12);
     assert!(
         client
             .call_tool(
@@ -227,7 +236,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     );
     assert_eq!(control.writes.load(Ordering::Relaxed), 3);
     control.tests.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 14);
+    assert_eq!(client.list_all_tools().await?.len(), 15);
     assert!(
         client
             .call_tool(CallToolRequestParams::new("test_group_nodes"))
@@ -235,7 +244,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     control.allowed.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 21);
+    assert_eq!(client.list_all_tools().await?.len(), 23);
     control.tests.store(false, Ordering::Release);
     assert!(
         client

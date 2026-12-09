@@ -461,7 +461,8 @@ async fn apply_port_proxies(
                         effective_ref_map,
                         fallback_target.as_str(),
                         &valid,
-                    );
+                        &item.rule_overrides,
+                    )?;
                     listener.insert("rule".into(), rule_name.as_str().into());
 
                     // 记录该端口代理把哪些原始组名改成了带前缀名，反向映射供前端显示还原。
@@ -665,7 +666,8 @@ fn ensure_port_proxy_sub_rule(
     source_ref_map: Option<&PortProxyRefMap>,
     fallback_target: &str,
     valid: &HashSet<String>,
-) {
+    overrides: &[super::port_rules::PortRule],
+) -> Result<()> {
     if let (Some(source), Some(ref_map)) = (source_config, source_ref_map) {
         merge_port_proxy_sub_rules(config, source, ref_map);
     }
@@ -694,12 +696,14 @@ fn ensure_port_proxy_sub_rule(
         rules.push(Value::String(format!("MATCH,{fallback_target}")));
     }
 
+    super::port_rules::prepend(overrides, fallback_target, &mut rules)?;
     let sub_rules = config
         .entry("sub-rules".into())
         .or_insert_with(|| Value::Mapping(Mapping::new()));
     if let Some(sub_rules) = sub_rules.as_mapping_mut() {
         sub_rules.insert(rule_name.into(), Value::Sequence(rules));
     }
+    Ok(())
 }
 
 fn merge_port_proxy_sub_rules(config: &mut Mapping, source: &Mapping, ref_map: &PortProxyRefMap) {
@@ -1732,6 +1736,60 @@ pub enum ConfigType {
 mod tests {
     use super::*;
     use std::mem;
+
+    fn port_rules_fixture() -> Mapping {
+        let source: Mapping = serde_yaml_ng::from_str("rules: ['MATCH,DIRECT']").unwrap();
+        let overrides = serde_json::from_value::<Vec<super::super::port_rules::PortRule>>(serde_json::json!([
+            {"kind":"DOMAIN","domain":"over.test","target":"REJECT"},
+            {"kind":"DOMAIN-SUFFIX","domain":"other.test","target":"PORT-DEFAULT"}
+        ]))
+        .unwrap();
+        let mut cfg = Mapping::new();
+        let valid = HashSet::from(["DIRECT".into(), "REJECT".into()]);
+        for (name, rules) in [("port-proxy-a", overrides.as_slice()), ("port-proxy-b", &[][..])] {
+            ensure_port_proxy_sub_rule(&mut cfg, name, Some(&source), None, "DIRECT", &valid, rules).unwrap();
+        }
+        cfg
+    }
+
+    #[test]
+    fn mcp_rule_overrides_precede_subscription_only_in_target_port() {
+        let cfg = port_rules_fixture();
+        let rules = &cfg["sub-rules"];
+        let expected = serde_yaml_ng::from_str::<Value>(
+            "['DOMAIN,over.test,REJECT','DOMAIN-SUFFIX,other.test,DIRECT','MATCH,DIRECT']",
+        )
+        .unwrap();
+        assert_eq!(rules["port-proxy-a"], expected);
+        assert_eq!(
+            rules["port-proxy-b"],
+            serde_yaml_ng::from_str::<Value>("['MATCH,DIRECT']").unwrap()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires python3 and ULTRA_TEST_MIHOMO"]
+    fn mcp_rule_overrides_live_listeners() {
+        use std::{
+            io::Write,
+            process::{Command, Stdio},
+        };
+        let mut python = Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../scripts/check-mcp-port-rules.py"
+            ))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        python
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(serde_json::to_string(&port_rules_fixture()).unwrap().as_bytes())
+            .unwrap();
+        assert!(python.wait().unwrap().success());
+    }
 
     #[test]
     fn mcp_shared_subscription_ports_restore_separate_selections() {

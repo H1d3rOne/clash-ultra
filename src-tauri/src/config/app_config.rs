@@ -347,6 +347,8 @@ pub struct IVergePortProxyChain {
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct IVergePortProxy {
+    #[serde(default, rename = "ruleOverrides", skip_serializing_if = "Vec::is_empty")]
+    pub rule_overrides: Vec<super::port_rules::PortRule>,
     pub id: Option<String>,
     pub enabled: Option<bool>,
     pub name: Option<String>,
@@ -735,7 +737,30 @@ impl IVerge {
         patch!(enable_builtin_enhanced);
         patch!(proxy_layout_column);
         patch!(test_list);
-        patch!(port_proxies);
+        if let Some(next) = &patch.port_proxies {
+            // Generic UI patches echo the entire port list. Only the revision-checked
+            // rule editor owns this field: a stale tab must not undo newer rules.
+            let prior: std::collections::HashMap<_, _> = self
+                .port_proxies
+                .iter()
+                .flatten()
+                .filter_map(|p| Some(((p.id.as_deref()?, p.subscription_uid.as_deref()?), &p.rule_overrides)))
+                .collect();
+            let ports = next
+                .iter()
+                .cloned()
+                .map(|mut p| {
+                    p.rule_overrides =
+                        p.id.as_deref()
+                            .zip(p.subscription_uid.as_deref())
+                            .and_then(|key| prior.get(&key))
+                            .map(|rules| (**rules).clone())
+                            .unwrap_or_default();
+                    p
+                })
+                .collect();
+            self.port_proxies = Some(ports);
+        }
         patch!(enabled_profile_uids);
         patch!(system_proxy_profile_uid);
         patch!(tun_proxy_profile_uid);

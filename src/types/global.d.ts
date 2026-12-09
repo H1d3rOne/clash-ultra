@@ -102,6 +102,11 @@ interface IListenerItem {
 }
 
 interface IVergePortProxy {
+  ruleOverrides?: Array<{
+    kind: 'DOMAIN' | 'DOMAIN-SUFFIX'
+    domain: string
+    target: 'DIRECT' | 'REJECT' | 'PORT-DEFAULT'
+  }>
   id?: string
   enabled?: boolean
   name?: string
