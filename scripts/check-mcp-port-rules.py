@@ -40,14 +40,16 @@ def run():
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Origin) as origin:
         threading.Thread(target=origin.serve_forever, daemon=True).start()
         with contextlib.ExitStack() as ports:
-            sockets = [ports.enter_context(socket.socket()) for _ in range(2)]
+            sockets = [ports.enter_context(socket.socket()) for _ in range(3)]
             for s in sockets:
                 s.bind(("127.0.0.1", 0))
-            a, b = [s.getsockname()[1] for s in sockets]
+            a, b, controller = [s.getsockname()[1] for s in sockets]
             config.update({
                 "listeners": [{"name": name, "port": port, "listen": "127.0.0.1",
                                "type": "http", "rule": name} for name, port in [("port-proxy-a", a), ("port-proxy-b", b)]],
                 "hosts": {"over.test": "127.0.0.1", "base.test": "127.0.0.1"},
+                "external-controller": f"127.0.0.1:{controller}",
+                "proxy-groups": [{"name": "FixturePick", "type": "select", "proxies": ["REJECT"]}],
                 "mode": "rule", "rules": ["MATCH,REJECT"],
             })
             path = pathlib.Path(tmp, "config.yaml")
@@ -69,6 +71,31 @@ def run():
                 assert via(a, "base.test", origin.server_port), "A must still use the base subscription rules"
                 assert via(b, "over.test", origin.server_port), "B must not inherit A's override"
                 assert not via(a, "over.test", origin.server_port), "A must reject the overridden domain"
+                for field, value, base_ok, over_ok in [
+                    ("proxy", "DIRECT", True, True),
+                    ("proxy", "FixturePick", False, False),
+                    ("rule", "port-proxy-a", True, False),
+                ]:
+                    target = config["listeners"][0]
+                    target.pop("rule", None)
+                    target.pop("proxy", None)
+                    target[field] = value
+                    path.write_text(json.dumps(config))
+                    ctl = http.client.HTTPConnection("127.0.0.1", controller, timeout=5)
+                    try:
+                        ctl.request("PUT", "/configs?force=true", json.dumps({"path": str(path)}),
+                                    {"Content-Type": "application/json"})
+                        ack = ctl.getresponse()
+                        assert ack.status == 204, f"reload not acknowledged: {ack.status}"
+                        ack.read()
+                        ctl.request("GET", "/configs")
+                        assert json.loads(ctl.getresponse().read())["mode"] == "rule"
+                    finally:
+                        ctl.close()
+                    assert via(a, "base.test", origin.server_port) == base_ok
+                    assert via(a, "over.test", origin.server_port) == over_ok
+                    assert via(b, "over.test", origin.server_port), "sibling routing changed"
+                    assert core.poll() is None, "original core exited"
             finally:
                 core.kill()
                 core.wait()

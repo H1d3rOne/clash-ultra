@@ -2438,7 +2438,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 | P1：有限写入 | `switch_profile`、`set_mode`、`select_node` | 仅 `control`。切换订阅走 `cmd::patch_profiles_config_by_profile_index(uid)` 并处理 `ValidationOutcome`（含 Busy）；`view_profile` 是打开文件，不是切换。模式限制为枚举，调用 `patch_clash_mode` 后回读；选节点须校验组成员并同步托盘/UI。 |
 | P2：单独评审 | 导入订阅、编辑规则或组、重启、删除、还原备份、TUN | 按工具评审网络请求、持久化、系统权限及回滚；破坏性操作需用户在本机确认。先实现有明确 Schema 的窄工具，不提供任意 `patch_clash_config` 转发。Resources 和客户端配置生成不阻塞 P0。 |
 
-在设置 → MCP 打开「允许控制」后，所有持令牌的客户端重新执行 `tools/list` 可看到 20 个工具（不另开节点测试；缓存列表的客户端可重连）。撤销后恢复 12 个；直接调用缓存的写工具也会被拒绝。控制工具不接收 URL、文件路径或任意配置补丁。
+在设置 → MCP 打开「允许控制」后，所有持令牌的客户端重新执行 `tools/list` 可看到 21 个工具（不另开节点测试；缓存列表的客户端可重连）。撤销后恢复 12 个；直接调用缓存的写工具也会被拒绝。控制工具不接收 URL、文件路径或任意配置补丁。
 
 | 工具 | `arguments` 示例 | 成功条件 |
 |---|---|---|
@@ -2462,7 +2462,7 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 
 - **入口**：设置页的 **MCP** 区域显示后端实际端点。开启后，点「复制令牌」；客户端选 Streamable HTTP，URL 使用设置页地址，请求头使用 `Authorization: Bearer <复制的令牌>`。不要把令牌放在 URL 中。更换令牌后须更新客户端；关闭开关不影响 PAC 和单例服务。
 - **代码**：`src-tauri/src/mcp/mod.rs` 将限长的 warp 请求交给 `rmcp 1.3.0` 的无会话 HTTP 服务；`tools.rs` 定义工具及投影；`auth.rs` 管理开关和系统凭据；设置卡片为 `src/components/setting/setting-mcp.tsx`。Token 只通过原生剪贴板命令交付，不通过配置或 WebView IPC 返回。Linux 需要可用的 Secret Service，不可用时不回退到明文文件。
-- **协议验证**：运行 `cargo test --locked -p clash-ultra --lib mcp::`。测试在随机 loopback 端口启动同一条 warp 路由，用真实 rmcp 客户端握手、列出十二个只读工具、分两页读测试订阅，并检查 Host、Origin、Bearer、64 KiB 限制、权限收回与敏感字段。测试还热切换控制权限（12 → 20 → 12），用内存后端调用三个写工具，验证无效参数、执行失败和撤权后缓存调用被拒。测试不操作真实代理、个人订阅或系统凭据。
+- **协议验证**：运行 `cargo test --locked -p clash-ultra --lib mcp::`。测试在随机 loopback 端口启动同一条 warp 路由，用真实 rmcp 客户端握手、列出十二个只读工具、分两页读测试订阅，并检查 Host、Origin、Bearer、64 KiB 限制、权限收回与敏感字段。测试还热切换控制权限（12 → 21 → 12），用内存后端调用三个写工具，验证无效参数、执行失败和撤权后缓存调用被拒。测试不操作真实代理、个人订阅或系统凭据。
 - **已验证**：macOS 回环环境通过 rmcp 1.3.0 客户端和 MCP Inspector CLI 2.13.0 的只读订阅查询；设置环境变量 `MCP_INSPECTOR_CLI` 指向 Inspector 可执行文件后运行上述测试，即可复验两个客户端。前端类型检查及生产构建通过。
 - **尚需手工验收**：在目标桌面系统测试原生凭据授权、重启后连接、复制与轮换，在目标桌面客户端记录兼容版本，并在 MCP 开关前后验证唤窗和 PAC。SDK 回环测试不替代这些发布检查。
 
@@ -2474,11 +2474,11 @@ i18n：13 语言 `profiles.json` 增加 `profiles.modals.proxiesEditor.invalidNo
 |---|---|
 | 首批运行视图 | 提供端口发现、组及成员发现；读出已配置选择与内核选择的区别。按组测试仅接受组内成员、固定测试目的地、有并发和超时上限；主动探测须独立授权。结果绑定组、成员及配置版本；过期不切换。返回排序与界面持久化排序分开。 |
 | 两端口隔离 | A/B 共用订阅时，选 A 的成员不得改变 B；A 重载后仍保留选中项。写操作重查作用域、成员及权限，失败不得报告成功。 |
-| 后续任务 | 下载吞吐测速及其结果排序、运行中端口换绑/模式/链式出口、更多规则类型、应用换绑、启停监听。规则编辑区分共享订阅增强层和端口覆盖层。启停必须核对实际监听；规则解释默认不发请求。 |
+| 后续任务 | 下载吞吐测速及其结果排序、运行中端口换绑/链式出口、更多规则类型、应用换绑、启停监听。规则编辑区分共享订阅增强层和端口覆盖层。启停必须核对实际监听；规则解释默认不发请求。 |
 
 ### 已实现：按端口和订阅操作节点
 
-MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟测试」为 15 个，另开「允许控制」为 20 个，两者都开为 23 个。客户端在权限变化后重新执行 `tools/list`。
+MCP 默认关闭。开启后只读有 12 个工具；另开「允许节点延迟测试」为 15 个，另开「允许控制」为 21 个，两者都开为 24 个。客户端在权限变化后重新执行 `tools/list`。
 
 | 权限 | 调用顺序及返回值 |
 |---|---|
@@ -2539,3 +2539,17 @@ ULTRA_TEST_MIHOMO="$PWD/src-tauri/sidecar/ultra-mihomo-aarch64-apple-darwin" car
 ```
 
 测试通过两个临时 loopback HTTP 代理访问本地 HTTP 服务：同一域名在 A 被拒、在 B 可达；未覆盖域名在 A 仍按订阅规则可达。测试不读写真实端口配置。
+
+### 切换单个端口的路由模式
+
+从 `list_port_proxies` 获取 `portRevision`，再调用控制工具 `set_port_route_mode(scope,revision,mode,applyNow)`。mode 只接受 rule/global/direct；与切换内核顶层 mode、系统代理、TUN 无关。链式出口启用时拒绝操作。applyNow:false 只保存；applyNow:true 需要启用中的绑定和已生成的 listener，会让 mihomo **重读完整配置**，可能打断连接。不自动重启内核。仅当新旧配置除目标端口路由及其子规则外一致时允许加载；有其他待生效改动时请在桌面审查配置。保存成功但加载失败时必须分别报告，客户端不得把保存当作流量已切换。
+
+调用示例（标识和版本均取自同一次端口列表）：
+
+```json
+{"scope":{"profileUid":"R1","portId":"A"},"revision":"<portRevision>","mode":"direct","applyNow":false}
+```
+
+- 只保存成功时返回 `saved:true, appliedToCore:false` 和新的 `portRevision`。之后可用新版本、相同模式和 `applyNow:true` 显式加载。
+- 立即加载前会校验候选配置，并比对已生成配置和内核报告的顶层模式、基础监听端口、LAN 与 TUN 开关。若无法证明改动只属于目标端口（例如涉及其他子规则），拒绝加载；不丢弃桌面草稿。内核接受重载时返回 `coreReloadAcknowledged:true, trafficVerified:false`，不会替用户访问任何测试站点。
+- 上述 `mcp_rule_overrides_live_listeners` 隔离测试也验证同一个 mihomo 进程中 A 按 rule → direct → global → rule 改变请求结果，B 仍可访问，顶层始终为 rule。这是内核数据面验证；MCP 权限、版本和配置差异检查由 Rust 测试单独覆盖。

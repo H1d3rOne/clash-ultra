@@ -194,6 +194,13 @@ impl Config {
     }
 
     pub async fn generate() -> Result<()> {
+        let built = Self::build_runtime().await?;
+        Self::runtime().await.edit_draft(|d| *d = built);
+        Ok(())
+    }
+
+    /// Build a separate candidate without replacing a desktop runtime draft.
+    pub(crate) async fn build_runtime() -> Result<IRuntime> {
         let enhance::EnhancedConfig {
             mut config,
             exists_keys,
@@ -225,19 +232,15 @@ impl Config {
         .await?;
         sanitize_tunnels_proxy(&mut config);
 
-        Self::runtime().await.edit_draft(|d| {
-            *d = IRuntime {
-                config: Some(config),
-                group_owners,
-                inherited,
-                port_listeners,
-                generation: nanoid::nanoid!().into(),
-                exists_keys,
-                chain_logs: logs,
-            }
-        });
-
-        Ok(())
+        Ok(IRuntime {
+            config: Some(config),
+            group_owners,
+            inherited,
+            port_listeners,
+            generation: nanoid::nanoid!().into(),
+            exists_keys,
+            chain_logs: logs,
+        })
     }
 
     pub async fn verify_config_initialization() {

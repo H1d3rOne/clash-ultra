@@ -166,6 +166,10 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             "set_port_rule_overrides",
             json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","rules":[]}),
         ),
+        (
+            "set_port_route_mode",
+            json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","mode":"direct","applyNow":false}),
+        ),
         ("get_profiles", json!({"limit":101})),
         ("get_profiles", json!({"url":"fixture-secret"})),
     ] {
@@ -180,7 +184,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     }
     control.allowed.store(true, Ordering::Release);
     let controls = client.list_all_tools().await?;
-    assert_eq!(controls.len(), 20);
+    assert_eq!(controls.len(), 21);
     assert!(controls.iter().any(|t| t.name == "set_profile_preset"));
     for (name, args) in [
         (
@@ -196,6 +200,14 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","rules":[{"kind":"DOMAIN","domain":"injected,test","target":"DIRECT"}]}),
         ),
         ("select_node", json!({"group":"." ,"node":"n"})),
+        (
+            "set_port_route_mode",
+            json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","mode":"invalid","applyNow":true}),
+        ),
+        (
+            "set_port_route_mode",
+            json!({"scope":{"profileUid":"R","portId":"a"},"revision":"r","mode":"direct"}),
+        ),
         ("set_mode", json!({"mode":"invalid"})),
         ("switch_profile", json!({"uid":"../x"})),
     ] {
@@ -244,7 +256,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     control.allowed.store(true, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 23);
+    assert_eq!(client.list_all_tools().await?.len(), 24);
     control.tests.store(false, Ordering::Release);
     assert!(
         client

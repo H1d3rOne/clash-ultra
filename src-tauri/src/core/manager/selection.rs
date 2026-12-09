@@ -55,7 +55,7 @@ fn plan(rt: &IRuntime, profiles: &IProfiles, app: &IVerge) -> Plan {
     desired
 }
 
-pub(super) async fn restore() {
+pub(crate) async fn restore() {
     let runtime = Config::runtime().await.latest_arc();
     let profiles = Config::profiles().await.latest_arc();
     let app = Config::app_config().await.latest_arc();

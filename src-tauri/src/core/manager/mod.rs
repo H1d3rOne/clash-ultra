@@ -1,6 +1,7 @@
 mod config;
 mod lifecycle;
 mod selection;
+pub(crate) use selection::restore as restore_selections;
 mod state;
 
 use anyhow::Result;
