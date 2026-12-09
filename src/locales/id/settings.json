@@ -2,6 +2,8 @@
   "mcp": {
     "enable": "Allow local MCP clients",
     "control": "Allow control",
+    "tests": "Allow node latency tests",
+    "testsHint": "Clients with the token may send requests through selected nodes to a fixed test endpoint.",
     "controlHint": "All clients with the token can switch nodes, profiles and routing modes.",
     "credentials": "Access token",
     "copy": "Copy token",

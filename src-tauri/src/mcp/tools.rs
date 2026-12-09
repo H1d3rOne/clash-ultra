@@ -1,6 +1,7 @@
 use super::{
     auth,
     control::{App, Control},
+    scoped::{Access, Op},
 };
 use crate::{
     cmd,
@@ -126,6 +127,20 @@ fn profiles(snapshot: &IProfiles, page: &Page) -> Value {
 }
 
 impl McpTools {
+    async fn allows(&self, access: Access) -> bool {
+        match access {
+            Access::Read => true,
+            Access::Control => self.control_allowed().await,
+            Access::Test => {
+                #[cfg(test)]
+                if let Some(fixture) = &self.control {
+                    return fixture.tests.load(std::sync::atomic::Ordering::Acquire);
+                }
+                auth::tests_allowed().await
+            }
+        }
+    }
+
     async fn control_allowed(&self) -> bool {
         #[cfg(test)]
         if let Some(control) = &self.control {
@@ -210,6 +225,11 @@ impl ServerHandler for McpTools {
         if self.control_allowed().await {
             tools.extend(Control::ALL.into_iter().map(Control::schema));
         }
+        for op in Op::ALL {
+            if self.allows(op.access()).await {
+                tools.push(op.schema());
+            }
+        }
         Ok(ListToolsResult::with_all_items(tools))
     }
     async fn call_tool(
@@ -218,6 +238,20 @@ impl ServerHandler for McpTools {
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let start = Instant::now();
+        if let Some(op) = Op::ALL.into_iter().find(|op| op.name() == request.name) {
+            let _guard = if op.access() != Access::Read {
+                Some(auth::SETTINGS_LOCK.lock().await)
+            } else {
+                None
+            };
+            if !self.allows(op.access()).await {
+                log::info!(target:"clash_ultra::mcp::audit","MCP scoped call denied");
+                return Err(ErrorData::invalid_params("Unknown tool", None));
+            }
+            let result = op.call(request.arguments.unwrap_or_default()).await;
+            log::info!(target:"clash_ultra::mcp::audit","MCP call: {} {} {}ms",op.name(),if result.as_ref().is_ok_and(|r|r.is_error!=Some(true)){"ok"}else{"failed"},start.elapsed().as_millis());
+            return result;
+        }
         if let Some(tool) = Control::ALL.into_iter().find(|t| t.name() == request.name) {
             // Serialize admission and execution with permission changes, including revocation.
             let _guard = auth::SETTINGS_LOCK.lock().await;

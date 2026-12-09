@@ -257,6 +257,7 @@ mod app_init {
             mcp::auth::mcp_status,
             mcp::auth::set_mcp_enabled,
             mcp::auth::set_mcp_control,
+            mcp::auth::set_mcp_tests,
             mcp::auth::copy_mcp_token,
             mcp::auth::rotate_mcp_token,
             cmd::get_ultra_config,

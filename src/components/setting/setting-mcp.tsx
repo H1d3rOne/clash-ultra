@@ -10,6 +10,7 @@ import { SettingItem, SettingList } from './mods/setting-comp'
 interface McpStatus {
   enabled: boolean
   control: boolean
+  tests: boolean
   endpoint: string
 }
 
@@ -72,6 +73,23 @@ export const SettingMcp = () => {
             onChange={(_, allow) =>
               void run(async () => {
                 setStatus(await invoke<McpStatus>('set_mcp_control', { allow }))
+              })
+            }
+          />
+        </SettingItem>
+      )}
+      {status?.enabled && (
+        <SettingItem
+          label={t('settings.mcp.tests')}
+          secondary={t('settings.mcp.testsHint')}
+        >
+          <Switch
+            checked={status.tests}
+            disabled={busy}
+            slotProps={{ input: { 'aria-label': t('settings.mcp.tests') } }}
+            onChange={(_, allow) =>
+              void run(async () => {
+                setStatus(await invoke<McpStatus>('set_mcp_tests', { allow }))
               })
             }
           />

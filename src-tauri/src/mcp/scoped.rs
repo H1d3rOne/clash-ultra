@@ -1,0 +1,436 @@
+//! Scoped node operations. Raw group/member names never serve as cross-scope identifiers.
+use super::{
+    control::{App, Backend as _},
+    tools::label,
+};
+use crate::{
+    config::{Config, IProfiles, IVerge, PrfSelected, runtime::IRuntime},
+    core::handle::Handle,
+};
+use rmcp::{
+    ErrorData,
+    model::{CallToolResult, Content, JsonObject, Tool},
+};
+use serde_json::{Value, json};
+use std::{
+    hash::{BuildHasher, Hash, RandomState},
+    sync::LazyLock,
+};
+use tauri_plugin_mihomo::models::{Proxies, Proxy, ProxyType};
+
+pub(super) mod jobs;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Access {
+    Read,
+    Test,
+    Control,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Op {
+    Ports,
+    Groups,
+    Nodes,
+    Test,
+    Job,
+    Cancel,
+    Select,
+}
+
+impl Op {
+    pub const ALL: [Self; 7] = [
+        Self::Ports,
+        Self::Groups,
+        Self::Nodes,
+        Self::Test,
+        Self::Job,
+        Self::Cancel,
+        Self::Select,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ports => "list_port_proxies",
+            Self::Groups => "list_proxy_groups",
+            Self::Nodes => "list_group_nodes",
+            Self::Test => "test_group_nodes",
+            Self::Job => "get_node_test_job",
+            Self::Cancel => "cancel_node_test",
+            Self::Select => "select_group_node",
+        }
+    }
+    pub fn access(self) -> Access {
+        match self {
+            Self::Select => Access::Control,
+            Self::Test | Self::Job | Self::Cancel => Access::Test,
+            _ => Access::Read,
+        }
+    }
+    fn fields(self) -> (&'static [&'static str], &'static [&'static str]) {
+        match self {
+            Self::Ports => (&[], &["offset", "limit"]),
+            Self::Groups => (&["scope"], &["offset", "limit"]),
+            Self::Nodes => (&["scope", "groupId"], &["offset", "limit", "sortBy"]),
+            Self::Test => (&["scope", "groupId", "revision"], &["nodeIds"]),
+            Self::Select => (&["scope", "groupId", "revision", "nodeId"], &[]),
+            Self::Job => (&["jobId"], &["offset", "limit"]),
+            Self::Cancel => (&["jobId"], &[]),
+        }
+    }
+    pub fn schema(self) -> Tool {
+        let (required, optional) = self.fields();
+        let mut props = JsonObject::new();
+        for &k in required.iter().chain(optional) {
+            let id = json!({"type":"string","minLength":1,"maxLength":128});
+            props.insert(k.into(),match k {
+                "scope"=>json!({"type":"object","properties":{"profileUid":id,"portId":id},"required":["profileUid"],"additionalProperties":false}),
+                "offset"=>json!({"type":"integer","minimum":0}), "limit"=>json!({"type":"integer","minimum":1,"maximum":100}),
+                "sortBy"=>json!({"enum":["default","name","latency"]}),
+                "nodeIds"=>json!({"type":"array","items":id,"minItems":1,"maxItems":64,"uniqueItems":true}),
+                _=>id });
+        }
+        let desc = match self {
+            Self::Ports => "List configured port proxies and bound profiles (not proof of listening).",
+            Self::Groups => "List live groups for a profile or its independent port view.",
+            Self::Nodes => "List members, last known latency, saved selection and live selection without probing.",
+            Self::Test => "Start a bounded latency test of up to 64 group members. Does not select a node.",
+            Self::Job => "Read latency results sorted fastest first, failures last.",
+            Self::Cancel => "Cancel the active node test without changing node selections.",
+            Self::Select => "Select and save a member in exactly one scoped selector; rejects stale revisions.",
+        };
+        Tool::new(
+            self.name(),
+            desc,
+            JsonObject::from_iter([
+                ("type".into(), json!("object")),
+                ("properties".into(), json!(props)),
+                ("required".into(), json!(required)),
+                ("additionalProperties".into(), json!(false)),
+            ]),
+        )
+    }
+    fn valid(self, args: &JsonObject) -> bool {
+        let (req, opt) = self.fields();
+        let id = |v: &Value| {
+            v.as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+        };
+        req.iter().all(|&k| args.contains_key(k))
+            && args.iter().all(|(k, v)| {
+                (req.contains(&k.as_str()) || opt.contains(&k.as_str()))
+                    && match k.as_str() {
+                        "scope" => v.as_object().is_some_and(|s| {
+                            s.contains_key("profileUid")
+                                && s.iter()
+                                    .all(|(k, v)| matches!(k.as_str(), "profileUid" | "portId") && id(v))
+                        }),
+                        "offset" => v.as_u64().is_some_and(|n| usize::try_from(n).is_ok()),
+                        "limit" => v.as_u64().is_some_and(|n| (1..=100).contains(&n)),
+                        "sortBy" => matches!(v.as_str(), Some("default" | "name" | "latency")),
+                        "nodeIds" => v.as_array().is_some_and(|a| {
+                            (1..=64).contains(&a.len())
+                                && a.iter().enumerate().all(|(i, x)| id(x) && !a[..i].contains(x))
+                        }),
+                        _ => id(v),
+                    }
+            })
+    }
+    pub async fn call(self, args: JsonObject) -> Result<CallToolResult, ErrorData> {
+        if !self.valid(&args) {
+            return Err(ErrorData::invalid_params("Invalid tool arguments", None));
+        }
+        Ok(match self.run(&Value::Object(args)).await {
+            Ok(v) => CallToolResult::structured(v),
+            Err(e) => CallToolResult::error(vec![Content::text(e)]),
+        })
+    }
+    async fn run(self, args: &Value) -> Result<Value, &'static str> {
+        if matches!(self, Self::Job | Self::Cancel) {
+            return jobs::inspect(args, self == Self::Cancel);
+        }
+        let _reload_guard = if self == Self::Select {
+            Some(
+                crate::core::CoreManager::global()
+                    .try_hold_config_update()
+                    .ok_or("Core configuration busy; retry")?,
+            )
+        } else {
+            None
+        };
+        let app = Config::app_config().await.data_arc();
+        if self == Self::Ports {
+            return Ok(page(args,app.port_proxies.iter().flatten().filter_map(|p| {
+                let id=p.id.as_deref().filter(|s|safe_id(s))?;
+                Some(json!({"portId":id,"name":label(p.name.as_deref().unwrap_or("")),"port":p.port,"configuredEnabled":p.enabled.unwrap_or(true),"profileUid":p.subscription_uid.as_deref().filter(|s|safe_id(s)),"routeMode":match p.route_mode.as_deref(){Some("global")=>"global",Some("direct")=>"direct",_=>"rule"}}))
+            })));
+        }
+        let uid = args["scope"]["profileUid"].as_str().ok_or("Missing scope")?;
+        let port = args["scope"]["portId"].as_str();
+        let profiles = Config::profiles().await.data_arc();
+        let saved = scope_selection(&app, &profiles, uid, port)?;
+        let runtime = Config::runtime().await.data_arc();
+        let proxies = Handle::mihomo()
+            .await
+            .get_proxies()
+            .await
+            .map_err(|_| "Core unavailable")?;
+        let mut groups = runtime
+            .group_owners
+            .iter()
+            .filter(|(_, owner)| owner.0 == uid && owner.1.as_deref() == port)
+            .filter_map(|(name, _)| {
+                proxies
+                    .proxies
+                    .get(name.as_str())
+                    .filter(|p| p.name == name.as_str() && p.all.is_some())
+            })
+            .collect::<Vec<_>>();
+        groups.sort_by(|a, b| a.name.cmp(&b.name));
+        let gid = |g: &Proxy| opaque((uid, port, &g.name));
+        if self == Self::Groups {
+            return Ok(page(
+                args,
+                groups.iter().map(
+                    |g| json!({"groupId":gid(g),"name":label(&g.name),"type":g.proxy_type,"selectable":selectable(g)}),
+                ),
+            ));
+        }
+        let group = groups
+            .into_iter()
+            .find(|g| Some(gid(g).as_str()) == args["groupId"].as_str())
+            .ok_or("Group not in this live scope")?;
+        let all = group.all.as_deref().ok_or("Group unavailable")?;
+        let revision = revision(&runtime, uid, port, group, &proxies);
+        let nid = |n: &str| opaque((&revision, n));
+        if self == Self::Nodes {
+            let mut rows: Vec<_> = all
+                .iter()
+                .map(|n| {
+                    (
+                        n,
+                        proxies
+                            .proxies
+                            .get(n)
+                            .and_then(|p| p.history.last())
+                            .and_then(|h| (h.delay > 0).then_some(h.delay)),
+                    )
+                })
+                .collect();
+            match args["sortBy"].as_str() {
+                Some("latency") => rows.sort_by_key(|(_, d)| (d.is_none(), *d)),
+                Some("name") => rows.sort_by(|a, b| a.0.cmp(b.0)),
+                _ => (),
+            }
+            let mut out=page(args,rows.into_iter().map(|(n,d)|json!({"nodeId":nid(n),"name":label(n),"latencyMs":d,"selected":group.now.as_ref()==Some(n)})));
+            out["revision"] = json!(revision);
+            out["liveSelection"] = json!(group.now.as_deref().map(label));
+            out["savedSelection"] = json!(
+                saved
+                    .iter()
+                    .find(|x| x.name.as_deref() == Some(&group.name))
+                    .and_then(|x| x.now.as_deref())
+                    .map(label)
+            );
+            return Ok(out);
+        }
+        if args["revision"].as_str() != Some(&revision) {
+            return Err("Scope changed; refresh members and retest");
+        }
+        if self == Self::Test {
+            let ids = args["nodeIds"].as_array();
+            if ids.is_none() && all.len() > 64 {
+                return Err("Choose at most 64 members per test");
+            }
+            let nodes = all
+                .iter()
+                .filter_map(|n| {
+                    let id = nid(n);
+                    ids.is_none_or(|a| a.iter().any(|x| x.as_str() == Some(&id)))
+                        .then(|| (id, n.clone()))
+                })
+                .collect::<Vec<_>>();
+            if nodes.is_empty() || nodes.len() > 64 || ids.is_some_and(|a| a.len() != nodes.len()) {
+                return Err("Unknown or empty member selection");
+            }
+            if nodes.iter().any(|(_, n)| matches!(n.as_str(), "." | "..")) {
+                return Err("Unsupported node name");
+            }
+            return jobs::start(revision, nodes, runtime.generation.to_string());
+        }
+        if !selectable(group) {
+            return Err("Only manual selectors support saved selection");
+        }
+        let node = all
+            .iter()
+            .find(|n| Some(nid(n).as_str()) == args["nodeId"].as_str())
+            .ok_or("Node not in this group")?;
+        if matches!(group.name.as_str(), "." | "..") {
+            return Err("Unsupported group name");
+        }
+        // Never translate a stale name to another scope. The existing command verifies live membership and reads back now.
+        if Config::runtime().await.data_arc().generation != runtime.generation {
+            return Err("Runtime changed; refresh group");
+        }
+        App.select_node(&group.name, node).await?;
+        if Config::runtime().await.data_arc().generation != runtime.generation {
+            return Err("Runtime changed during selection; refresh state");
+        }
+        save_selection(uid, port, &group.name, node).await?;
+        Ok(json!({"groupId":gid(group),"nodeId":nid(node),"name":label(node),"saved":true}))
+    }
+}
+
+fn safe_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+fn selectable(p: &Proxy) -> bool {
+    p.proxy_type == ProxyType::Selector
+}
+fn opaque(value: impl Hash) -> String {
+    static KEY: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    format!("{:016x}", KEY.hash_one(value))
+}
+fn revision(rt: &IRuntime, uid: &str, port: Option<&str>, g: &Proxy, proxies: &Proxies) -> String {
+    let members = g
+        .all
+        .iter()
+        .flatten()
+        .map(|n| (n, proxies.proxies.get(n).and_then(|p| p.id.as_deref())))
+        .collect::<Vec<_>>();
+    opaque((&rt.generation, uid, port, &g.name, members))
+}
+fn page(args: &Value, rows: impl Iterator<Item = Value>) -> Value {
+    let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+    let limit = args["limit"].as_u64().unwrap_or(50) as usize;
+    let mut it = rows.skip(offset);
+    let items = it.by_ref().take(limit).collect::<Vec<_>>();
+    json!({"items":items,"nextOffset":it.next().and_then(|_|offset.checked_add(limit))})
+}
+fn scope_selection<'a>(
+    app: &'a IVerge,
+    profiles: &'a IProfiles,
+    uid: &str,
+    port: Option<&str>,
+) -> Result<&'a [PrfSelected], &'static str> {
+    let profile = profiles.get_item(uid).map_err(|_| "Unknown profile")?;
+    if !matches!(profile.itype.as_deref(), Some("remote" | "local")) {
+        return Err("Not a main profile");
+    }
+    if let Some(id) = port {
+        let mut entries = app
+            .port_proxies
+            .iter()
+            .flatten()
+            .filter(|p| p.id.as_deref() == Some(id));
+        let p = entries.next().ok_or("Unknown port")?;
+        if entries.next().is_some() || !p.enabled.unwrap_or(true) || p.subscription_uid.as_deref() != Some(uid) {
+            return Err("Port disabled, ambiguous or rebound");
+        }
+        Ok(p.selected.as_deref().unwrap_or_default())
+    } else {
+        if profiles.current.as_deref() != Some(uid) {
+            return Err("Profile not active; provide its portId if bound");
+        }
+        if app
+            .port_proxies
+            .iter()
+            .flatten()
+            .any(|p| p.enabled.unwrap_or(true) && p.subscription_uid.as_deref() == Some(uid))
+        {
+            return Err("Provide portId for a port-bound profile");
+        }
+        Ok(profile.selected.as_deref().unwrap_or_default())
+    }
+}
+fn store(entries: &mut Option<Vec<PrfSelected>>, g: &str, n: &str) {
+    let v = entries.get_or_insert_with(Vec::new);
+    v.retain(|x| x.name.as_deref() != Some(g));
+    v.push(PrfSelected {
+        name: Some(g.into()),
+        now: Some(n.into()),
+    });
+}
+fn store_port_selection(cfg: &mut IVerge, uid: &str, id: &str, group: &str, node: &str) -> anyhow::Result<()> {
+    let mut entries = cfg
+        .port_proxies
+        .iter_mut()
+        .flatten()
+        .filter(|p| p.id.as_deref() == Some(id));
+    let entry = entries.next().ok_or_else(|| anyhow::anyhow!("Unknown port"))?;
+    anyhow::ensure!(
+        entries.next().is_none() && entry.enabled.unwrap_or(true) && entry.subscription_uid.as_deref() == Some(uid),
+        "Port binding changed"
+    );
+    store(&mut entry.selected, group, node);
+    Ok(())
+}
+
+async fn save_selection(uid: &str, port: Option<&str>, g: &str, n: &str) -> Result<(), &'static str> {
+    if let Some(id) = port {
+        let config = Config::app_config().await;
+        config
+            .with_data_modify(|mut cfg| async move {
+                store_port_selection(&mut cfg, uid, id, g, n)?;
+                Ok((cfg, ()))
+            })
+            .await
+            .map_err(|_| "Selection applied but settings changed; refresh state")?;
+        config
+            .data_arc()
+            .save_file()
+            .await
+            .map_err(|_| "Selection applied but not saved")?;
+        Handle::refresh_verge();
+    } else {
+        let config = Config::profiles().await;
+        config
+            .with_data_modify(|mut cfg| async move {
+                anyhow::ensure!(cfg.current.as_deref() == Some(uid));
+                let p = cfg
+                    .items
+                    .iter_mut()
+                    .flatten()
+                    .find(|p| p.uid.as_deref() == Some(uid))
+                    .ok_or_else(|| anyhow::anyhow!("Unknown profile"))?;
+                store(&mut p.selected, g, n);
+                Ok((cfg, ()))
+            })
+            .await
+            .map_err(|_| "Selection applied but profile changed; refresh state")?;
+        config
+            .data_arc()
+            .save_file()
+            .await
+            .map_err(|_| "Selection applied but not saved")?;
+        Handle::notify_profile_changed(&uid.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::config::IVergePortProxy;
+    #[test]
+    fn port_selection_is_local_and_rebinding_is_rejected() {
+        let mut cfg = IVerge {
+            port_proxies: Some(
+                ["A", "B"]
+                    .map(|id| IVergePortProxy {
+                        id: Some(id.into()),
+                        subscription_uid: Some("R1".into()),
+                        ..Default::default()
+                    })
+                    .to_vec(),
+            ),
+            ..Default::default()
+        };
+        store_port_selection(&mut cfg, "R1", "B", "Pick", "second").unwrap();
+        store_port_selection(&mut cfg, "R1", "A", "Pick", "first").unwrap();
+        assert!(store_port_selection(&mut cfg, "R2", "B", "Pick", "first").is_err());
+        let ports = cfg.port_proxies.as_ref().unwrap();
+        assert_eq!(ports[0].selected.as_ref().unwrap()[0].now.as_deref(), Some("first"));
+        assert_eq!(ports[1].selected.as_ref().unwrap()[0].now.as_deref(), Some("second"));
+    }
+}

@@ -26,7 +26,7 @@ impl CoreManager {
             *d = IRuntime {
                 config: Some(clash_config.to_owned()),
                 exists_keys: HashSet::new(),
-                chain_logs: Default::default(),
+                ..Default::default()
             }
         });
 
@@ -113,7 +113,10 @@ impl CoreManager {
             self.finish_config_update();
         }
 
-        Config::runtime().await.edit_draft(f);
+        Config::runtime().await.edit_draft(|runtime| {
+            f(runtime);
+            runtime.generation = nanoid::nanoid!().into();
+        });
         self.apply_generate_config_inner().await
     }
 

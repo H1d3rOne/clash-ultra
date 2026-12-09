@@ -79,10 +79,27 @@ pub(super) async fn control_allowed() -> bool {
     permits_control(&cfg) && !SETTINGS_BLOCKED.load(Ordering::Acquire)
 }
 
+pub(super) async fn tests_allowed() -> bool {
+    let cfg = Config::app_config().await.data_arc();
+    permitted(&cfg) && cfg.mcp_allow_tests == Some(true) && !SETTINGS_BLOCKED.load(Ordering::Acquire)
+}
+
+#[tauri::command]
+pub(crate) async fn set_mcp_tests(allow: bool) -> Result<Status, &'static str> {
+    let _change = SETTINGS_LOCK.lock().await;
+    if !enabled().await {
+        return Err("MCP is disabled");
+    }
+    let control = control_allowed().await;
+    SETTINGS_BLOCKED.store(true, Ordering::Release);
+    save_access(true, control, allow).await
+}
+
 #[derive(Serialize)]
 pub(crate) struct Status {
     enabled: bool,
     control: bool,
+    tests: bool,
     endpoint: String,
 }
 
@@ -91,6 +108,7 @@ pub(crate) async fn mcp_status() -> Status {
     Status {
         enabled: enabled().await,
         control: control_allowed().await,
+        tests: tests_allowed().await,
         endpoint: format!("http://127.0.0.1:{}/mcp", IVerge::get_singleton_port()),
     }
 }
@@ -102,7 +120,7 @@ pub(crate) async fn set_mcp_enabled(enabled: bool) -> Result<Status, &'static st
     if enabled {
         credential(true, false).await?;
     }
-    save_access(enabled, false).await
+    save_access(enabled, false, false).await
 }
 
 #[tauri::command]
@@ -111,14 +129,19 @@ pub(crate) async fn set_mcp_control(allow: bool) -> Result<Status, &'static str>
     if !enabled().await {
         return Err("MCP is disabled");
     }
+    let tests = tests_allowed().await;
     SETTINGS_BLOCKED.store(true, Ordering::Release);
-    save_access(true, allow).await
+    save_access(true, allow, tests).await
 }
 
-async fn save_access(enabled: bool, control: bool) -> Result<Status, &'static str> {
+async fn save_access(enabled: bool, control: bool, tests: bool) -> Result<Status, &'static str> {
+    if !tests {
+        super::scoped::jobs::clear();
+    }
     feat::patch_app_config(
         &IVerge {
             mcp_enabled: Some(enabled),
+            mcp_allow_tests: Some(tests),
             mcp_permission: Some(if control { "control" } else { "read-only" }.into()),
             mcp_allow_dangerous: Some(false),
             ..Default::default()
@@ -146,6 +169,8 @@ pub(crate) async fn rotate_mcp_token() -> Result<(), &'static str> {
     if !enabled().await {
         return Err("MCP is disabled");
     }
+    let _change = SETTINGS_LOCK.lock().await;
+    super::scoped::jobs::clear();
     credential(false, true).await.map(|_| ())
 }
 

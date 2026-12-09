@@ -1,6 +1,9 @@
 use super::{IClashTemp, IProfiles, IVerge, IVergePortProxy, PrfItem, PrfSelected};
 use crate::{
-    config::{profiles_append_item_safe, runtime::IRuntime},
+    config::{
+        profiles_append_item_safe,
+        runtime::{GroupOwners, IRuntime},
+    },
     constants::{files, timing},
     core::{CoreManager, handle, service, tray, validate::CoreConfigValidator},
     enhance,
@@ -191,17 +194,29 @@ impl Config {
     }
 
     pub async fn generate() -> Result<()> {
-        let (mut config, exists_keys, logs) = enhance::enhance().await?;
+        let enhance::EnhancedConfig {
+            mut config,
+            exists_keys,
+            logs,
+            profile_uid,
+        } = enhance::enhance().await?;
 
         // 把当前订阅保存的节点选择静态写回顶层 select 组的 now，
         // 保证系统代理 / 虚拟网卡代理在重启、强制重载配置后仍保持用户之前的选择。
         restore_current_profile_selected_now(&mut config).await;
 
         let verge = Self::app_config().await.latest_arc();
+        let mut group_owners = GroupOwners::new();
+        if let Some(uid) = profile_uid {
+            for group in collect_sequence_names(&config, "proxy-groups") {
+                group_owners.insert(group, (uid.clone(), None));
+            }
+        }
         apply_port_proxies(
             &mut config,
             verge.port_proxies.as_deref(),
             verge.enabled_profile_uids.as_deref(),
+            &mut group_owners,
         )
         .await?;
         sanitize_tunnels_proxy(&mut config);
@@ -209,6 +224,8 @@ impl Config {
         Self::runtime().await.edit_draft(|d| {
             *d = IRuntime {
                 config: Some(config),
+                group_owners,
+                generation: nanoid::nanoid!().into(),
                 exists_keys,
                 chain_logs: logs,
             }
@@ -281,6 +298,7 @@ async fn apply_port_proxies(
     config: &mut Mapping,
     port_proxies: Option<&[IVergePortProxy]>,
     enabled_profile_uids: Option<&[String]>,
+    owners: &mut GroupOwners,
 ) -> Result<()> {
     let Some(port_proxies) = port_proxies else {
         return Ok(());
@@ -417,6 +435,7 @@ async fn apply_port_proxies(
                     &item_selected_map,
                     &subscription_selected_map,
                     &mut valid,
+                    owners,
                 )
             });
             let effective_ref_map = port_ref_map.as_ref().or(source_ref_map);
@@ -1147,6 +1166,7 @@ fn merge_port_scoped_proxy_groups(
     selected_map: &HashMap<String, String>,
     subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
+    owners: &mut GroupOwners,
 ) -> PortProxyRefMap {
     let proxy_names = collect_sequence_names(source, "proxies");
     let group_names = collect_sequence_names(source, "proxy-groups");
@@ -1194,6 +1214,7 @@ fn merge_port_scoped_proxy_groups(
         selected_map,
         subscription_selected_map,
         valid,
+        owners,
     );
 
     ref_map
@@ -1209,6 +1230,7 @@ fn merge_port_scoped_proxy_group_sequence(
     selected_map: &HashMap<String, String>,
     subscription_selected_map: &HashMap<String, String>,
     valid: &mut HashSet<String>,
+    owners: &mut GroupOwners,
 ) {
     let Some(source_items) = source.get("proxy-groups").and_then(|v| v.as_sequence()) else {
         return;
@@ -1249,6 +1271,8 @@ fn merge_port_scoped_proxy_group_sequence(
         };
 
         if !existing.insert(port_group_name.to_string()) {
+            // A name collision is ambiguous. Never expose it for scoped operations.
+            owners.remove(&port_group_name);
             valid.insert(port_group_name);
             continue;
         }
@@ -1275,6 +1299,12 @@ fn merge_port_scoped_proxy_group_sequence(
         mapping.insert("x-ultra-port-proxy-subscription".into(), subscription_uid.into());
         mapping.insert("x-ultra-port-proxy-scope".into(), scope_prefix.as_str().into());
 
+        if !port_proxy_id.is_empty() && !subscription_uid.is_empty() {
+            owners.insert(
+                port_group_name.clone(),
+                (subscription_uid.into(), Some(port_proxy_id.into())),
+            );
+        }
         valid.insert(port_group_name);
         target_items.push(cloned);
     }
@@ -1692,6 +1722,45 @@ pub enum ConfigType {
 mod tests {
     use super::*;
     use std::mem;
+
+    #[test]
+    fn mcp_shared_subscription_ports_restore_separate_selections() {
+        let source: Mapping = serde_yaml_ng::from_str(
+            "proxy-groups: [{name: Pick, type: select, proxies: [Fast, Slow]}]\nproxies: [{name: Fast}, {name: Slow}]",
+        )
+        .unwrap();
+        let mut target = Mapping::new();
+        let mut owners = GroupOwners::new();
+        let mut valid = HashSet::new();
+        for (index, (id, node)) in [("A", "Fast"), ("B", "Slow")].into_iter().enumerate() {
+            let mut item = IVergePortProxy {
+                id: Some(id.into()),
+                subscription_uid: Some("R1".into()),
+                ..Default::default()
+            };
+            let group = make_port_proxy_group_name(&item, "sub", "Pick");
+            item.selected = Some(vec![PrfSelected {
+                name: Some(group.clone()),
+                now: Some(node.into()),
+            }]);
+            let reloaded: IVergePortProxy = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&item).unwrap()).unwrap();
+            merge_port_scoped_proxy_groups(
+                &mut target,
+                &source,
+                &reloaded,
+                None,
+                "sub",
+                &selected_entries_to_map(reloaded.selected.as_deref()),
+                &HashMap::new(),
+                &mut valid,
+                &mut owners,
+            );
+            assert_eq!(owners.get(&group), Some(&("R1".into(), Some(id.into()))));
+            assert_eq!(target["proxy-groups"][index]["now"].as_str(), Some(node));
+        }
+        assert_eq!(owners.len(), 2);
+        assert_eq!(target["proxy-groups"][0]["now"].as_str(), Some("Fast"));
+    }
 
     #[test]
     #[allow(unused_variables)]

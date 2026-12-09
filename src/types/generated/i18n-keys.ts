@@ -332,6 +332,8 @@ export const translationKeys = [
   'rules.modals.editor.title',
   'settings.mcp.enable',
   'settings.mcp.control',
+  'settings.mcp.tests',
+  'settings.mcp.testsHint',
   'settings.mcp.controlHint',
   'settings.mcp.credentials',
   'settings.mcp.copy',

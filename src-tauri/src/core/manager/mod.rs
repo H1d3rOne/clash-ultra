@@ -104,6 +104,12 @@ impl CoreManager {
         self.last_update.store(Some(Arc::new(time)));
     }
 
+    /// Keep a scoped selector write and its persistence from interleaving with a managed core reload.
+    pub(crate) fn try_hold_config_update(&self) -> Option<impl Drop + '_> {
+        self.try_start_config_update()
+            .then(|| scopeguard::guard((), |_| self.finish_config_update()))
+    }
+
     fn try_start_config_update(&self) -> bool {
         !self.config_update_in_progress.swap(true, Ordering::AcqRel)
     }

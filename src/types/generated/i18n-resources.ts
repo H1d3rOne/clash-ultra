@@ -739,6 +739,8 @@ export interface TranslationResources {
         enable: string
         rotate: string
         rotated: string
+        tests: string
+        testsHint: string
       }
       modals: {
         backup: {

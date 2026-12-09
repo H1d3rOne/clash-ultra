@@ -1,6 +1,7 @@
 //! Native clients only. Authentication is scoped to /mcp, not the shared listener.
 pub(crate) mod auth;
 mod control;
+mod scoped;
 mod tools;
 
 use bytes::{Buf, Bytes, BytesMut};

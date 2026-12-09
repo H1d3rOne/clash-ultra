@@ -43,6 +43,7 @@ struct ConfigValues {
 
 #[derive(Debug)]
 struct ProfileItems {
+    profile_uid: Option<String>,
     config: Mapping,
     merge_item: ChainItem,
     script_item: ChainItem,
@@ -58,6 +59,7 @@ impl Default for ProfileItems {
     fn default() -> Self {
         Self {
             config: Default::default(),
+            profile_uid: None,
             profile_name: Default::default(),
             merge_item: ChainItem {
                 uid: "".into(),
@@ -303,6 +305,7 @@ async fn collect_profile_items() -> Result<ProfileItems> {
         groups_item,
         global_merge,
         global_script,
+        profile_uid: Some(current_profile_uid),
         profile_name: name,
     })
 }
@@ -602,7 +605,14 @@ async fn apply_dns_settings(mut config: Mapping, enable_dns_settings: bool) -> M
 
 /// Enhance mode
 /// 返回最终订阅、该订阅包含的键、和script执行的结果
-pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>)> {
+pub struct EnhancedConfig {
+    pub config: Mapping,
+    pub exists_keys: HashSet<String>,
+    pub logs: HashMap<String, ResultLog>,
+    pub profile_uid: Option<String>,
+}
+
+pub async fn enhance() -> Result<EnhancedConfig> {
     // gather config values
     let cfg_vals = get_config_values().await;
     let ConfigValues {
@@ -703,7 +713,12 @@ pub async fn enhance() -> Result<(Mapping, HashSet<String>, HashMap<String, Resu
     let mut exists_keys_set = HashSet::new();
     exists_keys_set.extend(exists_keys);
 
-    Ok((config, exists_keys_set, result_map))
+    Ok(EnhancedConfig {
+        config,
+        exists_keys: exists_keys_set,
+        logs: result_map,
+        profile_uid: profile.profile_uid,
+    })
 }
 
 #[allow(clippy::expect_used)]

@@ -14,9 +14,14 @@ const PATCH_CONFIG_INNER: [&str; 7] = [
     "sub-rules",
 ];
 
+/// Private provenance, never reconstructed from subscription-authored YAML fields.
+pub type GroupOwners = HashMap<String, (String, Option<String>)>;
+
 #[derive(Default, Clone)]
 pub struct IRuntime {
     pub config: Option<Mapping>,
+    pub group_owners: GroupOwners,
+    pub generation: String,
     // 记录在订阅中（包括merge和script生成的）出现过的keys
     // 这些keys不一定都生效
     pub exists_keys: HashSet<String>,

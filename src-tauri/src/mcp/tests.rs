@@ -16,6 +16,7 @@ use tokio::net::TcpListener;
 #[derive(Default)]
 pub(super) struct Fixture {
     pub allowed: AtomicBool,
+    pub tests: AtomicBool,
     writes: std::sync::atomic::AtomicUsize,
 }
 
@@ -129,7 +130,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     );
     let client = ().serve(transport).await?;
     let tools = client.list_all_tools().await?;
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 8);
     assert!(tools.iter().any(|t| t.name == "get_profiles"));
     let args = JsonArgs::from_iter([("limit".into(), json!(1))]);
     let first = client
@@ -167,7 +168,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
     }
     control.allowed.store(true, Ordering::Release);
     let controls = client.list_all_tools().await?;
-    assert_eq!(controls.len(), 8);
+    assert_eq!(controls.len(), 12);
     for (name, args) in [
         ("select_node", json!({"group":"." ,"node":"n"})),
         ("set_mode", json!({"mode":"invalid"})),
@@ -198,7 +199,7 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
         .await?;
     assert_eq!(failure.is_error, Some(true));
     control.allowed.store(false, Ordering::Release);
-    assert_eq!(client.list_all_tools().await?.len(), 5);
+    assert_eq!(client.list_all_tools().await?.len(), 8);
     assert!(
         client
             .call_tool(
@@ -209,6 +210,26 @@ async fn gated_tools_over_http() -> anyhow::Result<()> {
             .is_err()
     );
     assert_eq!(control.writes.load(Ordering::Relaxed), 3);
+    control.tests.store(true, Ordering::Release);
+    assert_eq!(client.list_all_tools().await?.len(), 11);
+    assert!(
+        client
+            .call_tool(CallToolRequestParams::new("test_group_nodes"))
+            .await
+            .is_err()
+    );
+    control.allowed.store(true, Ordering::Release);
+    assert_eq!(client.list_all_tools().await?.len(), 15);
+    control.tests.store(false, Ordering::Release);
+    assert!(
+        client
+            .call_tool(
+                CallToolRequestParams::new("get_node_test_job")
+                    .with_arguments(JsonArgs::from_iter([("jobId".into(), json!("fixture"))]))
+            )
+            .await
+            .is_err()
+    );
     let list = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
     assert_eq!(
         post()

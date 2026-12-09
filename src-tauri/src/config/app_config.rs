@@ -32,6 +32,7 @@ pub struct IRuleTemplateExtraRule {
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct IVerge {
     pub mcp_enabled: Option<bool>,
+    pub mcp_allow_tests: Option<bool>,
     pub mcp_permission: Option<String>,
     pub mcp_allow_dangerous: Option<bool>,
 
@@ -556,6 +557,7 @@ impl IVerge {
     pub fn template() -> Self {
         Self {
             mcp_enabled: Some(false),
+            mcp_allow_tests: Some(false),
             mcp_permission: Some("read-only".into()),
             mcp_allow_dangerous: Some(false),
             app_log_max_size: Some(128),
@@ -653,6 +655,7 @@ impl IVerge {
         }
 
         patch!(mcp_enabled);
+        patch!(mcp_allow_tests);
         patch!(mcp_permission);
         patch!(mcp_allow_dangerous);
         patch!(app_log_level);
