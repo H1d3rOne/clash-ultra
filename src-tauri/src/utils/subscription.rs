@@ -713,7 +713,15 @@ fn insert_missing_rule_before_anchor(rules: &mut Sequence, rule: &str, anchor_ru
 }
 
 fn insert_missing_builtin_rule_set_rules(rules: &mut Sequence) {
-    insert_missing_rule_before_anchor(rules, BUILTIN_RULE_SET_RULES[0], &["GEOSITE,category-ads-all,全球拦截"]);
+    // 只有模板仍保留广告拦截意图（category-ads-all）时才补 Reject 规则集。
+    // 用户把两条广告规则都删掉时视为主动关闭广告拦截，不再强行补回。
+    let has_adblock_marker = rules
+        .iter()
+        .filter_map(YamlValue::as_str)
+        .any(|rule| normalize_rule_for_compare(rule) == "GEOSITE,category-ads-all,全球拦截");
+    if has_adblock_marker {
+        insert_missing_rule_before_anchor(rules, BUILTIN_RULE_SET_RULES[0], &["GEOSITE,category-ads-all,全球拦截"]);
+    }
     insert_missing_rule_before_anchor(
         rules,
         BUILTIN_RULE_SET_RULES[1],
@@ -2465,6 +2473,48 @@ rules:
         );
         assert!(normalized.find("RULE-SET,Proxy,节点选择").unwrap() < normalized.find("MATCH,节点选择").unwrap());
         assert!(normalized.contains("GEOIP,CN,全球直连,no-resolve"));
+        Ok(())
+    }
+
+    #[test]
+    fn does_not_restore_reject_rule_when_adblock_removed() -> Result<(), Box<dyn std::error::Error>> {
+        let mut template = serde_yaml_ng::from_str::<Mapping>(
+            r"proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - __ALL_PROXIES__
+  - name: 全球直连
+    type: select
+    proxies:
+      - DIRECT
+  - name: 全球拦截
+    type: select
+    proxies:
+      - REJECT
+rule-providers:
+  Reject:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://gcore.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt
+    path: ./ruleset/builtin/loyalsoldier/reject.yaml
+    interval: 86400
+rules:
+  - GEOSITE,apple,节点选择
+  - GEOSITE,geolocation-!cn,节点选择
+  - GEOSITE,cn,全球直连
+  - GEOIP,CN,全球直连,no-resolve
+  - RULE-SET,Proxy,节点选择
+  - MATCH,节点选择
+",
+        )?;
+
+        normalize_default_rule_template_mapping(&mut template);
+        let normalized = serde_yaml_ng::to_string(&template)?;
+
+        assert!(!normalized.contains("RULE-SET,Reject,全球拦截"));
+        assert!(!normalized.contains("GEOSITE,category-ads-all,全球拦截"));
         Ok(())
     }
 

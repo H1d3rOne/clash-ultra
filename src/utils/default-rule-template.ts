@@ -815,10 +815,18 @@ const insertMissingBuiltinRuleSetRules = (rules: unknown[]) => {
   let changed = false
   const [rejectRule, directRule, proxyRule] = BUILTIN_RULE_SET_RULE_LINES
 
-  changed =
-    insertMissingRuleBeforeAnchor(rules, rejectRule, [
-      'GEOSITE,category-ads-all,全球拦截',
-    ]) || changed
+  // 只有模板仍保留广告拦截意图（category-ads-all）时才补 Reject 规则集。
+  // 用户把两条广告规则都删掉时视为主动关闭广告拦截，不再强行补回。
+  const keepAdblock = rules.some(
+    (rule) =>
+      normalizeRuleForCompare(rule) === 'GEOSITE,category-ads-all,全球拦截',
+  )
+  if (keepAdblock) {
+    changed =
+      insertMissingRuleBeforeAnchor(rules, rejectRule, [
+        'GEOSITE,category-ads-all,全球拦截',
+      ]) || changed
+  }
   changed =
     insertMissingRuleBeforeAnchor(rules, directRule, [
       'GEOSITE,apple,节点选择',
