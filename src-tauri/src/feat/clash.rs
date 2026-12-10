@@ -4,6 +4,7 @@ use crate::{
     feat::clean_async,
     process::AsyncHandler,
     utils,
+    utils::window_manager::WindowManager,
 };
 use anyhow::{Context as _, bail};
 use bytes::BytesMut;
@@ -15,7 +16,9 @@ use serde_yaml_ng::{Mapping, Value};
 use smartstring::alias::String;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use tauri::Emitter as _;
 use tokio::time::Instant;
 
 #[allow(clippy::expect_used)]
@@ -30,9 +33,60 @@ static TLS_CONFIG: Lazy<Arc<rustls::ClientConfig>> = Lazy::new(|| {
 });
 
 static PROXY_SPEED_TEST_LOCK: Lazy<tokio::sync::Mutex<()>> = Lazy::new(|| tokio::sync::Mutex::new(()));
+/// 当前最新的延迟测试批次号。新一轮测试发起时自增，旧批次检测到自己已过期时
+/// 会跳过结果写回，让"重复点击一键测速"能立即用新批次覆盖旧批次。
+static DELAY_TEST_BATCH: AtomicU64 = AtomicU64::new(0);
+
+/// 通知正在运行的旧批次：已有更新的批次发起。watch 会让 select! 立即返回，
+/// 从而中断旧批次中尚未完成的 delay 请求（那些请求仍占用着全局锁）。
+static DELAY_BATCH_CANCEL: Lazy<tokio::sync::watch::Sender<u64>> = Lazy::new(|| tokio::sync::watch::channel(0).0);
+
+/// 若当前批次仍是最新批次，则把单个节点结果推送给前端；过期批次静默丢弃。
+fn emit_delay_item_if_current(batch_id: Option<u64>, item: &ProxyDelayTestBatchItem) {
+    let Some(id) = batch_id else {
+        return;
+    };
+    if DELAY_TEST_BATCH.load(Ordering::SeqCst) != id {
+        return;
+    }
+    emit_delay_batch_item(ProxyDelayBatchItemEvent {
+        batch_id: id,
+        proxy_name: item.proxy_name.clone(),
+        result: item.result.clone(),
+        error: item.error.as_ref().map(|v| v.to_string()),
+    });
+}
+
 const TEST_PROXY_PREFIX: &str = "__ultra_test_proxy_";
 const SPEED_TEST_LISTENER_PREFIX: &str = "__ultra_speed_test_";
 const DELAY_TEST_LISTENER_PREFIX: &str = "__ultra_delay_test_";
+
+/// 批量延迟测试过程中逐个推送的节点结果事件（前端按 batchId 过滤旧批次）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyDelayBatchItemEvent {
+    pub batch_id: u64,
+    pub proxy_name: String,
+    pub result: Option<ProxyDelayTestResult>,
+    pub error: Option<std::string::String>,
+}
+
+fn emit_delay_batch_item(item: ProxyDelayBatchItemEvent) {
+    let Ok(payload) = serde_json::to_value(&item) else {
+        return;
+    };
+    // 与通知系统一致：emit 会持有 webview 注册表锁，必须切到主线程再发，
+    // 避免在 worker 线程上和 Wry 的 UI 线程互等造成死锁。
+    if let Err(e) = handle::Handle::app_handle().run_on_main_thread(move || {
+        if let Some(window) = WindowManager::get_main_window()
+            && let Err(e) = window.emit("ultra://proxy-delay-batch-item", payload)
+        {
+            logging!(warn, Type::Frontend, "Delay batch item emit failed: {e}");
+        }
+    }) {
+        logging!(warn, Type::Frontend, "Delay batch item dispatch failed: {e}");
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -386,7 +440,8 @@ pub async fn test_proxy_delay(
     timeout: Option<u64>,
     profile_uid: Option<String>,
 ) -> anyhow::Result<ProxyDelayTestResult> {
-    let mut items = test_proxy_delay_batch(vec![proxy_name.clone()], url, timeout, Some(1), profile_uid).await?;
+    // 单个节点测试不参与批量测试的批次管理，避免打断正在进行的一键测试
+    let mut items = test_proxy_delay_batch(vec![proxy_name.clone()], url, timeout, Some(1), profile_uid, None).await?;
     let item = items
         .pop()
         .ok_or_else(|| anyhow::anyhow!("delay test returned no result for {proxy_name}"))?;
@@ -406,8 +461,22 @@ pub async fn test_proxy_delay_batch(
     timeout: Option<u64>,
     concurrency: Option<usize>,
     profile_uid: Option<String>,
+    batch_id: Option<u64>,
 ) -> anyhow::Result<Vec<ProxyDelayTestBatchItem>> {
+    // 新批次先登记为最新并通知旧批次取消；单个节点测试（batch_id=None）不参与批次管理
+    if let Some(id) = batch_id {
+        DELAY_TEST_BATCH.store(id, Ordering::SeqCst);
+        let _ = DELAY_BATCH_CANCEL.send(id);
+    }
+
     let _guard = PROXY_SPEED_TEST_LOCK.lock().await;
+    // 等待锁期间可能已经被更新的批次抢占，直接退出，避免旧批次继续占用内核
+    if let Some(id) = batch_id
+        && DELAY_TEST_BATCH.load(Ordering::SeqCst) != id
+    {
+        return Ok(Vec::new());
+    }
+
     let timeout = Duration::from_millis(timeout.unwrap_or(10_000).clamp(1_000, 120_000));
     let actual_concurrency = concurrency.unwrap_or(10).clamp(1, 10);
     let test_url = url
@@ -431,21 +500,42 @@ pub async fn test_proxy_delay_batch(
 
     let (active_listeners, setup_results) = add_test_listeners(&listeners, profile_uid.as_deref()).await?;
 
-    let mut results = setup_results
-        .into_iter()
-        .map(|item| ProxyDelayTestBatchItem {
+    // 注入阶段就能确定失败的节点（如未找到节点），同样逐个推送给前端
+    let mut results = Vec::new();
+    for item in setup_results {
+        let batch_item = ProxyDelayTestBatchItem {
             proxy_name: item.proxy_name,
             result: None,
             error: item.error,
-        })
-        .collect::<Vec<_>>();
+        };
+        emit_delay_item_if_current(batch_id, &batch_item);
+        results.push(batch_item);
+    }
 
+    let cancel_rx = DELAY_BATCH_CANCEL.subscribe();
     let mut delay_results = stream::iter(active_listeners.clone())
         .map(|listener| {
             let test_url = test_url.clone();
+            let mut cancel_rx = cancel_rx.clone();
             async move {
                 let proxy_name = listener.proxy_name.clone();
-                match run_core_delay_request(&listener.target_name, &test_url, timeout).await {
+                // clone 之后才发起新批次时，changed() 可能已错过，额外校验一次全局批次
+                if batch_id.is_some_and(|id| DELAY_TEST_BATCH.load(Ordering::SeqCst) != id) {
+                    return None;
+                }
+
+                let request = run_core_delay_request(&listener.target_name, &test_url, timeout);
+                let result = if batch_id.is_some() {
+                    // 新批次发起时中断尚未完成的请求，让旧批次尽快释放全局锁
+                    tokio::select! {
+                        res = request => res,
+                        _ = cancel_rx.changed() => return None,
+                    }
+                } else {
+                    request.await
+                };
+
+                let batch_item = match result {
                     Ok(result) => {
                         logging!(
                             info,
@@ -458,7 +548,7 @@ pub async fn test_proxy_delay_batch(
                             test_url
                         );
                         ProxyDelayTestBatchItem {
-                            proxy_name: listener.proxy_name,
+                            proxy_name,
                             result: Some(result),
                             error: None,
                         }
@@ -475,15 +565,20 @@ pub async fn test_proxy_delay_batch(
                             error
                         );
                         ProxyDelayTestBatchItem {
-                            proxy_name: listener.proxy_name,
+                            proxy_name,
                             result: None,
                             error: Some(error.into()),
                         }
                     }
-                }
+                };
+
+                // 每测完一个节点立即推送，前端逐个刷新显示
+                emit_delay_item_if_current(batch_id, &batch_item);
+                Some(batch_item)
             }
         })
         .buffer_unordered(actual_concurrency)
+        .filter_map(|item| async move { item })
         .collect::<Vec<_>>()
         .await;
     results.append(&mut delay_results);

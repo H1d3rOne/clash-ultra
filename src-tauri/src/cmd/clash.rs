@@ -171,8 +171,9 @@ pub async fn test_proxy_delay_batch(
     timeout: Option<u64>,
     concurrency: Option<usize>,
     profile_uid: Option<String>,
+    batch_id: Option<u64>,
 ) -> CmdResult<Vec<feat::ProxyDelayTestBatchItem>> {
-    feat::test_proxy_delay_batch(proxy_names, url, timeout, concurrency, profile_uid)
+    feat::test_proxy_delay_batch(proxy_names, url, timeout, concurrency, profile_uid, batch_id)
         .await
         .stringify_err()
 }

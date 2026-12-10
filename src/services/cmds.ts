@@ -470,6 +470,7 @@ export async function cmdTestProxyDelayBatch(
   timeout = 10000,
   concurrency = 10,
   profileUid?: string,
+  batchId?: number,
 ) {
   return invoke<ProxyDelayTestBatchItem[]>('test_proxy_delay_batch', {
     proxyNames,
@@ -477,6 +478,7 @@ export async function cmdTestProxyDelayBatch(
     timeout,
     concurrency,
     profileUid,
+    batchId,
   })
 }
 

@@ -934,9 +934,10 @@ export const ProxyGroups = (props: Props) => {
     ),
   )
 
-  // 测全部延迟
+  // 测全部延迟。注意：这里不能用 useLockFn 锁住，否则重复点击会被直接吞掉，
+  // 表现为"点了一次之后再点没反应"。并发/取消由 delayManager 的批次机制负责。
   const handleCheckAll = useStableCallback(
-    useLockFn(async (groupName: string) => {
+    async (groupName: string) => {
       debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
 
       const proxies = renderList
@@ -1021,7 +1022,7 @@ export const ProxyGroups = (props: Props) => {
         }
         onProxies()
       }
-    }),
+    },
   )
 
   // 测全部下载速度

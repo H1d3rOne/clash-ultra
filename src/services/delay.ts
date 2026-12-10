@@ -1,3 +1,4 @@
+import { listen } from '@tauri-apps/api/event'
 import { delayProxyByName, type ProxyDelay } from 'tauri-plugin-mihomo-api'
 
 import {
@@ -6,6 +7,15 @@ import {
   type ProxyDelayTestBatchItem,
 } from '@/services/cmds'
 import { debugLog } from '@/utils/debug'
+
+const DELAY_BATCH_EVENT = 'ultra://proxy-delay-batch-item'
+
+interface DelayBatchItemEvent {
+  batchId: number
+  proxyName: string
+  result?: ProxyDelayTestBatchItem['result']
+  error?: string | null
+}
 
 const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
 
@@ -43,6 +53,46 @@ class DelayManager {
   private pendingGroupUpdates = new Set<string>()
   private itemFlushScheduled = false
   private groupFlushScheduled = false
+
+  // 批量延迟测试：单调递增的批次号 + 当前活跃批次。重复点击会开启新批次，
+  // 旧批次按 batchId 过滤掉，不会覆盖新批次的结果。
+  private batchSeq = 0
+  private activeBatchId = 0
+  private batchListenerReady: Promise<() => void> | null = null
+
+  private ensureBatchListener() {
+    if (!this.batchListenerReady) {
+      this.batchListenerReady = listen<DelayBatchItemEvent>(
+        DELAY_BATCH_EVENT,
+        ({ payload }) => {
+          if (payload.batchId !== this.activeBatchId) return
+          const group = this.batchGroupMap.get(payload.batchId)
+          if (!group) return
+
+          if (payload.result) {
+            this.setDelay(payload.proxyName, group, payload.result.delay, {
+              elapsed: payload.result.elapsedMs,
+            })
+          } else {
+            this.setDelay(
+              payload.proxyName,
+              group,
+              isTimeoutError(payload.error) ? 0 : 1e6,
+            )
+          }
+          this.queueGroupNotification(group)
+        },
+      ).catch((error) => {
+        this.batchListenerReady = null
+        console.error('[DelayManager] 批量延迟事件监听失败', error)
+        throw error
+      })
+    }
+    return this.batchListenerReady
+  }
+
+  // batchId -> group，用于事件回调定位要更新的分组
+  private batchGroupMap = new Map<number, string>()
 
   private scheduleOnNextFrame(run: () => void): void {
     if (typeof window !== 'undefined') {
@@ -304,7 +354,13 @@ class DelayManager {
     const listener = this.groupListenerMap.get(group)
 
     if (profileUid && names.length > 0) {
+      // 每次点击都开启新批次；旧批次的结果（事件 + 最终聚合）都会被过滤掉
+      const batchId = ++this.batchSeq
+      this.activeBatchId = batchId
+      this.batchGroupMap.set(batchId, group)
+
       try {
+        await this.ensureBatchListener()
         const url = this.getUrl(group)
         const results = await cmdTestProxyDelayBatch(
           names,
@@ -312,20 +368,29 @@ class DelayManager {
           timeout,
           Math.min(concurrency, names.length, 10),
           profileUid,
+          batchId,
         )
-        this.applyBatchDelayResults(results, group, names)
-        if (listener) {
-          this.queueGroupNotification(group)
+        // 事件已经逐个推送过结果；这里只补齐没有收到事件的节点（如批次中途被取消）
+        // 且必须确认自己仍是活跃批次，否则不应覆盖新批次的进行中状态
+        if (this.activeBatchId === batchId) {
+          this.applyBatchDelayResults(results, group, names)
+          if (listener) {
+            this.queueGroupNotification(group)
+          }
         }
       } catch (error) {
         console.error(`[DelayManager] 批量测试延迟出错，组: ${group}`, error)
-        const delay = isTimeoutError(error) ? 0 : 1e6
-        names.forEach((name) => this.setDelay(name, group, delay))
+        if (this.activeBatchId === batchId) {
+          const delay = isTimeoutError(error) ? 0 : 1e6
+          names.forEach((name) => this.setDelay(name, group, delay))
+        }
+      } finally {
+        this.batchGroupMap.delete(batchId)
       }
 
       const totalTime = Date.now() - startTime
       debugLog(
-        `[DelayManager] 批量测试延迟完成，组: ${group}, 总耗时: ${totalTime}ms`,
+        `[DelayManager] 批量测试延迟完成，组: ${group}, 批次: ${batchId}, 总耗时: ${totalTime}ms`,
       )
       return
     }
