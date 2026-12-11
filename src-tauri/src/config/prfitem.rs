@@ -67,6 +67,10 @@ pub struct PrfItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
 
+    /// 组合订阅引用的成员订阅 UID 列表（仅 `combo` 类型使用）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo_uids: Option<Vec<String>>,
+
     /// the file data
     #[serde(skip)]
     pub file_data: Option<String>,
@@ -208,6 +212,13 @@ impl PrfItem {
                 let option = item.option.as_ref();
                 Self::from_local(name, desc, file_data, option).await
             }
+            "combo" => {
+                let name = item.name.clone().unwrap_or_else(|| "Combo".into());
+                let desc = item.desc.clone().unwrap_or_else(|| "".into());
+                let option = item.option.as_ref();
+                let combo_uids = item.combo_uids.clone().unwrap_or_default();
+                Self::from_combo(name, desc, combo_uids, option).await
+            }
             typ => bail!("invalid profile item type \"{typ}\""),
         }
     }
@@ -276,8 +287,88 @@ impl PrfItem {
                 ..PrfOption::default()
             }),
             home: None,
+            combo_uids: None,
             updated: Some(chrono::Local::now().timestamp() as usize),
             file_data: Some(file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into())),
+        })
+    }
+
+    /// ## Combo type
+    /// 组合订阅：把多个成员订阅的节点合成一份独立配置
+    pub async fn from_combo(
+        name: String,
+        desc: String,
+        combo_uids: Vec<String>,
+        option: Option<&PrfOption>,
+    ) -> Result<Self> {
+        if combo_uids.is_empty() {
+            bail!("组合订阅至少需要选择一个成员订阅");
+        }
+
+        let uid = help::get_uid("C").into();
+        let file = format!("{uid}.yaml").into();
+        let opt_ref = option.cloned().unwrap_or_default();
+
+        let mut merge = opt_ref.merge.clone();
+        let mut script = opt_ref.script.clone();
+        let mut rules = opt_ref.rules.clone();
+        let mut proxies = opt_ref.proxies.clone();
+        let mut groups = opt_ref.groups.clone();
+
+        if merge.is_none() {
+            let merge_item = &mut Self::from_merge(None)?;
+            profiles::profiles_append_item_safe(merge_item).await?;
+            merge = merge_item.uid.clone();
+        }
+        if script.is_none() {
+            let script_item = &mut Self::from_script(None)?;
+            profiles::profiles_append_item_safe(script_item).await?;
+            script = script_item.uid.clone();
+        }
+        if rules.is_none() {
+            let rules_item = &mut Self::from_rules()?;
+            profiles::profiles_append_item_safe(rules_item).await?;
+            rules = rules_item.uid.clone();
+        }
+        if proxies.is_none() {
+            let proxies_item = &mut Self::from_proxies()?;
+            profiles::profiles_append_item_safe(proxies_item).await?;
+            proxies = proxies_item.uid.clone();
+        }
+        if groups.is_none() {
+            let groups_item = &mut Self::from_groups()?;
+            profiles::profiles_append_item_safe(groups_item).await?;
+            groups = groups_item.uid.clone();
+        }
+
+        // 合成成员订阅的节点
+        let mapping = crate::utils::combo::build_combo_mapping(&combo_uids).await?;
+        let file_data = crate::utils::combo::serialize_combo_mapping(&mapping)?;
+
+        Ok(Self {
+            uid: Some(uid),
+            itype: Some("combo".into()),
+            name: Some(name),
+            desc: Some(desc),
+            file: Some(file),
+            variant_file: None,
+            active_variant: None,
+            url: None,
+            selected: None,
+            extra: None,
+            option: Some(PrfOption {
+                update_interval: opt_ref.update_interval,
+                merge,
+                script,
+                rules,
+                proxies,
+                groups,
+                ..opt_ref
+            }),
+            home: None,
+            combo_uids: Some(combo_uids),
+            updated: Some(chrono::Local::now().timestamp() as usize),
+            file_data: Some(file_data),
         })
     }
 
@@ -528,6 +619,7 @@ impl PrfItem {
                 ..PrfOption::default()
             }),
             home,
+            combo_uids: None,
             updated: Some(chrono::Local::now().timestamp() as usize),
             file_data: Some(data.into()),
         })

@@ -211,6 +211,40 @@ pub async fn update_profile(
             .map(|item| (item.variant_file.clone(), item.active_variant.clone()))
     };
 
+    // 组合订阅：从成员订阅重新合成内容（不经过网络下载）
+    let is_combo = {
+        let profiles = Config::profiles().await;
+        profiles
+            .latest_arc()
+            .get_item(uid)
+            .ok()
+            .is_some_and(|item| item.itype.as_deref() == Some("combo"))
+    };
+
+    if is_combo {
+        let refreshed = crate::utils::combo::refresh_combo_profile(uid).await?;
+        if refreshed {
+            logging!(info, Type::Config, "[组合订阅] 已重新合成 {}", uid);
+        }
+        if refreshed && auto_refresh {
+            match CoreManager::global().update_config_with_force(is_mannual_trigger).await {
+                Ok(outcome) if outcome.is_valid() => {
+                    handle::Handle::refresh_clash();
+                }
+                Ok(outcome) => {
+                    let message = outcome.to_string();
+                    logging!(error, Type::Config, "[组合订阅] 刷新失败: {}", message);
+                    handle::Handle::notice_message("update_failed", message);
+                }
+                Err(err) => {
+                    logging!(error, Type::Config, "[组合订阅] 刷新失败: {}", err);
+                    handle::Handle::notice_message("update_failed", format!("{err}"));
+                }
+            }
+        }
+        return Ok(());
+    }
+
     let url_opt = should_update_profile(uid, ignore_auto_update).await?;
 
     let should_refresh = match url_opt {
@@ -219,6 +253,26 @@ pub async fn update_profile(
             // 双模式订阅：remote 内容更新后同步重建节点副本，保证两形态同源
             if let Err(err) = refresh_variant_snapshot(uid).await {
                 logging!(warn, Type::Config, "[双模式] 同步节点副本失败: {err}");
+            }
+            // 成员订阅更新后，级联刷新引用它的组合订阅
+            {
+                let profiles = Config::profiles().await;
+                let profiles_arc = profiles.latest_arc();
+                let combos = crate::utils::combo::find_combos_referencing(uid, &profiles_arc);
+                drop(profiles_arc);
+                drop(profiles);
+                for combo_uid in combos {
+                    match crate::utils::combo::refresh_combo_profile(combo_uid.as_str()).await {
+                        Ok(_) => logging!(
+                            info,
+                            Type::Config,
+                            "[组合订阅] 成员 {} 更新，已级联刷新 {}",
+                            uid,
+                            combo_uid
+                        ),
+                        Err(err) => logging!(warn, Type::Config, "[组合订阅] 级联刷新 {} 失败: {err}", combo_uid),
+                    }
+                }
             }
             // 恢复用户选择的双模式形态（variant_file 与 active_variant）
             if let Some((variant_file, active_variant)) = dual_state.clone() {

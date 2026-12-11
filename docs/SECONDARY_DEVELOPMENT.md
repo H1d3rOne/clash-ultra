@@ -2603,3 +2603,27 @@ Vite 返回 200 只证明前端资源可读。桌面窗口初始化后还应直�
 模板与测试订阅的语法检查不代表已用 VS Code 完成以上交互。
 
 **桌面实测（macOS，VS Code 1.125.1）**：上述隔离工作区完成配对后，客户端日志依次出现 `Connection state: Running` 和 `Discovered 12 tools`，无需协议桥接。同一开发版端点不带令牌的 POST 返回 401。此项验证只读工具发现，不代表已通过该客户端执行 `get_profiles` 或节点控制验收。
+
+## 第 53 章：组合订阅（把多个订阅合并为一个大订阅）
+
+### 需求与定位
+
+用户在订阅页新建配置时可选 `combo` 类型，选择多个已有订阅（remote/local/combo）作为成员。组合订阅在创建时把成员订阅的节点合并成一份独立配置，之后可像普通订阅一样被设为当前、启用、绑定端口代理、测速和切换节点。
+
+### 关键设计
+
+- 数据模型：`PrfItem` / `IProfileItem` 新增 `combo_uids: Option<Vec<String>>`，类型枚举新增 `combo`。
+- 合成逻辑集中在 `src-tauri/src/utils/combo.rs` 的 `build_combo_mapping()`：
+  - 逐个读取成员订阅原始配置的 `proxies` 与 `proxy-providers`；
+  - 节点名统一改为「订阅名 - 原节点名」，provider 键同样加前缀，用去重集合避免重名互相覆盖；
+  - 不复制 `rules` / `proxy-groups`，交给 enhance 阶段的默认规则模板补齐，`__ALL_PROXIES__` / `__ALL_PROXY_PROVIDERS__` 会展开成合并后的全部节点与 provider。
+- 缺失的成员订阅直接跳过；成员全缺失或合成结果为空则报错。
+- 创建：`PrfItem::from_combo()` 建立标准的 merge/script/rules/proxies/groups 增强层项，写入合成后的 YAML。
+- 更新：`feat/profile.rs::update_profile()` 对 combo 走 `refresh_combo_profile()` 重新合成，不经过网络下载；成员远程订阅更新成功后，通过 `find_combos_referencing()` 级联刷新引用它的组合订阅。
+- 编辑成员：编辑 combo 信息时若 `combo_uids` 变化，`patch_profile()` 会重新合成并强制刷新运行时配置。
+- 前端：`profile-viewer.tsx` 的 Combo 类型展示成员订阅多选；无 URL 的 combo 在卡片右键菜单提供「更新」；「全部更新」包含 combo。
+
+### 已知边界
+
+- 组合订阅是成员节点的快照，只有主动更新 combo 或成员订阅更新时才会重新合成；成员订阅或节点改名会反映为新的带前缀名称。
+- 只合并节点与 provider，不合并成员的规则/代理组，规则统一使用默认规则模板。

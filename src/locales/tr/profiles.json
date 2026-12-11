@@ -116,13 +116,17 @@
         "useSystemProxy": "Sistem Vekil'ini Kullan",
         "useClashProxy": "Clash Vekil'ini Kullan",
         "acceptInvalidCerts": "Geçersiz Sertifikalara İzin Ver (Tehlikeli)",
-        "allowAutoUpdate": "Allow Auto Update"
+        "allowAutoUpdate": "Allow Auto Update",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "Profil oluşturma başarısız oldu, Clash vekil ile yeniden deneniyor...",
           "creationSuccess": "Clash vekil ile profil oluşturma başarılı oldu"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

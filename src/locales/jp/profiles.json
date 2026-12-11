@@ -116,13 +116,17 @@
         "useSystemProxy": "システムプロキシを使用して更新",
         "useClashProxy": "クラッシュプロキシを使用して更新",
         "acceptInvalidCerts": "Allows Invalid Certificates (Danger)",
-        "allowAutoUpdate": "Allow Auto Update"
+        "allowAutoUpdate": "Allow Auto Update",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "プロファイルの作成に失敗しました。Clashプロキシを使用して再試行します...",
           "creationSuccess": "Clashプロキシを使用してプロファイルの作成に成功しました。"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

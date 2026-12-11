@@ -264,6 +264,7 @@ export const ProfileItem = (props: Props) => {
   // local file mode
   // remote file mode
   // remote file mode
+  const isCombo = itemData.type === 'combo'
   const hasUrl = !!itemData.url
   const hasExtra = !!extra // only subscription url has extra info
   const hasHome = !!itemData.home // only subscription url has home page
@@ -662,6 +663,15 @@ export const ProfileItem = (props: Props) => {
       handler: onOpenFile,
       disabled: false,
     },
+    ...(isCombo
+      ? [
+          {
+            label: menuLabels.update,
+            handler: () => onUpdate(0),
+            disabled: false,
+          },
+        ]
+      : []),
     ...dualModeMenu,
     {
       label: menuLabels.delete,

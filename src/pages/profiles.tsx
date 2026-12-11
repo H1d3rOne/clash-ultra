@@ -1720,7 +1720,9 @@ const ProfilePage = () => {
     [mutateProfiles, setLoadingProfiles],
   )
   const onUpdateAll = useLockFn(async () => {
-    const items = profileItems.filter((e) => e.type === 'remote')
+    const items = profileItems.filter(
+      (e) => e.type === 'remote' || e.type === 'combo',
+    )
     const target = items
       .map((item) => item.uid)
       .filter((uid) => !loadingCache.has(uid))

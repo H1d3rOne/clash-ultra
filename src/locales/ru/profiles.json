@@ -116,13 +116,17 @@
         "useSystemProxy": "Использовать системный прокси для обновления",
         "useClashProxy": "Использовать Clash proxy для обновления",
         "acceptInvalidCerts": "Принимать недействительные сертификаты (ОПАСНО)",
-        "allowAutoUpdate": "Разрешить автообновление"
+        "allowAutoUpdate": "Разрешить автообновление",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "Не удалось создать профиль, повторная попытка через Clash proxy...",
           "creationSuccess": "Профиль успешно создан через Clash proxy"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

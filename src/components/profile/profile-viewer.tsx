@@ -1,8 +1,10 @@
 import {
   Box,
+  Checkbox,
   FormControl,
   InputAdornment,
   InputLabel,
+  ListItemText,
   MenuItem,
   Select,
   styled,
@@ -94,6 +96,12 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
         if (!form.type) throw new Error('`Type` should not be null')
         if (form.type === 'remote' && !form.url) {
           throw new Error('The URL should not be null')
+        }
+        if (
+          form.type === 'combo' &&
+          (!form.combo_uids || form.combo_uids.length === 0)
+        ) {
+          throw new Error('profiles.modals.profileForm.feedback.comboRequired')
         }
 
         // 处理表单数据
@@ -214,6 +222,17 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
   const formType = watch('type')
   const isRemote = formType === 'remote'
   const isLocal = formType === 'local'
+  const isCombo = formType === 'combo'
+
+  // 组合订阅可选的成员订阅（远程/本地/组合，排除自身）
+  const comboCandidates = (profiles?.items ?? []).filter(
+    (item) =>
+      (item.type === 'remote' ||
+        item.type === 'local' ||
+        item.type === 'combo') &&
+      item.uid !== getValues('uid'),
+  )
+  const selectedComboUids = watch('combo_uids') ?? []
 
   return (
     <BaseDialog
@@ -246,6 +265,9 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
             >
               <MenuItem value="remote">Remote</MenuItem>
               <MenuItem value="local">Local</MenuItem>
+              <MenuItem value="combo">
+                {t('profiles.modals.profileForm.fields.comboType')}
+              </MenuItem>
             </Select>
           </FormControl>
         )}
@@ -270,6 +292,49 @@ export function ProfileViewer({ onChange, ref }: ProfileViewerProps) {
           />
         )}
       />
+
+      {isCombo && (
+        <FormControl size="small" fullWidth sx={{ mb: 1 }}>
+          <InputLabel>
+            {t('profiles.modals.profileForm.fields.comboMembers')}
+          </InputLabel>
+          <Controller
+            name="combo_uids"
+            control={control}
+            render={({ field }) => (
+              <Select
+                {...field}
+                multiple
+                value={field.value ?? []}
+                label={t('profiles.modals.profileForm.fields.comboMembers')}
+                renderValue={(selected) =>
+                  (selected as string[])
+                    .map(
+                      (uid) =>
+                        comboCandidates.find((item) => item.uid === uid)
+                          ?.name ?? uid,
+                    )
+                    .join(', ')
+                }
+              >
+                {comboCandidates.length === 0 && (
+                  <MenuItem disabled>
+                    {t(
+                      'profiles.modals.profileForm.feedback.comboNoCandidates',
+                    )}
+                  </MenuItem>
+                )}
+                {comboCandidates.map((item) => (
+                  <MenuItem key={item.uid} value={item.uid}>
+                    <Checkbox checked={selectedComboUids.includes(item.uid)} />
+                    <ListItemText primary={item.name ?? item.uid} />
+                  </MenuItem>
+                ))}
+              </Select>
+            )}
+          />
+        </FormControl>
+      )}
 
       {isRemote && (
         <>

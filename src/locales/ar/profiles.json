@@ -116,13 +116,17 @@
         "useSystemProxy": "استخدام وكيل النظام",
         "useClashProxy": "استخدام وكيل Clash",
         "acceptInvalidCerts": "قبول الشهادات غير الصالحة (خطر)",
-        "allowAutoUpdate": "Allow Auto Update"
+        "allowAutoUpdate": "Allow Auto Update",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "Profile creation failed, retrying with Clash proxy...",
           "creationSuccess": "Profile creation succeeded with Clash proxy"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

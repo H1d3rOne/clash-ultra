@@ -217,6 +217,7 @@ impl IProfiles {
                 patch!(each, item, extra);
                 patch!(each, item, updated);
                 patch!(each, item, option);
+                patch!(each, item, combo_uids);
 
                 self.items = Some(items);
                 return self.save_file().await;

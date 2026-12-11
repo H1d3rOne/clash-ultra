@@ -63,7 +63,7 @@ interface ProfileExtra {
 
 interface ProfileItem {
   uid: string
-  type?: 'local' | 'remote' | 'merge' | 'script'
+  type?: 'local' | 'remote' | 'merge' | 'script' | 'combo'
   name?: string
   desc?: string
   file?: string

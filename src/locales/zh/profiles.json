@@ -116,13 +116,17 @@
         "useSystemProxy": "使用系统代理更新",
         "useClashProxy": "使用内核代理更新",
         "acceptInvalidCerts": "允许无效证书（危险）",
-        "allowAutoUpdate": "允许自动更新"
+        "allowAutoUpdate": "允许自动更新",
+        "comboType": "组合订阅",
+        "comboMembers": "成员订阅"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "订阅创建失败，尝试使用 Clash 代理创建",
           "creationSuccess": "使用 Clash 代理创建订阅成功"
-        }
+        },
+        "comboRequired": "请至少选择一个成员订阅",
+        "comboNoCandidates": "没有可选的成员订阅"
       }
     },
     "proxiesEditor": {

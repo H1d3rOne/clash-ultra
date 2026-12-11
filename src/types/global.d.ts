@@ -315,7 +315,9 @@ interface IClashInfo {
 
 interface IProfileItem {
   uid: string
-  type?: 'local' | 'remote' | 'merge' | 'script'
+  type?: 'local' | 'remote' | 'merge' | 'script' | 'combo'
+  /** 组合订阅引用的成员订阅 UID 列表 */
+  combo_uids?: string[]
   name?: string
   desc?: string
   file?: string

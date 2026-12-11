@@ -116,13 +116,17 @@
         "useSystemProxy": "Systemproxy zur Aktualisierung verwenden",
         "useClashProxy": "Kernel-Proxy zur Aktualisierung verwenden",
         "acceptInvalidCerts": "Allows Invalid Certificates (Danger)",
-        "allowAutoUpdate": "Allow Auto Update"
+        "allowAutoUpdate": "Allow Auto Update",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "Erstellung des Abonnements fehlgeschlagen. Versuche es mit dem Clash-Proxy erneut...",
           "creationSuccess": "Erstellung des Abonnements mit Clash-Proxy erfolgreich"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

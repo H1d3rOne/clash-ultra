@@ -116,13 +116,17 @@
         "useSystemProxy": "시스템 프록시 사용",
         "useClashProxy": "Clash 프록시 사용",
         "acceptInvalidCerts": "잘못된 인증서 허용(위험)",
-        "allowAutoUpdate": "자동 업데이트 허용"
+        "allowAutoUpdate": "자동 업데이트 허용",
+        "comboType": "Combo",
+        "comboMembers": "Member Subscriptions"
       },
       "feedback": {
         "notifications": {
           "creationRetry": "프로필 생성 실패, Clash 프록시로 다시 시도 중...",
           "creationSuccess": "Clash 프록시로 프로필 생성 성공"
-        }
+        },
+        "comboRequired": "Select at least one member subscription",
+        "comboNoCandidates": "No available member subscriptions"
       }
     },
     "proxiesEditor": {

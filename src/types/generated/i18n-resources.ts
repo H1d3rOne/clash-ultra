@@ -314,6 +314,8 @@ export interface TranslationResources {
         }
         profileForm: {
           feedback: {
+            comboNoCandidates: string
+            comboRequired: string
             notifications: {
               creationRetry: string
               creationSuccess: string
@@ -322,6 +324,8 @@ export interface TranslationResources {
           fields: {
             acceptInvalidCerts: string
             allowAutoUpdate: string
+            comboMembers: string
+            comboType: string
             description: string
             httpTimeout: string
             subscriptionUrl: string

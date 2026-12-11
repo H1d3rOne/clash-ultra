@@ -408,7 +408,32 @@ pub async fn patch_profile(index: String, profile: PrfItem) -> CmdResult {
         false
     };
 
+    // 组合订阅的成员列表发生变更时，记录标记以便保存后重新合成内容
+    let combo_changed = {
+        let profiles = Config::profiles().await;
+        profiles.latest_arc().get_item(&index).ok().and_then(|old| {
+            let is_combo = old.itype.as_deref() == Some("combo") || profile.itype.as_deref() == Some("combo");
+            if is_combo && old.combo_uids != profile.combo_uids {
+                Some(profile.combo_uids.clone().unwrap_or_default())
+            } else {
+                None
+            }
+        })
+    };
+
     profiles_patch_item_safe(&index, &profile).await.stringify_err()?;
+
+    // 组合订阅成员变更后，重新合成节点内容并刷新运行时配置
+    if combo_changed.is_some() {
+        match crate::utils::combo::refresh_combo_profile(&index).await {
+            Ok(_) => {
+                let _ = crate::core::CoreManager::global().update_config_forced().await;
+            }
+            Err(err) => {
+                logging!(warn, Type::Cmd, "[组合订阅] 成员变更后重新合成失败: {err}");
+            }
+        }
+    }
 
     // 如果更新间隔或允许自动更新变更，异步刷新定时器
     if should_refresh_timer {
