@@ -49,7 +49,7 @@ fn set(
     anyhow::ensure!(
         profiles
             .get_item(uid)
-            .is_ok_and(|p| matches!(p.itype.as_deref(), Some("local" | "remote"))),
+            .is_ok_and(|p| matches!(p.itype.as_deref(), Some("local" | "remote" | "combo"))),
         "Profile not available"
     );
     if let Some(id) = port {
@@ -106,7 +106,10 @@ mod tests {
         let mut app: IVerge =
             serde_yaml_ng::from_str("port_proxies: [{id: A, subscriptionUid: R}, {id: B, subscriptionUid: R}]")
                 .unwrap();
-        let profiles = serde_yaml_ng::from_str("items: [{uid: R, type: local}, {uid: Other, type: remote}]").unwrap();
+        let profiles = serde_yaml_ng::from_str(
+            "items: [{uid: R, type: local}, {uid: Other, type: remote}, {uid: C, type: combo}]",
+        )
+        .unwrap();
         for (port, sort) in [
             (None, "latency"),
             (Some("A"), "speed"),
@@ -123,5 +126,13 @@ mod tests {
         assert_eq!(saved(&reload, "R", Some("B"), "Same"), Some("default"));
         assert_eq!(saved(&reload, "Other", Some("A"), "Same"), None);
         assert!(set(&mut reload, &profiles, "R", None, "Same", "invalid").is_err());
+    }
+
+    #[test]
+    fn combo_profile_can_save_sort_preference() {
+        let mut app: IVerge = serde_yaml_ng::from_str("{}").unwrap();
+        let profiles = serde_yaml_ng::from_str("items: [{uid: C, type: combo}]").unwrap();
+        set(&mut app, &profiles, "C", None, "组合代理组", "latency").unwrap();
+        assert_eq!(saved(&app, "C", None, "组合代理组"), Some("latency"));
     }
 }

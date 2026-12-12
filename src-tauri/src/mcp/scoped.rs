@@ -510,7 +510,7 @@ fn scope_selection<'a>(
     port: Option<&str>,
 ) -> Result<&'a [PrfSelected], &'static str> {
     let profile = profiles.get_item(uid).map_err(|_| "Unknown profile")?;
-    if !matches!(profile.itype.as_deref(), Some("remote" | "local")) {
+    if !matches!(profile.itype.as_deref(), Some("remote" | "local" | "combo")) {
         return Err("Not a main profile");
     }
     let subscription_enabled = app.enabled_profile_uids.iter().flatten().any(|u| u == uid);

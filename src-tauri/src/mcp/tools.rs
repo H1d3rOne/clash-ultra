@@ -118,7 +118,7 @@ pub(super) fn label(name: &str) -> String {
 
 fn profiles(snapshot: &IProfiles, page: &Page) -> Value {
     page.select(snapshot.items.iter().flatten().filter_map(|item| {
-        if !matches!(item.itype.as_deref(), Some("local" | "remote")) { return None }
+        if !matches!(item.itype.as_deref(), Some("local" | "remote" | "combo")) { return None }
         let uid = item.uid.as_deref()?;
         // UIDs are identifiers, never file paths or URLs.
         if uid.is_empty() || uid.len() > 96 || !uid.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) { return None }

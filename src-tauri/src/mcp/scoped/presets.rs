@@ -21,7 +21,7 @@ fn inactive<'a>(app: &IVerge, profiles: &'a IProfiles, uid: &str) -> Result<&'a 
     profiles
         .get_item(uid)
         .ok()
-        .filter(|p| matches!(p.itype.as_deref(), Some("remote" | "local")))
+        .filter(|p| matches!(p.itype.as_deref(), Some("remote" | "local" | "combo")))
         .ok_or("Unknown subscription")
 }
 

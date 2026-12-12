@@ -107,7 +107,7 @@ pub(super) fn preview(
         .flatten()
         .filter(|p| p.uid.as_deref() == Some(target));
     let profile = matching.next().ok_or("Unknown target subscription")?;
-    if matching.next().is_some() || !matches!(profile.itype.as_deref(), Some("remote" | "local")) {
+    if matching.next().is_some() || !matches!(profile.itype.as_deref(), Some("remote" | "local" | "combo")) {
         return Err("Invalid or ambiguous target subscription");
     }
     let changes = p.subscription_uid.as_deref() != Some(target);

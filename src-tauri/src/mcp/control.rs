@@ -137,7 +137,7 @@ impl Backend for App {
         let profiles = Config::profiles().await.data_arc();
         if !profiles
             .get_item(uid)
-            .is_ok_and(|p| matches!(p.itype.as_deref(), Some("local" | "remote")))
+            .is_ok_and(|p| matches!(p.itype.as_deref(), Some("local" | "remote" | "combo")))
         {
             return Err("Unknown profile");
         }

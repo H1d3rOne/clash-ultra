@@ -162,7 +162,7 @@ impl IProfiles {
                 .with_context(|| format!("failed to write to file \"{file}\""))?;
         }
 
-        if self.current.is_none() && (item.itype == Some("remote".into()) || item.itype == Some("local".into())) {
+        if self.current.is_none() && matches!(item.itype.as_deref(), Some("remote" | "local" | "combo")) {
             self.current = uid.to_owned();
         }
 
@@ -355,7 +355,7 @@ impl IProfiles {
         if current == *uid {
             self.current = None;
             for item in items.iter() {
-                if item.itype == Some("remote".into()) || item.itype == Some("local".into()) {
+                if matches!(item.itype.as_deref(), Some("remote" | "local" | "combo")) {
                     self.current = item.uid.clone();
                     break;
                 }
@@ -521,9 +521,9 @@ impl IProfiles {
                 if let Some(file) = &item.variant_file {
                     active_files.insert(file);
                 }
-                // 对于主 profile 类型（remote/local），还需要收集其关联的扩展文件
+                // 对于主 profile 类型（remote/local/combo），还需要收集其关联的扩展文件
                 if let Some(itype) = &item.itype
-                    && (itype == "remote" || itype == "local")
+                    && (itype == "remote" || itype == "local" || itype == "combo")
                     && let Some(option) = &item.option
                 {
                     // 收集关联的扩展文件
