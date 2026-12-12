@@ -17,6 +17,7 @@ import { showNotice } from '@/services/notice-service'
 import speedManager, {
   DEFAULT_SPEED_TEST_CONCURRENCY,
   DEFAULT_SPEED_TEST_TIMEOUT,
+  MAX_SPEED_TEST_CONCURRENCY,
 } from '@/services/speed'
 
 // v2rayN 内置的延迟测试链接（SpeedPingTestUrl 下拉选项）
@@ -636,13 +637,19 @@ export const MiscViewer = forwardRef<DialogRef>((props, ref) => {
               }))
             }
           >
-            {Array.from({ length: 10 }, (_, index) => index + 1).map(
-              (value) => (
-                <MenuItem key={value} value={value}>
-                  {value}
-                </MenuItem>
-              ),
-            )}
+            {Array.from(
+              {
+                length:
+                  MAX_SPEED_TEST_CONCURRENCY -
+                  DEFAULT_SPEED_TEST_CONCURRENCY +
+                  1,
+              },
+              (_, index) => index + DEFAULT_SPEED_TEST_CONCURRENCY,
+            ).map((value) => (
+              <MenuItem key={value} value={value}>
+                {value}
+              </MenuItem>
+            ))}
           </Select>
         </ListItem>
 

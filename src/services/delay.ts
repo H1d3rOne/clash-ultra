@@ -366,7 +366,7 @@ class DelayManager {
           names,
           url,
           timeout,
-          Math.min(concurrency, names.length, 10),
+          Math.min(concurrency, names.length, 20),
           profileUid,
           batchId,
         )
@@ -396,7 +396,7 @@ class DelayManager {
     }
 
     let index = 0
-    const actualConcurrency = Math.min(concurrency, names.length, 10)
+    const actualConcurrency = Math.min(concurrency, names.length, 20)
     debugLog(`[DelayManager] 实际并发数: ${actualConcurrency}`)
 
     const help = async (): Promise<void> => {

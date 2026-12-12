@@ -350,9 +350,9 @@ pub async fn test_proxy_speed_batch(
     let _guard = PROXY_SPEED_TEST_LOCK.lock().await;
     let timeout = Duration::from_millis(timeout.unwrap_or(15_000).clamp(3_000, 120_000));
     let max_bytes = max_bytes
-        .unwrap_or(20 * 1024 * 1024)
+        .unwrap_or(5 * 1024 * 1024)
         .clamp(256 * 1024, 200 * 1024 * 1024);
-    let actual_concurrency = concurrency.unwrap_or(1).clamp(1, 10);
+    let actual_concurrency = concurrency.unwrap_or(10).clamp(1, 20);
     let speed_test_urls = resolve_speed_test_urls(url).await;
     let proxy_names = dedup_proxy_names(proxy_names);
 
@@ -478,7 +478,7 @@ pub async fn test_proxy_delay_batch(
     }
 
     let timeout = Duration::from_millis(timeout.unwrap_or(10_000).clamp(1_000, 120_000));
-    let actual_concurrency = concurrency.unwrap_or(10).clamp(1, 10);
+    let actual_concurrency = concurrency.unwrap_or(10).clamp(1, 20);
     let test_url = url
         .filter(|item| !item.trim().is_empty())
         .unwrap_or_else(|| "https://www.google.com/generate_204".into());

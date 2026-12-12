@@ -486,7 +486,7 @@ export async function cmdTestProxySpeed(
   proxyName: string,
   url?: string,
   timeout = 15000,
-  maxBytes = 20 * 1024 * 1024,
+  maxBytes = 5 * 1024 * 1024,
   profileUid?: string,
 ) {
   return invoke<ProxySpeedTestResult>('test_proxy_speed', {
@@ -502,8 +502,8 @@ export async function cmdTestProxySpeedBatch(
   proxyNames: string[],
   url?: string,
   timeout = 15000,
-  maxBytes = 20 * 1024 * 1024,
-  concurrency = 1,
+  maxBytes = 5 * 1024 * 1024,
+  concurrency = 10,
   profileUid?: string,
 ) {
   return invoke<ProxySpeedTestBatchItem[]>('test_proxy_speed_batch', {

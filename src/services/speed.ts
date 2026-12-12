@@ -5,10 +5,10 @@ const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
 const CACHE_TTL = 30 * 60 * 1000
 
 export const DEFAULT_SPEED_TEST_TIMEOUT = 15000
-export const DEFAULT_SPEED_TEST_CONCURRENCY = 1
+export const DEFAULT_SPEED_TEST_CONCURRENCY = 10
 export const MIN_SPEED_TEST_TIMEOUT = 3000
 export const MAX_SPEED_TEST_TIMEOUT = 120000
-export const MAX_SPEED_TEST_CONCURRENCY = 10
+export const MAX_SPEED_TEST_CONCURRENCY = 20
 
 export interface SpeedUpdate {
   speedBps: number
@@ -176,7 +176,7 @@ class SpeedManager {
         name,
         undefined,
         actualTimeout,
-        20 * 1024 * 1024,
+        5 * 1024 * 1024,
         profileUid,
       )
       debugLog(
@@ -220,7 +220,7 @@ class SpeedManager {
         names,
         undefined,
         actualTimeout,
-        20 * 1024 * 1024,
+        5 * 1024 * 1024,
         actualConcurrency,
         profileUid,
       )
