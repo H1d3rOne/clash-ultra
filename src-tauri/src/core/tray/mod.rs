@@ -1,4 +1,4 @@
-use crate::config::{IProfilePreview, IVerge};
+use crate::config::{IProfilePreview, IVerge, IVergePortProxy, PrfItem, PrfSelected, profiles_patch_item_safe};
 use crate::core::service;
 use crate::core::tray::menu_def::TrayAction;
 use crate::module::lightweight;
@@ -16,14 +16,14 @@ use clash_ultra_limiter::{Limiter, SystemClock, SystemLimiter};
 use clash_ultra_logging::logging_error;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_clash_ultra_sysinfo::is_current_app_handle_admin;
-use tauri_plugin_mihomo::models::Proxies;
+use tauri_plugin_mihomo::models::{Proxies, ProxyType};
 use tokio::fs;
 
 use super::handle;
 use anyhow::Result;
 use smartstring::alias::String;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tauri::{
     AppHandle, Wry,
@@ -36,8 +36,6 @@ mod speed_task;
 use menu_def::{MenuIds, MenuTexts};
 
 // TODO: 是否需要将可变菜单抽离存储起来，后续直接更新对应菜单实例，无需重新创建菜单(待考虑)
-
-type ProxyMenuItem = (Option<Submenu<Wry>>, Vec<Box<dyn IsMenuItem<Wry>>>);
 
 const TRAY_CLICK_DEBOUNCE_MS: u64 = 300;
 pub const TRAY_ID: &str = "clash-ultra-tray";
@@ -89,35 +87,13 @@ impl TrayState {
     }
 
     #[allow(clippy::missing_const_for_fn)]
-    fn default_icon(verge: &IVerge, kind: IconKind) -> (bool, Cow<'_, [u8]>) {
-        #[cfg(target_os = "macos")]
-        {
-            let is_mono = verge.tray_icon.as_deref().unwrap_or("monochrome") == "monochrome";
-            if is_mono {
-                return (
-                    false,
-                    match kind {
-                        IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-mono.ico")),
-                        IconKind::SysProxy => {
-                            Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys-mono-new.ico"))
-                        }
-                        IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun-mono-new.ico")),
-                    },
-                );
-            }
-        }
-
-        #[cfg(not(target_os = "macos"))]
+    fn default_icon(verge: &IVerge, _kind: IconKind) -> (bool, Cow<'_, [u8]>) {
+        // 托盘图标统一使用与软件 logo 一致的黑猫剪影（从 icon.png 提取），
+        // 不再区分 Common / SysProxy / Tun 三套旧图标，也不再区分单色/彩色：
+        // macOS 下通过 set_icon_as_template 让系统按明暗模式自动着色。
         let _ = verge;
 
-        (
-            false,
-            match kind {
-                IconKind::Common => Cow::Borrowed(include_bytes!("../../../icons/tray-icon.ico")),
-                IconKind::SysProxy => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-sys.ico")),
-                IconKind::Tun => Cow::Borrowed(include_bytes!("../../../icons/tray-icon-tun.ico")),
-            },
-        )
+        (false, Cow::Borrowed(include_bytes!("../../../icons/tray-icon-cat.png")))
     }
 }
 
@@ -431,170 +407,552 @@ fn create_hotkeys(hotkeys: &Option<Vec<String>>) -> HashMap<&str, &str> {
         .unwrap_or_default()
 }
 
-fn create_profile_menu_item(
-    app_handle: &AppHandle,
-    profiles_preview: Vec<IProfilePreview<'_>>,
-) -> Result<Vec<CheckMenuItem<Wry>>> {
+const PROFILE_ID_PREFIX: &str = "profiles_";
+/// 节点菜单项 id 前缀。运行时组名/节点名可能含 `_`，用不可见分隔符避免解析歧义。
+const NODE_ID_PREFIX: &str = "proxynode_";
+const NODE_ID_SEP: char = '\u{1f}';
+const PORT_PROXY_ID_PREFIX: &str = "portproxy_";
+/// 静态订阅的预设节点 id 前缀：走 profile.selected 预设，不调用内核 API。
+const PRESET_NODE_ID_PREFIX: &str = "presetnode_";
+
+const SYS_SUB_ID_PREFIX: &str = "syssub_";
+const TUN_SUB_ID_PREFIX: &str = "tunsub_";
+const PORT_SUB_ID_PREFIX: &str = "portsub_";
+
+/// 可切换的订阅入口：启用的订阅 + 当前订阅 + 额外指定项（避免当前绑定项不在列表里）
+fn selectable_entry_profiles<'a>(
+    profiles_preview: &'a [IProfilePreview<'a>],
+    verge: &IVerge,
+    extra: Option<&str>,
+) -> Vec<&'a IProfilePreview<'a>> {
+    let enabled: HashSet<&str> = verge
+        .enabled_profile_uids
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let current_uid = profiles_preview
+        .iter()
+        .find(|profile| profile.is_current)
+        .map(|profile| profile.uid.as_str());
     profiles_preview
-        .into_iter()
-        .map(|profile| {
-            CheckMenuItem::with_id(
-                app_handle,
-                format!("profiles_{}", profile.uid),
-                profile.name,
-                true,
-                profile.is_current,
-                None::<&str>,
-            )
-            .map_err(|e| e.into())
+        .iter()
+        .filter(|profile| {
+            let uid = profile.uid.as_str();
+            enabled.contains(uid) || Some(uid) == current_uid || Some(uid) == extra
         })
         .collect()
 }
 
-fn create_subcreate_proxy_menu_item(
+/// 生成「选择一个订阅」的勾选菜单项
+fn build_profile_check_items(
     app_handle: &AppHandle,
-    proxy_mode: &str,
-    proxy_group_order_map: Option<HashMap<String, usize>>,
-    proxy_nodes_data: Option<Proxies>,
-) -> Vec<Submenu<Wry>> {
-    let proxy_submenus: Vec<Submenu<Wry>> = {
-        let mut submenus: Vec<(String, usize, Submenu<Wry>)> = Vec::new();
-
-        // TODO: 应用启动时，内核还未启动完全，无法获取代理节点信息
-        if let Some(proxy_nodes_data) = proxy_nodes_data {
-            for (group_name, group_data) in proxy_nodes_data.proxies.iter() {
-                // Filter groups based on mode and hidden flag
-                let should_show = match proxy_mode {
-                    "global" => group_name == "GLOBAL",
-                    _ => group_name != "GLOBAL",
-                } && !group_data.hidden.unwrap_or_default();
-
-                if !should_show {
-                    continue;
-                }
-
-                let Some(all_proxies) = group_data.all.as_ref() else {
-                    continue;
-                };
-
-                let now_proxy = group_data.now.as_deref().unwrap_or_default();
-
-                // Create proxy items
-                let group_items: Vec<CheckMenuItem<Wry>> = all_proxies
-                    .iter()
-                    .filter_map(|proxy_str| {
-                        let is_selected = *proxy_str == now_proxy;
-                        let item_id = format!("proxy_{}_{}", group_name, proxy_str);
-
-                        // Get delay for display
-                        let delay_text = proxy_nodes_data
-                            .proxies
-                            .get(proxy_str)
-                            .and_then(|h| h.history.last())
-                            .map(|h| match h.delay {
-                                0 => "-ms".into(),
-                                delay if delay >= 10000 => "-ms".into(),
-                                _ => format!("{}ms", h.delay),
-                            })
-                            .unwrap_or_else(|| "-ms".into());
-
-                        let display_text = format!("{}   | {}", proxy_str, delay_text);
-
-                        CheckMenuItem::with_id(app_handle, item_id, display_text, true, is_selected, None::<&str>)
-                            .map_err(|e| logging!(warn, Type::Tray, "Failed to create proxy menu item: {}", e))
-                            .ok()
-                    })
-                    .collect();
-
-                if group_items.is_empty() {
-                    continue;
-                }
-
-                let group_display_name = group_name.to_string();
-
-                let group_items_refs: Vec<&dyn IsMenuItem<Wry>> =
-                    group_items.iter().map(|item| item as &dyn IsMenuItem<Wry>).collect();
-
-                if let Ok(submenu) = Submenu::with_id_and_items(
-                    app_handle,
-                    format!("proxy_group_{}", group_name),
-                    group_display_name,
-                    true,
-                    &group_items_refs,
-                ) {
-                    let insertion_index = submenus.len();
-                    submenus.push((group_name.into(), insertion_index, submenu));
-                } else {
-                    logging!(warn, Type::Tray, "Failed to create proxy group submenu: {}", group_name);
-                }
-            }
-        }
-
-        if let Some(order_map) = proxy_group_order_map.as_ref() {
-            submenus.sort_by(|(name_a, original_index_a, _), (name_b, original_index_b, _)| {
-                match (order_map.get(name_a), order_map.get(name_b)) {
-                    (Some(index_a), Some(index_b)) => index_a.cmp(index_b),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => original_index_a.cmp(original_index_b),
-                }
-            });
-        }
-
-        submenus.into_iter().map(|(_, _, submenu)| submenu).collect()
-    };
-    proxy_submenus
+    profiles: &[&IProfilePreview<'_>],
+    selected_uid: Option<&str>,
+    id_of: impl Fn(&str) -> String,
+) -> Vec<CheckMenuItem<Wry>> {
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            CheckMenuItem::with_id(
+                app_handle,
+                id_of(profile.uid),
+                profile.name.as_str(),
+                true,
+                Some(profile.uid.as_str()) == selected_uid,
+                None::<&str>,
+            )
+            .ok()
+        })
+        .collect()
 }
 
-fn create_proxy_menu_item(
+/// 生成「选择一个订阅」的勾选菜单项，允许自定义显示名（端口代理下同名订阅带端口代理名）
+fn build_profile_check_items_labeled(
     app_handle: &AppHandle,
-    show_proxy_groups_inline: bool,
-    proxy_submenus: Vec<Submenu<Wry>>,
-    proxies_text: &str,
-) -> Result<ProxyMenuItem> {
-    // 创建代理主菜单
-    let (proxies_submenu, inline_proxy_items) = if show_proxy_groups_inline {
-        (
-            None,
-            proxy_submenus
-                .into_iter()
-                .map(|submenu| Box::new(submenu) as Box<dyn IsMenuItem<Wry>>)
-                .collect(),
-        )
-    } else if !proxy_submenus.is_empty() {
-        let proxy_submenu_refs: Vec<&dyn IsMenuItem<Wry>> = proxy_submenus
+    profiles: &[&IProfilePreview<'_>],
+    selected_uid: Option<&str>,
+    id_of: impl Fn(&str) -> String,
+    label_of: impl Fn(&IProfilePreview<'_>) -> std::string::String,
+) -> Vec<CheckMenuItem<Wry>> {
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            CheckMenuItem::with_id(
+                app_handle,
+                id_of(profile.uid),
+                label_of(profile),
+                true,
+                Some(profile.uid.as_str()) == selected_uid,
+                None::<&str>,
+            )
+            .ok()
+        })
+        .collect()
+}
+
+/// 入口菜单标题：勾选项（✓）表示当前生效，并附带正在使用的订阅名
+fn active_entry_label(base: &str, active: bool, sub_name: &str) -> std::string::String {
+    if !active {
+        return base.to_string();
+    }
+    if sub_name.is_empty() {
+        format!("✓ {base}")
+    } else {
+        format!("✓ {base} ({sub_name})")
+    }
+}
+
+/// 节点菜单里的延迟文本；无延迟数据时显示 `-ms`
+fn node_delay_text(proxy_data: Option<&Proxies>, runtime_name: &str) -> std::string::String {
+    proxy_data
+        .and_then(|data| data.proxies.get(runtime_name))
+        .and_then(|proxy| proxy.history.last())
+        .map(|history| match history.delay {
+            0 => "-ms".into(),
+            delay if delay >= 10000 => "-ms".into(),
+            delay => format!("{delay}ms"),
+        })
+        .unwrap_or_else(|| "-ms".into())
+}
+
+#[derive(Clone)]
+struct ProxyNodeView {
+    display: std::string::String,
+    runtime: std::string::String,
+    selected: bool,
+    delay: std::string::String,
+    /// 运行时存在的节点可点击切换；静态展示的节点不可点击
+    clickable: bool,
+    /// 静态订阅预设节点：非空时为订阅 uid，点击写入该订阅的 selected
+    preset_uid: Option<std::string::String>,
+}
+
+#[derive(Clone)]
+struct ProxyGroupView {
+    display: std::string::String,
+    /// 运行时真实组名（带订阅前缀），用于切换节点
+    runtime: std::string::String,
+    nodes: Vec<ProxyNodeView>,
+    order: usize,
+}
+
+#[derive(Clone)]
+struct SubscriptionProxyView {
+    uid: std::string::String,
+    label: std::string::String,
+    in_use: bool,
+    groups: Vec<ProxyGroupView>,
+}
+
+type GroupOrderMap = HashMap<smartstring::SmartString<smartstring::LazyCompact>, usize>;
+
+/// 去掉运行时名称的订阅前缀，得到菜单显示名
+fn display_without_prefix(name: &str, prefixes: &[std::string::String]) -> std::string::String {
+    for prefix in prefixes {
+        if !prefix.is_empty()
+            && let Some(rest) = name.strip_prefix(prefix.as_str())
+        {
+            return rest.into();
+        }
+    }
+    name.into()
+}
+
+/// 从运行时 `get_proxies()` 中按订阅前缀收集代理组和节点。
+/// 当前订阅前缀为空，其他订阅为 `{订阅名} - `，端口代理为 `{订阅名}({端口代理名}) - `。
+fn runtime_group_views(
+    proxy_data: Option<&Proxies>,
+    prefixes: &[std::string::String],
+    all_nonempty_prefixes: &[std::string::String],
+    order_map: Option<&GroupOrderMap>,
+) -> Vec<ProxyGroupView> {
+    let Some(data) = proxy_data else {
+        return Vec::new();
+    };
+    let mut groups: Vec<ProxyGroupView> = Vec::new();
+    for (name, proxy) in &data.proxies {
+        let Some(all) = proxy.all.as_ref() else {
+            continue;
+        };
+        if all.is_empty() || proxy.hidden.unwrap_or_default() {
+            continue;
+        }
+        // 归属判定：只看非空前缀，且取最长匹配（all_nonempty_prefixes 已按长度降序）。
+        // 若命中某个非空前缀，该组属于拥有此前缀的订阅；否则属于主订阅（空前缀）。
+        let matched_prefix = all_nonempty_prefixes
+            .iter()
+            .find(|prefix| name.starts_with(prefix.as_str()));
+        let (belongs, effective_prefix) = match matched_prefix {
+            Some(prefix) => (prefixes.iter().any(|own| own == prefix), prefix.as_str()),
+            None => (prefixes.iter().any(|own| own.is_empty()), ""),
+        };
+        if !belongs {
+            continue;
+        }
+        let prefix = effective_prefix.to_owned();
+        let display = display_without_prefix(name, std::slice::from_ref(&prefix));
+        let now = proxy.now.as_deref().unwrap_or_default();
+        // 只有 Selector（手动选择）组的节点可点击切换；
+        // URLTest / Fallback / LoadBalance 等自动选择组的节点只展示当前选中，不可手动切换。
+        let clickable = matches!(proxy.proxy_type, ProxyType::Selector);
+        let nodes = all
+            .iter()
+            .map(|node_name| ProxyNodeView {
+                display: display_without_prefix(node_name, std::slice::from_ref(&prefix)),
+                selected: node_name == now,
+                delay: node_delay_text(Some(data), node_name),
+                runtime: node_name.clone(),
+                clickable,
+                preset_uid: None,
+            })
+            .collect();
+        let order = order_map
+            .and_then(|map| map.get(display.as_str()).copied())
+            .or_else(|| order_map.and_then(|map| map.get(name.as_str()).copied()))
+            .unwrap_or(usize::MAX);
+        groups.push(ProxyGroupView {
+            display,
+            runtime: name.clone(),
+            nodes,
+            order,
+        });
+    }
+    groups.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.display.cmp(&b.display)));
+    groups
+}
+
+/// 未使用的订阅没有运行时节点，从其配置文件静态读取代理组和节点（仅用于展示/预设）。
+/// 与节点页一致：只有 select 类型的组可选中，其余（url-test/fallback/load-balance）仅展示。
+async fn static_group_views(uid: &str) -> Vec<ProxyGroupView> {
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let Ok(item) = profiles_arc.get_item(uid) else {
+        return Vec::new();
+    };
+    let Ok(content) = item.read_file().await else {
+        return Vec::new();
+    };
+    let Ok(mapping) = serde_yaml_ng::from_str::<serde_yaml_ng::Mapping>(&content) else {
+        return Vec::new();
+    };
+    // 恢复该订阅已保存的预设选择：组名 -> 节点名
+    let saved_selected: HashMap<&str, &str> = item
+        .selected
+        .as_ref()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| Some((entry.name.as_deref()?, entry.now.as_deref()?)))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let Some(groups) = mapping.get("proxy-groups").and_then(|value| value.as_sequence()) else {
+        return Vec::new();
+    };
+    groups
+        .iter()
+        .enumerate()
+        .filter_map(|(order, group)| {
+            let name = group.get("name")?.as_str()?;
+            let group_type = group.get("type").and_then(|value| value.as_str()).unwrap_or("");
+            // 与节点页一致：仅 select 组可手动选择
+            let clickable = group_type.eq_ignore_ascii_case("select");
+            let now = saved_selected.get(name).copied().unwrap_or("");
+            let nodes = group
+                .get("proxies")?
+                .as_sequence()?
+                .iter()
+                .filter_map(|node| node.as_str())
+                .filter(|node| !matches!(*node, "DIRECT" | "REJECT" | "REJECT-DROP"))
+                .map(|node| ProxyNodeView {
+                    display: node.into(),
+                    runtime: node.into(),
+                    selected: node == now,
+                    delay: "-ms".into(),
+                    clickable,
+                    preset_uid: if clickable { Some(uid.into()) } else { None },
+                })
+                .collect::<Vec<_>>();
+            if nodes.is_empty() {
+                return None;
+            }
+            Some(ProxyGroupView {
+                display: name.into(),
+                runtime: name.into(),
+                nodes,
+                order,
+            })
+        })
+        .collect()
+}
+
+/// 端口代理显示名，与节点页 getPortProxyDisplayName 一致
+fn port_proxy_display_name(item: &IVergePortProxy) -> std::string::String {
+    item.name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .or_else(|| item.port.map(|port| port.to_string()))
+        .or_else(|| item.id.as_deref().map(str::to_owned))
+        .unwrap_or_else(|| "端口代理".into())
+}
+
+/// 构造订阅菜单的全部视图，与节点页 `proxyViews` 一一对应。
+/// - 只列「远程 / 本地 / 组合」且已启用的订阅
+/// - 订阅被端口代理使用时拆成端口代理视图（同一订阅多个端口代理时标签带端口代理名）
+/// - 仅「正在使用」的订阅打勾：端口代理模式看被启用的端口代理，否则看系统/TUN 实际绑定
+async fn build_subscription_views(
+    profiles_preview: &[IProfilePreview<'_>],
+    verge: &IVerge,
+    proxy_data: Option<&Proxies>,
+    order_map: Option<&GroupOrderMap>,
+) -> Vec<SubscriptionProxyView> {
+    let current_uid = profiles_preview
+        .iter()
+        .find(|profile| profile.is_current)
+        .map(|profile| profile.uid.as_str());
+    let enabled: HashSet<&str> = verge
+        .enabled_profile_uids
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(String::as_str)
+        .collect();
+
+    // 与节点页 enabledProfiles 一致
+    let enabled_profiles: Vec<_> = profiles_preview
+        .iter()
+        .filter(|profile| {
+            matches!(profile.profile_type, "remote" | "local" | "combo") && enabled.contains(profile.uid.as_str())
+        })
+        .collect();
+    let enabled_uid_set: HashSet<&str> = enabled_profiles.iter().map(|profile| profile.uid.as_str()).collect();
+
+    let system_enabled = verge.enable_system_proxy.unwrap_or(false);
+    let tun_enabled = verge.enable_tun_mode.unwrap_or(false);
+    let port_mode_active = !system_enabled && !tun_enabled;
+
+    // 与节点页 enabledPortProxies 一致：仅端口代理模式激活时才有端口代理视图
+    let enabled_port_proxies: Vec<_> = if port_mode_active {
+        verge
+            .port_proxies
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|item| {
+                item.enabled.unwrap_or(false)
+                    && item.port.is_some()
+                    && item
+                        .subscription_uid
+                        .as_deref()
+                        .is_some_and(|uid| enabled_uid_set.contains(uid))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    // 与节点页 usedProfileUidSet 一致：只有正在使用的订阅打勾
+    let used_uids: HashSet<&str> = if port_mode_active {
+        enabled_port_proxies
+            .iter()
+            .filter_map(|item| item.subscription_uid.as_deref())
+            .collect()
+    } else {
+        let running = if system_enabled {
+            verge.system_proxy_profile_uid.as_deref()
+        } else {
+            verge.tun_proxy_profile_uid.as_deref()
+        };
+        let chosen = running
+            .filter(|uid| enabled_uid_set.contains(uid))
+            .or_else(|| current_uid.filter(|uid| enabled_uid_set.contains(uid)))
+            .or_else(|| enabled_profiles.first().map(|profile| profile.uid.as_str()));
+        chosen.into_iter().collect()
+    };
+
+    // 收集全部非空前缀并按长度降序，供最长前缀归属判定
+    let mut all_nonempty_prefixes: Vec<std::string::String> = Vec::new();
+    for profile in &enabled_profiles {
+        if Some(profile.uid.as_str()) != current_uid {
+            all_nonempty_prefixes.push(format!("{} - ", profile.name).into());
+        }
+    }
+    for item in &enabled_port_proxies {
+        if let Some(sub_uid) = item.subscription_uid.as_deref() {
+            let sub_name = enabled_profiles
+                .iter()
+                .find(|profile| profile.uid.as_str() == sub_uid)
+                .map(|profile| profile.name.as_str())
+                .unwrap_or(sub_uid);
+            all_nonempty_prefixes.push(format!("{}({}) - ", sub_name, port_proxy_display_name(item)).into());
+        }
+    }
+    all_nonempty_prefixes.sort_by(|a, b| b.len().cmp(&a.len()));
+    all_nonempty_prefixes.dedup();
+
+    let mut views: Vec<SubscriptionProxyView> = Vec::new();
+    for profile in &enabled_profiles {
+        let uid = profile.uid.as_str();
+        let port_views: Vec<_> = enabled_port_proxies
+            .iter()
+            .filter(|item| item.subscription_uid.as_deref() == Some(uid))
+            .collect();
+
+        if !port_views.is_empty() {
+            // 订阅被端口代理使用：拆成端口代理视图，与节点页 portProxyViews 对应。
+            // 同一订阅被多个端口代理使用时，标签带端口代理名以便区分。
+            let multi = port_views.len() > 1;
+            for item in port_views {
+                let port_name = port_proxy_display_name(item);
+                let runtime_label = format!("{}({})", profile.name, port_name);
+                let label = if multi {
+                    runtime_label.clone()
+                } else {
+                    profile.name.to_string()
+                };
+                let prefix = format!("{} - ", runtime_label);
+                let mut groups = runtime_group_views(
+                    proxy_data,
+                    std::slice::from_ref(&prefix),
+                    &all_nonempty_prefixes,
+                    order_map,
+                );
+                if groups.is_empty() {
+                    groups = static_group_views(uid).await;
+                }
+                let key = item
+                    .id
+                    .as_deref()
+                    .map(str::to_owned)
+                    .or_else(|| item.port.map(|port| format!("port_{port}")))
+                    .unwrap_or_else(|| port_name.clone());
+                views.push(SubscriptionProxyView {
+                    uid: format!("{uid}#port#{key}"),
+                    label,
+                    in_use: used_uids.contains(uid),
+                    groups,
+                });
+            }
+        } else {
+            // 普通订阅视图
+            let prefix: std::string::String = if Some(uid) == current_uid {
+                std::string::String::new()
+            } else {
+                format!("{} - ", profile.name).into()
+            };
+            let mut groups = runtime_group_views(
+                proxy_data,
+                std::slice::from_ref(&prefix),
+                &all_nonempty_prefixes,
+                order_map,
+            );
+            if groups.is_empty() {
+                groups = static_group_views(uid).await;
+            }
+            views.push(SubscriptionProxyView {
+                uid: uid.into(),
+                label: profile.name.to_string(),
+                in_use: used_uids.contains(uid),
+                groups,
+            });
+        }
+    }
+    views
+}
+
+/// 构造「订阅 ▸ 代理组 ▸ 节点」菜单
+fn create_subscription_proxy_menu(
+    app_handle: &AppHandle,
+    views: Vec<SubscriptionProxyView>,
+    text: &str,
+) -> Result<Option<Submenu<Wry>>> {
+    let mut subscription_submenus: Vec<Submenu<Wry>> = Vec::new();
+
+    for view in views {
+        let mut group_submenus: Vec<Submenu<Wry>> = Vec::new();
+        for group in view.groups {
+            let node_items: Vec<CheckMenuItem<Wry>> = group
+                .nodes
+                .iter()
+                .map(|node| {
+                    // 静态订阅的 select 组节点走预设选择（写 profile.selected），
+                    // 运行时节点走内核 API；用不同 id 前缀分流，避免组名冲突。
+                    let id = if let Some(uid) = node.preset_uid.as_deref() {
+                        format!(
+                            "{PRESET_NODE_ID_PREFIX}{uid}{NODE_ID_SEP}{}{NODE_ID_SEP}{}",
+                            group.runtime, node.runtime
+                        )
+                    } else {
+                        format!("{NODE_ID_PREFIX}{}{NODE_ID_SEP}{}", group.runtime, node.runtime)
+                    };
+                    CheckMenuItem::with_id(
+                        app_handle,
+                        id,
+                        format!("{}   | {}", node.display, node.delay),
+                        node.clickable,
+                        node.selected,
+                        None::<&str>,
+                    )
+                })
+                .collect::<tauri::Result<Vec<_>>>()?;
+            let node_refs: Vec<&dyn IsMenuItem<Wry>> =
+                node_items.iter().map(|item| item as &dyn IsMenuItem<Wry>).collect();
+            group_submenus.push(Submenu::with_id_and_items(
+                app_handle,
+                format!("{NODE_ID_PREFIX}group{NODE_ID_SEP}{}", group.runtime),
+                group.display.clone(),
+                true,
+                &node_refs,
+            )?);
+        }
+        let group_refs: Vec<&dyn IsMenuItem<Wry>> = group_submenus
             .iter()
             .map(|submenu| submenu as &dyn IsMenuItem<Wry>)
             .collect();
+        let label = if view.in_use {
+            format!("✓ {}", view.label)
+        } else {
+            view.label.to_string()
+        };
+        subscription_submenus.push(Submenu::with_id_and_items(
+            app_handle,
+            format!("{PROFILE_ID_PREFIX}{}", view.uid),
+            label,
+            true,
+            &group_refs,
+        )?);
+    }
 
-        (
-            Some(Submenu::with_id_and_items(
-                app_handle,
-                MenuIds::PROXIES,
-                proxies_text,
-                true,
-                &proxy_submenu_refs,
-            )?),
-            Vec::new(),
-        )
-    } else {
-        (None, Vec::new())
-    };
-    Ok((proxies_submenu, inline_proxy_items))
+    if subscription_submenus.is_empty() {
+        return Ok(None);
+    }
+    let refs: Vec<&dyn IsMenuItem<Wry>> = subscription_submenus
+        .iter()
+        .map(|submenu| submenu as &dyn IsMenuItem<Wry>)
+        .collect();
+    Ok(Some(Submenu::with_id_and_items(
+        app_handle,
+        MenuIds::PROFILES,
+        text,
+        true,
+        &refs,
+    )?))
 }
 
 async fn create_tray_menu(
     app_handle: &AppHandle,
-    mode: Option<&str>,
+    _mode: Option<&str>,
     system_proxy_enabled: bool,
     tun_mode_enabled: bool,
     tun_mode_available: bool,
     profiles_preview: Vec<IProfilePreview<'_>>,
     is_lightweight_mode: bool,
 ) -> Result<tauri::menu::Menu<Wry>> {
-    let current_proxy_mode = mode.unwrap_or("");
-
-    // TODO: should update tray menu again when it was timeout error
     let proxy_nodes_data = tokio::time::timeout(
         Duration::from_millis(1000),
         handle::Handle::mihomo().await.get_proxies(),
@@ -638,27 +996,20 @@ async fn create_tray_menu(
         });
 
     let verge_settings = Config::app_config().await.latest_arc();
-    let tray_proxy_groups_display_mode = verge_settings
-        .tray_proxy_groups_display_mode
-        .as_deref()
-        .unwrap_or("default");
-    let show_outbound_modes_inline = verge_settings.tray_inline_outbound_modes.unwrap_or(false);
-
+    // 提前构建订阅视图：static_group_views 内部有 await，必须放在任何菜单项引用之前，
+    // 避免非 Send 的菜单项引用跨越 await 导致 future 无法跨线程。
+    let subscription_views = build_subscription_views(
+        &profiles_preview,
+        &verge_settings,
+        proxy_nodes_data.as_ref(),
+        proxy_group_order_map.as_ref(),
+    )
+    .await;
     let version = env!("CARGO_PKG_VERSION");
-
     let hotkeys = create_hotkeys(&verge_settings.hotkeys);
-
-    let profile_menu_items: Vec<CheckMenuItem<Wry>> = create_profile_menu_item(app_handle, profiles_preview)?;
-
-    // Pre-fetch all localized strings
     let texts = MenuTexts::new();
-    // Convert to references only when needed
-    let profile_menu_items_refs: Vec<&dyn IsMenuItem<Wry>> = profile_menu_items
-        .iter()
-        .map(|item| item as &dyn IsMenuItem<Wry>)
-        .collect();
 
-    let open_window = &MenuItem::with_id(
+    let open_window = MenuItem::with_id(
         app_handle,
         MenuIds::DASHBOARD,
         &texts.dashboard,
@@ -666,99 +1017,139 @@ async fn create_tray_menu(
         hotkeys.get("open_or_close_dashboard").copied(),
     )?;
 
-    let rule_mode = &CheckMenuItem::with_id(
-        app_handle,
-        MenuIds::RULE_MODE,
-        &texts.rule_mode,
-        true,
-        current_proxy_mode == "rule",
-        hotkeys.get("clash_mode_rule").copied(),
-    )?;
+    // ── 代理菜单：系统代理 / 端口代理 / 虚拟网卡代理（互斥） ──
+    let profile_name = |uid: Option<&str>| -> Option<std::string::String> {
+        let uid = uid?;
+        profiles_preview
+            .iter()
+            .find(|profile| profile.uid.as_str() == uid)
+            .map(|profile| profile.name.to_string())
+    };
+    let current_uid = profiles_preview
+        .iter()
+        .find(|profile| profile.is_current)
+        .map(|profile| profile.uid.as_str());
 
-    let global_mode = &CheckMenuItem::with_id(
-        app_handle,
-        MenuIds::GLOBAL_MODE,
-        &texts.global_mode,
-        true,
-        current_proxy_mode == "global",
-        hotkeys.get("clash_mode_global").copied(),
-    )?;
+    // 三入口互斥：异常配置出现多个启用时，按 系统代理 > 端口代理 > 虚拟网卡 只标记一个
+    let sys_enabled = system_proxy_enabled;
+    let port_enabled = verge_settings
+        .port_proxies
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .any(|item| item.enabled.unwrap_or(false));
+    let tun_enabled = tun_mode_enabled && tun_mode_available;
+    let sys_active = sys_enabled;
+    let port_active = port_enabled && !sys_enabled;
+    let tun_active = tun_enabled && !sys_enabled && !port_enabled;
 
-    let direct_mode = &CheckMenuItem::with_id(
-        app_handle,
-        MenuIds::DIRECT_MODE,
-        &texts.direct_mode,
-        true,
-        current_proxy_mode == "direct",
-        hotkeys.get("clash_mode_direct").copied(),
-    )?;
+    // ── 系统代理：勾选后才显示下一级「启用的订阅」，第一项直接是订阅 ──
+    let sys_uid = verge_settings.system_proxy_profile_uid.as_deref().or(current_uid);
+    let sys_sub = profile_name(sys_uid).unwrap_or_default();
+    let sys_label = active_entry_label(&texts.system_proxy, sys_active, &sys_sub);
+    let sys_profiles = selectable_entry_profiles(&profiles_preview, &verge_settings, sys_uid);
+    let sys_items = build_profile_check_items(app_handle, &sys_profiles, sys_uid, |uid| {
+        format!("{SYS_SUB_ID_PREFIX}{uid}").into()
+    });
+    let sys_refs: Vec<&dyn IsMenuItem<Wry>> = sys_items.iter().map(|item| item as &dyn IsMenuItem<Wry>).collect();
+    let system_proxy_menu =
+        Submenu::with_id_and_items(app_handle, "tray_system_proxy_menu", sys_label, true, &sys_refs)?;
 
-    let outbound_modes = if show_outbound_modes_inline {
-        None
-    } else {
-        let current_mode_text = match current_proxy_mode {
-            "global" => clash_ultra_i18n::t!("tray.global"),
-            "direct" => clash_ultra_i18n::t!("tray.direct"),
-            _ => clash_ultra_i18n::t!("tray.rule"),
-        };
-        let outbound_modes_label = format!("{} ({})", texts.outbound_modes, current_mode_text);
-        Some(Submenu::with_id_and_items(
+    // ── 端口代理：勾选后显示「启用的端口代理」，每个端口代理下第一项直接是订阅 ──
+    let mut port_proxy_submenus: Vec<Submenu<Wry>> = Vec::new();
+    let enabled_port_proxies: Vec<_> = verge_settings
+        .port_proxies
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter(|item| item.enabled.unwrap_or(false))
+        .collect();
+    // 与订阅菜单一致：同一订阅被多个端口代理使用时，订阅项名带端口代理名以便区分
+    let mut port_count_by_uid: HashMap<&str, usize> = HashMap::new();
+    for item in &enabled_port_proxies {
+        if let Some(uid) = item.subscription_uid.as_deref() {
+            *port_count_by_uid.entry(uid).or_insert(0) += 1;
+        }
+    }
+    let port_label = active_entry_label(&texts.port_proxies, port_active, &std::string::String::new());
+    for item in &enabled_port_proxies {
+        // 端口代理选项只显示端口代理自身名称，不附加正在使用的订阅名
+        let proxy_name = item
+            .name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned)
+            .or_else(|| item.port.map(|port| port.to_string()))
+            .or_else(|| item.id.as_deref().map(str::to_owned))
+            .unwrap_or_else(|| "端口代理".into());
+        let label = proxy_name.clone();
+        let id = item
+            .id
+            .as_deref()
+            .map(str::to_owned)
+            .or_else(|| item.port.map(|port| format!("port_{port}")))
+            .unwrap_or_else(|| label.clone());
+        let pp_profiles =
+            selectable_entry_profiles(&profiles_preview, &verge_settings, item.subscription_uid.as_deref());
+        let cur_proxy_name = proxy_name.clone();
+        let pp_items = build_profile_check_items_labeled(
             app_handle,
-            MenuIds::OUTBOUND_MODES,
-            outbound_modes_label.as_str(),
+            &pp_profiles,
+            item.subscription_uid.as_deref(),
+            |uid| format!("{PORT_SUB_ID_PREFIX}{id}{NODE_ID_SEP}{uid}").into(),
+            |profile| {
+                let multi = port_count_by_uid.get(profile.uid.as_str()).copied().unwrap_or(0) > 1;
+                if multi {
+                    format!("{}({})", profile.name, cur_proxy_name)
+                } else {
+                    profile.name.to_string()
+                }
+            },
+        );
+        let pp_refs: Vec<&dyn IsMenuItem<Wry>> = pp_items.iter().map(|item| item as &dyn IsMenuItem<Wry>).collect();
+        if let Ok(submenu) = Submenu::with_id_and_items(
+            app_handle,
+            format!("tray_port_proxy_menu{NODE_ID_SEP}{id}"),
+            &label,
             true,
-            &[
-                rule_mode as &dyn IsMenuItem<Wry>,
-                global_mode as &dyn IsMenuItem<Wry>,
-                direct_mode as &dyn IsMenuItem<Wry>,
-            ],
-        )?)
-    };
+            &pp_refs,
+        ) {
+            port_proxy_submenus.push(submenu);
+        }
+    }
+    let port_refs: Vec<&dyn IsMenuItem<Wry>> = port_proxy_submenus
+        .iter()
+        .map(|submenu| submenu as &dyn IsMenuItem<Wry>)
+        .collect();
+    let port_proxies_submenu =
+        Submenu::with_id_and_items(app_handle, MenuIds::PORT_PROXIES, port_label, true, &port_refs)?;
 
-    let profiles = &Submenu::with_id_and_items(
-        app_handle,
-        MenuIds::PROFILES,
-        &texts.profiles,
-        true,
-        &profile_menu_items_refs,
-    )?;
+    // ── 虚拟网卡代理：勾选后才显示下一级「启用的订阅」，第一项直接是订阅 ──
+    let tun_uid = verge_settings.tun_proxy_profile_uid.as_deref().or(current_uid);
+    let tun_sub = profile_name(tun_uid).unwrap_or_default();
+    let tun_label = active_entry_label(&texts.tun_mode, tun_active, &tun_sub);
+    let tun_profiles = selectable_entry_profiles(&profiles_preview, &verge_settings, tun_uid);
+    let tun_items = build_profile_check_items(app_handle, &tun_profiles, tun_uid, |uid| {
+        format!("{TUN_SUB_ID_PREFIX}{uid}").into()
+    });
+    let tun_refs: Vec<&dyn IsMenuItem<Wry>> = tun_items.iter().map(|item| item as &dyn IsMenuItem<Wry>).collect();
+    let tun_menu = Submenu::with_id_and_items(app_handle, "tray_tun_menu", tun_label, tun_mode_available, &tun_refs)?;
 
-    let proxy_sub_menus =
-        create_subcreate_proxy_menu_item(app_handle, current_proxy_mode, proxy_group_order_map, proxy_nodes_data);
+    let proxy_menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![&system_proxy_menu, &port_proxies_submenu, &tun_menu];
+    let proxies_menu =
+        Submenu::with_id_and_items(app_handle, MenuIds::PROXIES, &texts.proxies, true, &proxy_menu_items)?;
 
-    let (proxies_menu, inline_proxy_items) = match tray_proxy_groups_display_mode {
-        "default" => create_proxy_menu_item(app_handle, false, proxy_sub_menus, &texts.proxies)?,
-        "inline" => create_proxy_menu_item(app_handle, true, proxy_sub_menus, &texts.proxies)?,
-        _ => (None, Vec::new()),
-    };
+    // ── 订阅菜单：所有订阅 → 代理组 → 节点 ──
+    let subscription_menu = create_subscription_proxy_menu(app_handle, subscription_views, &texts.profiles)?;
 
-    let system_proxy = &CheckMenuItem::with_id(
-        app_handle,
-        MenuIds::SYSTEM_PROXY,
-        &texts.system_proxy,
-        true,
-        system_proxy_enabled,
-        hotkeys.get("toggle_system_proxy").copied(),
-    )?;
-
-    let tun_mode = &CheckMenuItem::with_id(
-        app_handle,
-        MenuIds::TUN_MODE,
-        &texts.tun_mode,
-        tun_mode_available,
-        tun_mode_enabled,
-        hotkeys.get("toggle_tun_mode").copied(),
-    )?;
-
-    let close_all_connections = &MenuItem::with_id(
+    let close_all_connections = MenuItem::with_id(
         app_handle,
         MenuIds::CLOSE_ALL_CONNECTIONS,
         &texts.close_all_connections,
         true,
         None::<&str>,
     )?;
-
-    let lightweight_mode = &CheckMenuItem::with_id(
+    let lightweight_mode = CheckMenuItem::with_id(
         app_handle,
         MenuIds::LIGHTWEIGHT_MODE,
         &texts.lightweight_mode,
@@ -766,105 +1157,64 @@ async fn create_tray_menu(
         is_lightweight_mode,
         hotkeys.get("entry_lightweight_mode").copied(),
     )?;
-
-    let copy_env = &MenuItem::with_id(app_handle, MenuIds::COPY_ENV, &texts.copy_env, true, None::<&str>)?;
-
-    let open_app_dir = &MenuItem::with_id(app_handle, MenuIds::CONF_DIR, &texts.conf_dir, true, None::<&str>)?;
-
-    let open_core_dir = &MenuItem::with_id(app_handle, MenuIds::CORE_DIR, &texts.core_dir, true, None::<&str>)?;
-
-    let open_logs_dir = &MenuItem::with_id(app_handle, MenuIds::LOGS_DIR, &texts.logs_dir, true, None::<&str>)?;
-
-    let open_app_log = &MenuItem::with_id(app_handle, MenuIds::APP_LOG, &texts.app_log, true, None::<&str>)?;
-
-    let open_core_log = &MenuItem::with_id(app_handle, MenuIds::CORE_LOG, &texts.core_log, true, None::<&str>)?;
-
-    let open_dir = &Submenu::with_id_and_items(
+    let copy_env = MenuItem::with_id(app_handle, MenuIds::COPY_ENV, &texts.copy_env, true, None::<&str>)?;
+    let open_app_dir = MenuItem::with_id(app_handle, MenuIds::CONF_DIR, &texts.conf_dir, true, None::<&str>)?;
+    let open_core_dir = MenuItem::with_id(app_handle, MenuIds::CORE_DIR, &texts.core_dir, true, None::<&str>)?;
+    let open_logs_dir = MenuItem::with_id(app_handle, MenuIds::LOGS_DIR, &texts.logs_dir, true, None::<&str>)?;
+    let open_app_log = MenuItem::with_id(app_handle, MenuIds::APP_LOG, &texts.app_log, true, None::<&str>)?;
+    let open_core_log = MenuItem::with_id(app_handle, MenuIds::CORE_LOG, &texts.core_log, true, None::<&str>)?;
+    let open_dir = Submenu::with_id_and_items(
         app_handle,
         MenuIds::OPEN_DIR,
         &texts.open_dir,
         true,
-        &[open_app_dir, open_core_dir, open_logs_dir, open_app_log, open_core_log],
+        &[
+            &open_app_dir,
+            &open_core_dir,
+            &open_logs_dir,
+            &open_app_log,
+            &open_core_log,
+        ],
     )?;
-
-    let restart_clash = &MenuItem::with_id(
+    let restart_clash = MenuItem::with_id(
         app_handle,
         MenuIds::RESTART_CLASH,
         &texts.restart_clash,
         true,
         None::<&str>,
     )?;
-
-    let restart_app = &MenuItem::with_id(app_handle, MenuIds::RESTART_APP, &texts.restart_app, true, None::<&str>)?;
-
-    let app_version = &MenuItem::with_id(
+    let restart_app = MenuItem::with_id(app_handle, MenuIds::RESTART_APP, &texts.restart_app, true, None::<&str>)?;
+    let app_version = MenuItem::with_id(
         app_handle,
         MenuIds::APP_VERSION,
         format!("{} {version}", texts.app_version),
         true,
         None::<&str>,
     )?;
-
-    let more = &Submenu::with_id_and_items(
+    let more = Submenu::with_id_and_items(
         app_handle,
         MenuIds::MORE,
         &texts.more,
         true,
         &[
-            copy_env as &dyn IsMenuItem<Wry>,
-            close_all_connections,
-            restart_clash,
-            restart_app,
-            app_version,
+            &copy_env as &dyn IsMenuItem<Wry>,
+            &close_all_connections,
+            &restart_clash,
+            &restart_app,
+            &app_version,
         ],
     )?;
-
     let quit_accelerator = hotkeys.get("quit").copied();
-
     #[cfg(target_os = "macos")]
     let quit_accelerator = quit_accelerator.or(Some("Cmd+Q"));
+    let quit = MenuItem::with_id(app_handle, MenuIds::EXIT, &texts.exit, true, quit_accelerator)?;
+    let separator = PredefinedMenuItem::separator(app_handle)?;
 
-    let quit = &MenuItem::with_id(app_handle, MenuIds::EXIT, &texts.exit, true, quit_accelerator)?;
-
-    let separator = &PredefinedMenuItem::separator(app_handle)?;
-
-    // 动态构建菜单项
-    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![open_window, separator];
-
-    if show_outbound_modes_inline {
-        menu_items.extend_from_slice(&[
-            rule_mode as &dyn IsMenuItem<Wry>,
-            global_mode as &dyn IsMenuItem<Wry>,
-            direct_mode as &dyn IsMenuItem<Wry>,
-        ]);
-    } else if let Some(ref outbound_modes) = outbound_modes {
-        menu_items.push(outbound_modes);
+    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![&open_window, &separator, &proxies_menu];
+    if let Some(ref subscription_menu) = subscription_menu {
+        menu_items.push(subscription_menu);
     }
-
-    menu_items.extend_from_slice(&[separator, profiles]);
-
-    // 如果有代理节点，添加代理节点菜单
-    match tray_proxy_groups_display_mode {
-        "default" => {
-            menu_items.extend(proxies_menu.iter().map(|item| item as &dyn IsMenuItem<_>));
-        }
-        "inline" if !inline_proxy_items.is_empty() => {
-            menu_items.extend(inline_proxy_items.iter().map(|item| item.as_ref()));
-        }
-        _ => {}
-    }
-
-    menu_items.extend_from_slice(&[
-        separator,
-        system_proxy as &dyn IsMenuItem<Wry>,
-        tun_mode as &dyn IsMenuItem<Wry>,
-        separator,
-        lightweight_mode as &dyn IsMenuItem<Wry>,
-        open_dir as &dyn IsMenuItem<Wry>,
-        more as &dyn IsMenuItem<Wry>,
-        separator,
-        quit as &dyn IsMenuItem<Wry>,
-    ]);
+    menu_items.extend_from_slice(&[&separator, &lightweight_mode, &open_dir, &more, &separator, &quit]);
 
     let menu = tauri::menu::MenuBuilder::new(app_handle).items(&menu_items).build()?;
     Ok(menu)
@@ -913,6 +1263,150 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
             };
         });
     }
+}
+
+/// 从托盘为「静态订阅」预设节点选择，与节点页 presetMode 一致：
+/// 只写该订阅自身的 selected，不调用内核 API。
+async fn preset_proxy_selected(uid: &str, group_name: &str, proxy_name: &str) {
+    if uid.is_empty() || group_name.is_empty() || proxy_name.is_empty() {
+        return;
+    }
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let Some(item) = profiles_arc.get_item(uid).ok() else {
+        return;
+    };
+    let mut selected: Vec<PrfSelected> = item.selected.clone().unwrap_or_default();
+    let next = PrfSelected {
+        name: Some(group_name.into()),
+        now: Some(proxy_name.into()),
+    };
+    if let Some(entry) = selected
+        .iter_mut()
+        .find(|entry| entry.name.as_deref() == Some(group_name))
+    {
+        *entry = next;
+    } else {
+        selected.push(next);
+    }
+    // patch! 宏仅在 Some 时覆盖，传增量对象即可保留其它字段
+    let patch = PrfItem {
+        selected: Some(selected),
+        ..Default::default()
+    };
+    let uid_key: String = uid.into();
+    if let Err(err) = profiles_patch_item_safe(&uid_key, &patch).await {
+        logging!(
+            error,
+            Type::Tray,
+            "托盘预设节点失败: {uid} {group_name} -> {proxy_name}: {err}"
+        );
+        return;
+    }
+    logging!(info, Type::Tray, "托盘预设节点: {uid} {group_name} -> {proxy_name}");
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
+}
+
+/// 从托盘切换系统代理 / TUN 使用的订阅
+async fn switch_entry_profile_uid(uid: &str, is_tun: bool) {
+    if uid.is_empty() {
+        return;
+    }
+    // 点击订阅即切换到对应入口模式；三入口互斥由后端 normalize_exclusive_proxy_modes 兜底。
+    let patch = if is_tun {
+        IVerge {
+            tun_proxy_profile_uid: Some(uid.into()),
+            enable_tun_mode: Some(true),
+            ..Default::default()
+        }
+    } else {
+        IVerge {
+            system_proxy_profile_uid: Some(uid.into()),
+            enable_system_proxy: Some(true),
+            ..Default::default()
+        }
+    };
+    if let Err(err) = crate::feat::patch_app_config(&patch, false).await {
+        logging!(error, Type::Tray, "托盘切换入口订阅失败: {err}");
+        return;
+    }
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
+}
+
+/// 从托盘切换某个端口代理使用的订阅
+async fn switch_port_proxy_subscription(item_id: &str, uid: &str) {
+    if item_id.is_empty() || uid.is_empty() {
+        return;
+    }
+    let current = Config::app_config().await.latest_arc();
+    let Some(port_proxies) = current.port_proxies.as_ref() else {
+        return;
+    };
+    let Some(target) = port_proxies.iter().find(|item| item.id.as_deref() == Some(item_id)) else {
+        logging!(warn, Type::Tray, "托盘未找到端口代理: {item_id}");
+        return;
+    };
+    if target.subscription_uid.as_deref() == Some(uid) {
+        return;
+    }
+
+    let profiles = Config::profiles().await;
+    let sub_name = profiles
+        .latest_arc()
+        .get_name_by_uid(&String::from(uid))
+        .map(|name| name.as_str().into());
+
+    let mut next_proxies = port_proxies.clone();
+    if let Some(item) = next_proxies.iter_mut().find(|item| item.id.as_deref() == Some(item_id)) {
+        item.subscription_uid = Some(uid.into());
+        item.subscription_name = sub_name;
+        // 订阅变化后端口级规则覆写不再适用，清空避免残留
+        item.rule_overrides.clear();
+    }
+    let patch = IVerge {
+        port_proxies: Some(next_proxies),
+        ..Default::default()
+    };
+    if let Err(err) = crate::feat::patch_app_config(&patch, false).await {
+        logging!(error, Type::Tray, "托盘切换端口代理订阅失败: {err}");
+        return;
+    }
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
+}
+
+/// 从托盘切换某个端口代理的启用状态
+async fn toggle_port_proxy(item_id: &str) {
+    if item_id.is_empty() {
+        return;
+    }
+    let current = Config::app_config().await.latest_arc();
+    let Some(port_proxies) = current.port_proxies.as_ref() else {
+        return;
+    };
+    let mut next_proxies = port_proxies.clone();
+    let mut found = false;
+    for item in next_proxies.iter_mut() {
+        let matches = item.id.as_deref().is_some_and(|id| id == item_id)
+            || item.port.map(|port| format!("port_{port}")).as_deref() == Some(item_id);
+        if matches {
+            item.enabled = Some(!item.enabled.unwrap_or(true));
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        logging!(warn, Type::Tray, "托盘未找到端口代理: {item_id}");
+        return;
+    }
+    let patch = IVerge {
+        port_proxies: Some(next_proxies),
+        ..Default::default()
+    };
+    if let Err(err) = crate::feat::patch_app_config(&patch, false).await {
+        logging!(error, Type::Tray, "托盘切换端口代理失败: {err}");
+        return;
+    }
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
 }
 
 fn on_menu_event(_: &AppHandle, event: MenuEvent) {
@@ -978,24 +1472,44 @@ fn on_menu_event(_: &AppHandle, event: MenuEvent) {
             MenuIds::EXIT => {
                 feat::quit().await;
             }
-            id if id.starts_with("profiles_") => {
-                let profile_index = match id.strip_prefix("profiles_") {
-                    Some(index_str) => index_str,
-                    None => return,
-                };
-                feat::toggle_proxy_profile(profile_index.into()).await;
+            id if id.starts_with(PRESET_NODE_ID_PREFIX) => {
+                // presetnode_{uid}\u{1f}{group_name}\u{1f}{proxy_name}
+                let rest = id.strip_prefix(PRESET_NODE_ID_PREFIX).unwrap_or_default();
+                let parts: Vec<&str> = rest.split(NODE_ID_SEP).collect();
+                if parts.len() == 3 {
+                    preset_proxy_selected(parts[0], parts[1], parts[2]).await;
+                }
             }
-            id if id.starts_with("proxy_") => {
-                // proxy_{group_name}_{proxy_name}
-                let rest = match id.strip_prefix("proxy_") {
-                    Some(r) => r,
-                    None => return,
+            id if id.starts_with(NODE_ID_PREFIX) => {
+                // proxynode_{group_name}\u{1f}{proxy_name}
+                // 注意：订阅视图的子菜单 id 也以 proxynode_ 开头，但它不含分隔符，需跳过
+                let rest = id.strip_prefix(NODE_ID_PREFIX).unwrap_or_default();
+                let Some((group_name, proxy_name)) = rest.split_once(NODE_ID_SEP) else {
+                    return;
                 };
-                let (group_name, proxy_name) = match rest.split_once('_') {
-                    Some((g, p)) => (g, p),
-                    None => return,
-                };
+                if group_name == "group" {
+                    return;
+                }
                 feat::switch_proxy_node(group_name, proxy_name).await;
+            }
+            id if id.starts_with(SYS_SUB_ID_PREFIX) => {
+                let uid = id.strip_prefix(SYS_SUB_ID_PREFIX).unwrap_or_default();
+                switch_entry_profile_uid(uid, false).await;
+            }
+            id if id.starts_with(TUN_SUB_ID_PREFIX) => {
+                let uid = id.strip_prefix(TUN_SUB_ID_PREFIX).unwrap_or_default();
+                switch_entry_profile_uid(uid, true).await;
+            }
+            id if id.starts_with(PORT_SUB_ID_PREFIX) => {
+                // portsub_{proxy_id}\u{1f}{uid}
+                let rest = id.strip_prefix(PORT_SUB_ID_PREFIX).unwrap_or_default();
+                if let Some((proxy_id, uid)) = rest.split_once(NODE_ID_SEP) {
+                    switch_port_proxy_subscription(proxy_id, uid).await;
+                }
+            }
+            id if id.starts_with(PORT_PROXY_ID_PREFIX) => {
+                let item_id = id.strip_prefix(PORT_PROXY_ID_PREFIX).unwrap_or_default();
+                toggle_port_proxy(item_id).await;
             }
             _ => {
                 logging!(debug, Type::Tray, "Unhandled tray menu event: {:?}", event.id);

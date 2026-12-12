@@ -404,7 +404,7 @@ const ProxyPage = () => {
     const enabledUidSet = new Set(verge?.enabled_profile_uids ?? [])
     return profileItems.filter(
       (item) =>
-        ['remote', 'local'].includes(item.type ?? '') &&
+        ['remote', 'local', 'combo'].includes(item.type ?? '') &&
         enabledUidSet.has(item.uid),
     )
   }, [profileItems, verge?.enabled_profile_uids])

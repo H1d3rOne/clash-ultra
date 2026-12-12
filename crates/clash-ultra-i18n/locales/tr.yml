@@ -40,11 +40,9 @@ tray:
   globalMode: Küresel Mod
   directMode: Doğrudan Mod
   outboundModes: Giden Modlar
-  rule: Kural
-  direct: Doğrudan
-  global: Küresel
   profiles: Profiller
   proxies: Vekil'ler
+  portProxies: Port Vekilleri
   systemProxy: Sistem Vekil'i
   tunMode: TUN Modu
   closeAllConnections: Tüm Bağlantıları Kapat

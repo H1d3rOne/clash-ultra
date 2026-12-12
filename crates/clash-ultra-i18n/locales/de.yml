@@ -40,11 +40,9 @@ tray:
   globalMode: Globaler Modus
   directMode: Direktmodus
   outboundModes: Ausgangsmodi
-  rule: Regel
-  direct: Direkt
-  global: Global
   profiles: Profile
   proxies: Proxy
+  portProxies: Port-Proxys
   systemProxy: Systemproxy
   tunMode: TUN-Modus
   closeAllConnections: Alle Verbindungen schließen

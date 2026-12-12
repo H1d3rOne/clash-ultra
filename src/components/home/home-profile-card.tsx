@@ -364,7 +364,8 @@ export const HomeProfileCard = ({
   const profileList = useMemo(
     () =>
       profiles.filter(
-        (item) => item && ['remote', 'local'].includes(item.type ?? ''),
+        (item) =>
+          item && ['remote', 'local', 'combo'].includes(item.type ?? ''),
       ),
     [profiles],
   )

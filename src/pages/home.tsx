@@ -267,7 +267,7 @@ const HomePage = () => {
     return (profiles?.items ?? []).filter(
       (item) =>
         item &&
-        ['remote', 'local'].includes(item.type ?? '') &&
+        ['remote', 'local', 'combo'].includes(item.type ?? '') &&
         enabledUidSet.has(item.uid),
     )
   }, [profiles?.items, verge?.enabled_profile_uids])

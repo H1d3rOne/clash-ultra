@@ -1193,7 +1193,7 @@ const ProfilePage = () => {
   const profileItems = useMemo(() => {
     const items = profiles.items || []
 
-    const type1 = ['local', 'remote']
+    const type1 = ['local', 'remote', 'combo']
 
     return items.filter((i) => i && type1.includes(i.type!))
   }, [profiles])

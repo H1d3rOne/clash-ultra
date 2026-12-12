@@ -36,6 +36,8 @@ pub struct IProfilePreview<'a> {
     pub uid: &'a String,
     pub name: &'a String,
     pub is_current: bool,
+    /// 订阅类型（remote / local / combo / merge / script 等）
+    pub profile_type: &'a str,
 }
 
 /// 清理结果
@@ -395,7 +397,13 @@ impl IProfiles {
                 .filter_map(|e| {
                     if let (Some(uid), Some(name)) = (e.uid.as_ref(), e.name.as_ref()) {
                         let is_current = self.is_current_profile_index(uid);
-                        let preview = IProfilePreview { uid, name, is_current };
+                        let profile_type = e.itype.as_deref().unwrap_or_default();
+                        let preview = IProfilePreview {
+                            uid,
+                            name,
+                            is_current,
+                            profile_type,
+                        };
                         Some(preview)
                     } else {
                         None

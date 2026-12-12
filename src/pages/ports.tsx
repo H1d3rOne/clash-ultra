@@ -910,7 +910,7 @@ const PortsPage = () => {
   useEffect(() => {
     const subscriptionItems =
       profileItems?.filter((item) =>
-        ['remote', 'local'].includes(item.type ?? ''),
+        ['remote', 'local', 'combo'].includes(item.type ?? ''),
       ) ?? []
 
     if (subscriptionItems.length === 0) {
@@ -1044,7 +1044,7 @@ const PortsPage = () => {
       profileItems
         ?.filter(
           (item) =>
-            ['remote', 'local'].includes(item.type ?? '') &&
+            ['remote', 'local', 'combo'].includes(item.type ?? '') &&
             enabledUidSet.has(item.uid),
         )
         .map((item) => {

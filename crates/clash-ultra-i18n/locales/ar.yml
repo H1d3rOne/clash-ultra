@@ -40,11 +40,9 @@ tray:
   globalMode: الوضع العام
   directMode: الوضع المباشر
   outboundModes: أوضاع الخروج
-  rule: قاعدة
-  direct: مباشر
-  global: عام
   profiles: الملفات التعريفية
   proxies: وكلاء
+  portProxies: وكلاء المنفذ
   systemProxy: وكيل النظام
   tunMode: وضع TUN
   closeAllConnections: إغلاق كل الاتصالات

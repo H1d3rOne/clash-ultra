@@ -40,11 +40,9 @@ tray:
   globalMode: グローバルモード
   directMode: ダイレクトモード
   outboundModes: アウトバウンドモード
-  rule: ルール
-  direct: ダイレクト
-  global: グローバル
   profiles: プロファイル
   proxies: プロキシ
+  portProxies: ポートプロキシ
   systemProxy: システムプロキシ
   tunMode: TUN モード
   closeAllConnections: すべての接続を閉じる

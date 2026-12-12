@@ -40,13 +40,11 @@ tray:
   globalMode: 全局模式
   directMode: 直连模式
   outboundModes: 出站模式
-  rule: 规则
-  direct: 直连
-  global: 全局
   profiles: 订阅
   proxies: 代理
+  portProxies: 端口代理
   systemProxy: 系统代理
-  tunMode: TUN 模式
+  tunMode: 虚拟网卡代理
   closeAllConnections: 关闭所有连接
   lightweightMode: 轻量模式
   copyEnv: 复制环境变量

@@ -343,21 +343,31 @@ async fn process_terminated_flags(update_flags: UpdateFlags, patch: &IVerge) -> 
 }
 
 fn normalize_exclusive_proxy_modes(draft: &mut IVerge, patch: &IVerge) {
-    // 三种入口模式互斥：系统代理 / 端口代理 / TUN。这里做后端兜底，
-    // 覆盖设置页、托盘、快捷键等所有入口，避免前端局部处理遗漏。
-    if (patch.enable_system_proxy == Some(true) || patch.enable_tun_mode == Some(true))
-        && let Some(port_proxies) = draft.port_proxies.as_mut()
-    {
-        for item in port_proxies {
-            item.enabled = Some(false);
-        }
-    }
-
-    let enabling_port_proxy = patch
+    // 三种入口模式严格互斥：系统代理 / 端口代理 / 虚拟网卡代理（TUN）。
+    // 这里做后端兜底，覆盖设置页、托盘、快捷键等所有入口，避免前端局部处理遗漏。
+    // 只处理「由 patch 显式开启」的入口，关闭某入口的 patch 不应误伤其它入口。
+    let enabling_system = patch.enable_system_proxy == Some(true);
+    let enabling_tun = patch.enable_tun_mode == Some(true);
+    let enabling_port = patch
         .port_proxies
         .as_ref()
         .is_some_and(|items| items.iter().any(|item| item.enabled.unwrap_or(false)));
-    if enabling_port_proxy {
+
+    if enabling_system || enabling_tun {
+        if let Some(port_proxies) = draft.port_proxies.as_mut() {
+            for item in port_proxies {
+                item.enabled = Some(false);
+            }
+        }
+    }
+    // 系统代理与 TUN 也互相排斥：谁被显式开启，就关闭另一个。
+    if enabling_system {
+        draft.enable_tun_mode = Some(false);
+    }
+    if enabling_tun {
+        draft.enable_system_proxy = Some(false);
+    }
+    if enabling_port {
         draft.enable_system_proxy = Some(false);
         draft.enable_tun_mode = Some(false);
     }
@@ -407,4 +417,100 @@ pub async fn fetch_app_config() -> Result<SharedDraft<IVerge>> {
     // “订阅启用后切换几次页面又失效”。
     let data = draft.latest_arc();
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_exclusive_proxy_modes;
+    use crate::config::{IVerge, IVergePortProxy};
+
+    fn port_proxy(enabled: bool) -> IVergePortProxy {
+        IVergePortProxy {
+            enabled: Some(enabled),
+            name: Some("1080".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn enabling_system_proxy_disables_tun_and_port_proxies() {
+        let mut draft = IVerge {
+            enable_tun_mode: Some(true),
+            port_proxies: Some(vec![port_proxy(true)]),
+            ..Default::default()
+        };
+        let patch = IVerge {
+            enable_system_proxy: Some(true),
+            ..Default::default()
+        };
+        normalize_exclusive_proxy_modes(&mut draft, &patch);
+        assert_eq!(draft.enable_tun_mode, Some(false));
+        assert!(
+            draft
+                .port_proxies
+                .unwrap()
+                .iter()
+                .all(|item| item.enabled == Some(false))
+        );
+    }
+
+    #[test]
+    fn enabling_tun_disables_system_proxy_and_port_proxies() {
+        let mut draft = IVerge {
+            enable_system_proxy: Some(true),
+            port_proxies: Some(vec![port_proxy(true)]),
+            ..Default::default()
+        };
+        let patch = IVerge {
+            enable_tun_mode: Some(true),
+            ..Default::default()
+        };
+        normalize_exclusive_proxy_modes(&mut draft, &patch);
+        assert_eq!(draft.enable_system_proxy, Some(false));
+        assert!(
+            draft
+                .port_proxies
+                .unwrap()
+                .iter()
+                .all(|item| item.enabled == Some(false))
+        );
+    }
+
+    #[test]
+    fn enabling_port_proxy_disables_system_proxy_and_tun() {
+        let mut draft = IVerge {
+            enable_system_proxy: Some(true),
+            enable_tun_mode: Some(true),
+            ..Default::default()
+        };
+        let patch = IVerge {
+            port_proxies: Some(vec![port_proxy(true)]),
+            ..Default::default()
+        };
+        normalize_exclusive_proxy_modes(&mut draft, &patch);
+        assert_eq!(draft.enable_system_proxy, Some(false));
+        assert_eq!(draft.enable_tun_mode, Some(false));
+    }
+
+    #[test]
+    fn disabling_an_entry_does_not_touch_others() {
+        let mut draft = IVerge {
+            enable_tun_mode: Some(true),
+            port_proxies: Some(vec![port_proxy(true)]),
+            ..Default::default()
+        };
+        let patch = IVerge {
+            enable_system_proxy: Some(false),
+            ..Default::default()
+        };
+        normalize_exclusive_proxy_modes(&mut draft, &patch);
+        assert_eq!(draft.enable_tun_mode, Some(true));
+        assert!(
+            draft
+                .port_proxies
+                .unwrap()
+                .iter()
+                .all(|item| item.enabled == Some(true))
+        );
+    }
 }
