@@ -775,6 +775,43 @@ const ProxyPage = () => {
     : useRuntimeGroups
       ? (currentProfile ?? activeProfile)
       : activeProfile
+  // 运行时视图（含端口视图）的节点名带订阅前缀，删除/导出要回到源头订阅文件。
+  // 前缀表与内核命名规则一致：普通订阅 `{订阅名} - `，端口代理 `{订阅名}({端口名}) - `。
+  // 按长度降序做最长匹配，避免一个订阅名是另一个前缀时误判。
+  const nodeSourceResolver = useMemo(() => {
+    if (!useRuntimeGroups || !currentProfileUid) return undefined
+
+    const prefixes: Array<{ prefix: string; uid: string }> = []
+    for (const view of portProxyViews) {
+      prefixes.push({ prefix: view.runtimePrefix, uid: view.profile.uid })
+    }
+    for (const profile of enabledProfiles) {
+      prefixes.push({
+        prefix: `${profile.name || profile.uid} - `,
+        uid: profile.uid,
+      })
+    }
+    prefixes.sort((a, b) => b.prefix.length - a.prefix.length)
+
+    const fallbackUid = activeView?.profile?.uid || currentProfileUid
+    return (runtimeName: string) => {
+      for (const { prefix, uid } of prefixes) {
+        if (runtimeName.startsWith(prefix)) {
+          return { uid, rawName: runtimeName.slice(prefix.length) }
+        }
+      }
+      // 无前缀的运行时节点属于当前视图订阅，名字即订阅文件里的裸名
+      return { uid: fallbackUid, rawName: runtimeName }
+    }
+  }, [
+    useRuntimeGroups,
+    currentProfileUid,
+    portProxyViews,
+    enabledProfiles,
+    activeView,
+  ])
+  // 组合订阅的节点是成员合成快照，删源头文件会在下次合成时被覆盖，暂不支持删除。
+  const nodeDeleteDisabled = activeView?.profile?.type === 'combo'
   // 端口视图同样持有 profile，正在被端口代理使用的订阅也要能新增代理组。
   // 两种视图的 profile 都指向同一订阅，因此共用同一份 groups/proxies 增强层。
   const activeProfileForGroupBuilder =
@@ -1054,6 +1091,8 @@ const ProxyPage = () => {
             }
             sortPortId={activePortView?.portProxy.id}
             profileUid={activeProfileForNodeAction?.uid}
+            resolveNodeSource={nodeSourceResolver}
+            nodeDeleteDisabled={nodeDeleteDisabled}
             readOnly={false}
             skipSelectionSave={
               activeView?.type === 'port' || Boolean(presetModeActiveView)

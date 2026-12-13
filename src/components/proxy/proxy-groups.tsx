@@ -13,6 +13,7 @@ import {
 import { useTheme } from '@mui/material/styles'
 import { useQuery } from '@tanstack/react-query'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
+import { emit } from '@tauri-apps/api/event'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { useLockFn } from 'ahooks'
 import yaml from 'js-yaml'
@@ -79,6 +80,12 @@ interface Props {
   sortProfileUid?: string
   sortPortId?: string
   profileUid?: string
+  /** 按运行时节点名反查其源头订阅 uid 与订阅文件内的裸节点名 */
+  resolveNodeSource?: (
+    runtimeName: string,
+  ) => { uid: string; rawName: string } | undefined
+  /** 组合订阅等场景下禁用删除（快照会被重新合成覆盖） */
+  nodeDeleteDisabled?: boolean
   readOnly?: boolean
   skipSelectionSave?: boolean
   /** 预设模式：点击节点只记录到订阅自身，不调用内核运行时 API */
@@ -262,6 +269,8 @@ export const ProxyGroups = (props: Props) => {
     sortProfileUid,
     sortPortId,
     profileUid,
+    resolveNodeSource,
+    nodeDeleteDisabled = false,
     readOnly = false,
     skipSelectionSave = false,
     presetMode = false,
@@ -800,19 +809,63 @@ export const ProxyGroups = (props: Props) => {
     [getSelectedNodeNames],
   )
 
-  const readProfileConfigForNodeAction = useCallback(async () => {
-    if (!profileUid) {
+  const readProfileConfigForNodeAction = useCallback(async (uid: string) => {
+    if (!uid) {
       throw new Error('未找到目标订阅配置，无法操作节点')
     }
 
-    const content = await readProfileFile(profileUid)
+    const content = await readProfileFile(uid)
     const parsed = yaml.load(content)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('目标订阅配置不是有效的 YAML 对象')
     }
 
     return parsed as ProfileConfigForNodeAction
-  }, [profileUid])
+  }, [])
+
+  // 运行时视图（含端口视图）的节点名带订阅前缀，删除/导出必须回到源头订阅文件。
+  // 按源头 uid 分组，值为订阅文件内的裸节点名。解析不到时回退到旧的 profileUid 单文件逻辑。
+  // exactNamesInView 是当前视图订阅文件里的完整节点名：命中时说明该名字本身就是订阅里的原名
+  // （例如组合筛选里的 `verified.yaml - xxx`），应优先归属当前视图，避免误删到其他订阅。
+  const resolveActionTargets = useCallback(
+    async (runtimeNames: string[]) => {
+      const grouped = new Map<string, string[]>()
+      const addTarget = (uid: string, rawName: string) => {
+        const list = grouped.get(uid) ?? []
+        list.push(rawName)
+        grouped.set(uid, list)
+      }
+
+      let exactNamesInView: Set<string> | undefined
+      if (profileUid) {
+        try {
+          const viewConfig = await readProfileConfigForNodeAction(profileUid)
+          exactNamesInView = new Set(
+            (Array.isArray(viewConfig.proxies) ? viewConfig.proxies : [])
+              .map((proxy) => getProxyName(proxy))
+              .filter((name): name is string => Boolean(name)),
+          )
+        } catch {
+          exactNamesInView = undefined
+        }
+      }
+
+      for (const name of runtimeNames) {
+        if (exactNamesInView?.has(name)) {
+          if (profileUid) addTarget(profileUid, name)
+          continue
+        }
+        const source = resolveNodeSource?.(name)
+        if (source?.uid && source.rawName) {
+          addTarget(source.uid, source.rawName)
+        } else if (profileUid) {
+          addTarget(profileUid, name)
+        }
+      }
+      return grouped
+    },
+    [profileUid, resolveNodeSource, readProfileConfigForNodeAction],
+  )
 
   const writeClipboardText = useCallback(async (text: string) => {
     try {
@@ -841,21 +894,31 @@ export const ProxyGroups = (props: Props) => {
             return
           }
 
-          const config = await readProfileConfigForNodeAction()
-          const proxyMap = new Map(
-            (Array.isArray(config.proxies) ? config.proxies : [])
-              .map((proxy) => [getProxyName(proxy), proxy] as const)
-              .filter(
-                (entry): entry is readonly [string, Record<string, any>] =>
-                  Boolean(entry[0]),
-              ),
-          )
-          const exportProxies = targetNames
-            .map((name) => proxyMap.get(name))
-            .filter((proxy): proxy is Record<string, any> => Boolean(proxy))
+          const targetsByUid = await resolveActionTargets(targetNames)
+          if (targetsByUid.size === 0) {
+            showNotice.error('未找到节点所属的源头订阅，无法导出')
+            return
+          }
+
+          const exportProxies: Record<string, any>[] = []
+          for (const [uid, rawNames] of targetsByUid) {
+            const config = await readProfileConfigForNodeAction(uid)
+            const proxyMap = new Map(
+              (Array.isArray(config.proxies) ? config.proxies : [])
+                .map((proxy) => [getProxyName(proxy), proxy] as const)
+                .filter(
+                  (entry): entry is readonly [string, Record<string, any>] =>
+                    Boolean(entry[0]),
+                ),
+            )
+            for (const rawName of rawNames) {
+              const proxy = proxyMap.get(rawName)
+              if (proxy) exportProxies.push(proxy)
+            }
+          }
 
           if (exportProxies.length === 0) {
-            showNotice.error('未在目标订阅配置中找到可导出的节点')
+            showNotice.error('未在源头订阅配置中找到可导出的节点')
             return
           }
 
@@ -887,11 +950,6 @@ export const ProxyGroups = (props: Props) => {
         useSelectedBatch: boolean,
       ) => {
         try {
-          if (!profileUid) {
-            showNotice.error('未找到目标订阅配置，无法删除节点')
-            return
-          }
-
           const targetNames = getNodeActionTargetNames(
             groupName,
             nodeName,
@@ -902,31 +960,44 @@ export const ProxyGroups = (props: Props) => {
             return
           }
 
-          const config = await readProfileConfigForNodeAction()
-          const { deletedNames } = removeNodesFromProfileConfig(
-            config,
-            targetNames,
-          )
-
-          if (deletedNames.length === 0) {
-            showNotice.error('未在目标订阅配置中找到可删除的节点')
+          const targetsByUid = await resolveActionTargets(targetNames)
+          if (targetsByUid.size === 0) {
+            showNotice.error('未找到节点所属的源头订阅，无法删除')
             return
           }
 
-          const nextContent = yaml.dump(config, {
-            lineWidth: -1,
-            noRefs: true,
-          })
-          const success = await saveProfileFile(profileUid, nextContent)
-          if (!success) {
-            showNotice.error('节点删除失败，订阅配置校验未通过')
+          let deletedCount = 0
+          for (const [uid, rawNames] of targetsByUid) {
+            const config = await readProfileConfigForNodeAction(uid)
+            const { deletedNames } = removeNodesFromProfileConfig(
+              config,
+              rawNames,
+            )
+
+            if (deletedNames.length === 0) continue
+
+            const nextContent = yaml.dump(config, {
+              lineWidth: -1,
+              noRefs: true,
+            })
+            const success = await saveProfileFile(uid, nextContent)
+            if (!success) {
+              showNotice.error('节点删除失败，订阅配置校验未通过')
+              return
+            }
+            deletedCount += deletedNames.length
+          }
+
+          if (deletedCount === 0) {
+            showNotice.error('未在源头订阅配置中找到可删除的节点')
             return
           }
 
           clearSelectedNodes(groupName)
+          emit('ultra://profile-content-changed').catch(() => {})
           await onProfileContentChanged?.()
           await onProxies()
-          showNotice.success(`已删除 ${deletedNames.length} 个节点`)
+          showNotice.success(`已删除 ${deletedCount} 个节点`)
         } catch (error) {
           showNotice.error(error)
         }
@@ -936,94 +1007,90 @@ export const ProxyGroups = (props: Props) => {
 
   // 测全部延迟。注意：这里不能用 useLockFn 锁住，否则重复点击会被直接吞掉，
   // 表现为"点了一次之后再点没反应"。并发/取消由 delayManager 的批次机制负责。
-  const handleCheckAll = useStableCallback(
-    async (groupName: string) => {
-      debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
+  const handleCheckAll = useStableCallback(async (groupName: string) => {
+    debugLog(`[ProxyGroups] 开始测试所有延迟，组: ${groupName}`)
 
-      const proxies = renderList
-        .filter(
-          (e) => e.group?.name === groupName && (e.type === 2 || e.type === 4),
-        )
-        .flatMap((e) => e.proxyCol || e.proxy!)
-        .filter(Boolean)
-
-      debugLog(`[ProxyGroups] 找到代理数量: ${proxies.length}`)
-
-      const selectedNames = getSelectedNodeNames(groupName)
-      const selectedNameSet = new Set(selectedNames)
-      const providerProxies =
-        selectedNames.length > 0
-          ? proxies.filter((p) => p?.provider && selectedNameSet.has(p.name))
-          : proxies.filter((p) => p?.provider)
-      const providers = new Set(
-        providerProxies.map((p) => p!.provider!).filter(Boolean),
+    const proxies = renderList
+      .filter(
+        (e) => e.group?.name === groupName && (e.type === 2 || e.type === 4),
       )
+      .flatMap((e) => e.proxyCol || e.proxy!)
+      .filter(Boolean)
 
-      let providerCheck: Promise<unknown> | null = null
-      if (providers.size) {
-        debugLog(`[ProxyGroups] 发现提供者，数量: ${providers.size}`)
-        providerCheck = Promise.allSettled(
-          [...providers].map((p) => healthcheckProxyProvider(p)),
-        ).then(() => {
-          debugLog(`[ProxyGroups] 提供者健康检查完成`)
-          onProxies()
-        })
-      }
+    debugLog(`[ProxyGroups] 找到代理数量: ${proxies.length}`)
 
-      const names = proxies
-        .filter((p) => !p!.provider)
-        .map((p) => p!.name)
-        .filter((name) => !PRESET_PROXY_NAME_SET.has(name))
-      const nameSet = new Set(names)
-      const validSelectedNames = selectedNames.filter((name) =>
-        nameSet.has(name),
-      )
-      const targetNames = selectedNames.length > 0 ? validSelectedNames : names
-      debugLog(`[ProxyGroups] 过滤后需要测试的代理数量: ${targetNames.length}`)
+    const selectedNames = getSelectedNodeNames(groupName)
+    const selectedNameSet = new Set(selectedNames)
+    const providerProxies =
+      selectedNames.length > 0
+        ? proxies.filter((p) => p?.provider && selectedNameSet.has(p.name))
+        : proxies.filter((p) => p?.provider)
+    const providers = new Set(
+      providerProxies.map((p) => p!.provider!).filter(Boolean),
+    )
 
-      const url = delayManager.getUrl(groupName)
-      debugLog(`[ProxyGroups] 测试URL: ${url}, 超时: ${timeout}ms`)
-
-      try {
-        const delayChecks: Promise<unknown>[] = []
-        if (targetNames.length > 0) {
-          delayChecks.push(
-            delayManager.checkListDelay(
-              targetNames,
-              groupName,
-              timeout,
-              36,
-              profileUid,
-            ),
-          )
-        }
-        if (providerCheck) {
-          delayChecks.push(providerCheck)
-        }
-        if (selectedNames.length === 0 && !profileUid) {
-          // 保留既有行为：触发 mihomo 组延迟刷新，让内核同步更新 history。
-          delayChecks.push(
-            delayGroup(groupName, url, timeout).then((result) => {
-              debugLog(
-                `[ProxyGroups] delayGroup 返回结果数量:`,
-                Object.keys(result || {}).length,
-              )
-            }),
-          )
-        }
-        await Promise.allSettled(delayChecks)
-        debugLog(`[ProxyGroups] 延迟测试完成，组: ${groupName}`)
-      } catch (error) {
-        console.error(`[ProxyGroups] 延迟测试出错，组: ${groupName}`, error)
-      } finally {
-        const headState = getGroupHeadState(groupName)
-        if (headState?.sortType === 1) {
-          onHeadState(groupName, { sortType: headState.sortType })
-        }
+    let providerCheck: Promise<unknown> | null = null
+    if (providers.size) {
+      debugLog(`[ProxyGroups] 发现提供者，数量: ${providers.size}`)
+      providerCheck = Promise.allSettled(
+        [...providers].map((p) => healthcheckProxyProvider(p)),
+      ).then(() => {
+        debugLog(`[ProxyGroups] 提供者健康检查完成`)
         onProxies()
+      })
+    }
+
+    const names = proxies
+      .filter((p) => !p!.provider)
+      .map((p) => p!.name)
+      .filter((name) => !PRESET_PROXY_NAME_SET.has(name))
+    const nameSet = new Set(names)
+    const validSelectedNames = selectedNames.filter((name) => nameSet.has(name))
+    const targetNames = selectedNames.length > 0 ? validSelectedNames : names
+    debugLog(`[ProxyGroups] 过滤后需要测试的代理数量: ${targetNames.length}`)
+
+    const url = delayManager.getUrl(groupName)
+    debugLog(`[ProxyGroups] 测试URL: ${url}, 超时: ${timeout}ms`)
+
+    try {
+      const delayChecks: Promise<unknown>[] = []
+      if (targetNames.length > 0) {
+        delayChecks.push(
+          delayManager.checkListDelay(
+            targetNames,
+            groupName,
+            timeout,
+            36,
+            profileUid,
+          ),
+        )
       }
-    },
-  )
+      if (providerCheck) {
+        delayChecks.push(providerCheck)
+      }
+      if (selectedNames.length === 0 && !profileUid) {
+        // 保留既有行为：触发 mihomo 组延迟刷新，让内核同步更新 history。
+        delayChecks.push(
+          delayGroup(groupName, url, timeout).then((result) => {
+            debugLog(
+              `[ProxyGroups] delayGroup 返回结果数量:`,
+              Object.keys(result || {}).length,
+            )
+          }),
+        )
+      }
+      await Promise.allSettled(delayChecks)
+      debugLog(`[ProxyGroups] 延迟测试完成，组: ${groupName}`)
+    } catch (error) {
+      console.error(`[ProxyGroups] 延迟测试出错，组: ${groupName}`, error)
+    } finally {
+      const headState = getGroupHeadState(groupName)
+      if (headState?.sortType === 1) {
+        onHeadState(groupName, { sortType: headState.sortType })
+      }
+      onProxies()
+    }
+  })
 
   // 测全部下载速度
   const handleCheckSpeed = useStableCallback(
@@ -1126,8 +1193,14 @@ export const ProxyGroups = (props: Props) => {
       getSelectedNodeCount={getSelectedNodeCount}
       isNodeMultiSelected={isNodeMultiSelected}
       onClearSelectedNodes={clearSelectedNodes}
-      onExportNodes={profileUid ? handleExportNodes : undefined}
-      onDeleteNodes={profileUid ? handleDeleteNodes : undefined}
+      onExportNodes={
+        profileUid || resolveNodeSource ? handleExportNodes : undefined
+      }
+      onDeleteNodes={
+        nodeDeleteDisabled || (!profileUid && !resolveNodeSource)
+          ? undefined
+          : handleDeleteNodes
+      }
       onSelectSingleNode={selectSingleNode}
       onToggleNodeSelection={toggleNodeSelection}
       onHeadState={onUserHeadState}
