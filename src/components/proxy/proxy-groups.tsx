@@ -80,10 +80,10 @@ interface Props {
   sortProfileUid?: string
   sortPortId?: string
   profileUid?: string
-  /** 按运行时节点名反查其源头订阅 uid 与订阅文件内的裸节点名 */
+  /** 按运行时节点名反查其源头订阅 uid、订阅文件内的裸节点名，以及 proxies 增强层 uid */
   resolveNodeSource?: (
     runtimeName: string,
-  ) => { uid: string; rawName: string } | undefined
+  ) => { uid: string; rawName: string; proxiesEnhanceUid?: string } | undefined
   /** 组合订阅等场景下禁用删除（快照会被重新合成覆盖） */
   nodeDeleteDisabled?: boolean
   readOnly?: boolean
@@ -254,6 +254,28 @@ const removeNodesFromProfileConfig = (
     deletedNames: Array.from(deletedNames),
     missingNames: requestedNames.filter((name) => !deletedNames.has(name)),
   }
+}
+
+// 从 proxies 增强层（{prepend, append, delete}）里移除指定节点。
+// 增强层节点既可能在 prepend/append 中，也可能已在 delete 列表里；返回实际移除的数量。
+const removeNodesFromProxySeq = (
+  seq: Record<string, any>,
+  rawNames: Set<string>,
+) => {
+  let removed = 0
+  for (const key of ['prepend', 'append'] as const) {
+    if (!Array.isArray(seq[key])) continue
+    const next = seq[key].filter((proxy: unknown) => {
+      const name = getProxyName(proxy)
+      if (name && rawNames.has(name)) {
+        removed += 1
+        return false
+      }
+      return true
+    })
+    seq[key] = next
+  }
+  return removed
 }
 
 export const ProxyGroups = (props: Props) => {
@@ -824,40 +846,65 @@ export const ProxyGroups = (props: Props) => {
   }, [])
 
   // 运行时视图（含端口视图）的节点名带订阅前缀，删除/导出必须回到源头订阅文件。
-  // 按源头 uid 分组，值为订阅文件内的裸节点名。解析不到时回退到旧的 profileUid 单文件逻辑。
-  // exactNamesInView 是当前视图订阅文件里的完整节点名：命中时说明该名字本身就是订阅里的原名
-  // （例如组合筛选里的 `verified.yaml - xxx`），应优先归属当前视图，避免误删到其他订阅。
+  // 按源头 uid 分组，值为订阅文件内的裸节点名 + 该订阅 proxies 增强层 uid。
+  // 解析不到时回退到旧的 profileUid 单文件逻辑。
+  // exactNamesInView 是当前视图订阅（主文件 + 增强层）里的完整节点名：命中时说明该
+  // 名字本身就是订阅里的原名（如组合筛选里的 `verified.yaml - xxx`），优先归属当前视图。
+  type ActionTargetGroup = { rawNames: string[]; enhanceUid?: string }
   const resolveActionTargets = useCallback(
     async (runtimeNames: string[]) => {
-      const grouped = new Map<string, string[]>()
-      const addTarget = (uid: string, rawName: string) => {
-        const list = grouped.get(uid) ?? []
-        list.push(rawName)
-        grouped.set(uid, list)
+      const grouped = new Map<string, ActionTargetGroup>()
+      const addTarget = (uid: string, rawName: string, enhanceUid?: string) => {
+        const entry = grouped.get(uid) ?? { rawNames: [], enhanceUid }
+        entry.rawNames.push(rawName)
+        if (enhanceUid) entry.enhanceUid = enhanceUid
+        grouped.set(uid, entry)
       }
 
       let exactNamesInView: Set<string> | undefined
       if (profileUid) {
         try {
           const viewConfig = await readProfileConfigForNodeAction(profileUid)
-          exactNamesInView = new Set(
+          const names = new Set(
             (Array.isArray(viewConfig.proxies) ? viewConfig.proxies : [])
               .map((proxy) => getProxyName(proxy))
               .filter((name): name is string => Boolean(name)),
           )
+          // 当前视图订阅的增强层节点也算"完整名命中"
+          const enhanceUid = resolveNodeSource?.(
+            runtimeNames[0] ?? '',
+          )?.proxiesEnhanceUid
+          if (enhanceUid) {
+            try {
+              const seq = await readProfileConfigForNodeAction(enhanceUid)
+              for (const key of ['prepend', 'append'] as const) {
+                for (const proxy of Array.isArray(seq?.[key]) ? seq[key] : []) {
+                  const name = getProxyName(proxy)
+                  if (name) names.add(name)
+                }
+              }
+            } catch {
+              // 增强层读取失败时忽略，仅用主文件名判断
+            }
+          }
+          exactNamesInView = names
         } catch {
           exactNamesInView = undefined
         }
       }
 
       for (const name of runtimeNames) {
+        // 每个名字先取 resolver 结果：源头 uid + 裸名 + 增强层 uid
+        const source = resolveNodeSource?.(name)
         if (exactNamesInView?.has(name)) {
-          if (profileUid) addTarget(profileUid, name)
+          // 完整名命中当前视图文件/增强层：名字本身就是原名，rawName 用完整名
+          if (profileUid) {
+            addTarget(profileUid, name, source?.proxiesEnhanceUid)
+          }
           continue
         }
-        const source = resolveNodeSource?.(name)
         if (source?.uid && source.rawName) {
-          addTarget(source.uid, source.rawName)
+          addTarget(source.uid, source.rawName, source.proxiesEnhanceUid)
         } else if (profileUid) {
           addTarget(profileUid, name)
         }
@@ -901,7 +948,8 @@ export const ProxyGroups = (props: Props) => {
           }
 
           const exportProxies: Record<string, any>[] = []
-          for (const [uid, rawNames] of targetsByUid) {
+          for (const [uid, group] of targetsByUid) {
+            const { rawNames, enhanceUid } = group
             const config = await readProfileConfigForNodeAction(uid)
             const proxyMap = new Map(
               (Array.isArray(config.proxies) ? config.proxies : [])
@@ -911,6 +959,22 @@ export const ProxyGroups = (props: Props) => {
                     Boolean(entry[0]),
                 ),
             )
+            // 增强层节点定义也纳入导出查找
+            if (enhanceUid) {
+              try {
+                const seq = await readProfileConfigForNodeAction(enhanceUid)
+                for (const key of ['prepend', 'append'] as const) {
+                  for (const proxy of Array.isArray(seq?.[key])
+                    ? seq[key]
+                    : []) {
+                    const name = getProxyName(proxy)
+                    if (name) proxyMap.set(name, proxy)
+                  }
+                }
+              } catch {
+                // 忽略增强层读取失败
+              }
+            }
             for (const rawName of rawNames) {
               const proxy = proxyMap.get(rawName)
               if (proxy) exportProxies.push(proxy)
@@ -967,14 +1031,33 @@ export const ProxyGroups = (props: Props) => {
           }
 
           let deletedCount = 0
-          for (const [uid, rawNames] of targetsByUid) {
+          for (const [uid, group] of targetsByUid) {
+            const { rawNames, enhanceUid } = group
             const config = await readProfileConfigForNodeAction(uid)
             const { deletedNames } = removeNodesFromProfileConfig(
               config,
               rawNames,
             )
 
-            if (deletedNames.length === 0) continue
+            // 增强层里的导入节点（如 append 里的节点）不在主文件 proxies 中，
+            // 需单独从增强层移除，否则永远删不掉。
+            let enhanceRemoved = 0
+            if (enhanceUid) {
+              try {
+                const seq = await readProfileConfigForNodeAction(enhanceUid)
+                enhanceRemoved = removeNodesFromProxySeq(seq, new Set(rawNames))
+                if (enhanceRemoved > 0) {
+                  await saveProfileFile(
+                    enhanceUid,
+                    yaml.dump(seq, { lineWidth: -1, noRefs: true }),
+                  )
+                }
+              } catch {
+                // 增强层处理失败不影响主文件删除结果
+              }
+            }
+
+            if (deletedNames.length === 0 && enhanceRemoved === 0) continue
 
             const nextContent = yaml.dump(config, {
               lineWidth: -1,
@@ -985,7 +1068,7 @@ export const ProxyGroups = (props: Props) => {
               showNotice.error('节点删除失败，订阅配置校验未通过')
               return
             }
-            deletedCount += deletedNames.length
+            deletedCount += Math.max(deletedNames.length, enhanceRemoved)
           }
 
           if (deletedCount === 0) {

@@ -770,8 +770,10 @@ const ProxyPage = () => {
   const currentProfile = profileItems.find(
     (item) => item.uid === currentProfileUid,
   )
+  // 端口视图也要拿到其绑定订阅 uid：删除节点时用「完整名优先」判断节点是否
+  // 直接属于该订阅（端口视图节点名只有订阅级前缀，没有端口前缀）。
   const activeProfileForNodeAction = activePortView
-    ? undefined
+    ? activePortView.profile
     : useRuntimeGroups
       ? (currentProfile ?? activeProfile)
       : activeProfile
@@ -780,6 +782,14 @@ const ProxyPage = () => {
   // 按长度降序做最长匹配，避免一个订阅名是另一个前缀时误判。
   const nodeSourceResolver = useMemo(() => {
     if (!useRuntimeGroups || !currentProfileUid) return undefined
+
+    // uid -> proxies 增强层文件 uid（导入节点存放在这里，不在订阅主文件）
+    const enhanceUidByProfile = new Map<string, string>()
+    for (const profile of enabledProfiles) {
+      if (profile.option?.proxies) {
+        enhanceUidByProfile.set(profile.uid, profile.option.proxies)
+      }
+    }
 
     const prefixes: Array<{ prefix: string; uid: string }> = []
     for (const view of portProxyViews) {
@@ -794,14 +804,19 @@ const ProxyPage = () => {
     prefixes.sort((a, b) => b.prefix.length - a.prefix.length)
 
     const fallbackUid = activeView?.profile?.uid || currentProfileUid
+    const resolve = (uid: string, rawName: string) => ({
+      uid,
+      rawName,
+      proxiesEnhanceUid: enhanceUidByProfile.get(uid),
+    })
     return (runtimeName: string) => {
       for (const { prefix, uid } of prefixes) {
         if (runtimeName.startsWith(prefix)) {
-          return { uid, rawName: runtimeName.slice(prefix.length) }
+          return resolve(uid, runtimeName.slice(prefix.length))
         }
       }
       // 无前缀的运行时节点属于当前视图订阅，名字即订阅文件里的裸名
-      return { uid: fallbackUid, rawName: runtimeName }
+      return resolve(fallbackUid, runtimeName)
     }
   }, [
     useRuntimeGroups,
