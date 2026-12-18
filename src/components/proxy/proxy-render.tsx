@@ -46,6 +46,11 @@ interface RenderProps {
     nodeName: string,
     useSelectedBatch: boolean,
   ) => void
+  onRemoveFromGroup?: (
+    groupName: string,
+    nodeName: string,
+    useSelectedBatch: boolean,
+  ) => void
   onSelectSingleNode?: (groupName: string, nodeName: string) => void
   onToggleNodeSelection?: (
     groupName: string,
@@ -74,6 +79,7 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     isNodeMultiSelected,
     onExportNodes,
     onDeleteNodes,
+    onRemoveFromGroup,
     onSelectSingleNode,
     onToggleNodeSelection,
     onHeadState,
@@ -128,6 +134,9 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
         onDeleteNodes={(name, useSelectedBatch) =>
           onDeleteNodes?.(group.name, name, useSelectedBatch)
         }
+        onRemoveFromGroup={(name, useSelectedBatch) =>
+          onRemoveFromGroup?.(group.name, name, useSelectedBatch)
+        }
         onToggleMultiSelect={(name, event) =>
           onToggleNodeSelection?.(group.name, name, event)
         }
@@ -151,6 +160,7 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     onCheckSpeed,
     onExportNodes,
     onDeleteNodes,
+    onRemoveFromGroup,
     onToggleNodeSelection,
     onSelectSingleNode,
     onChangeProxy,
@@ -332,6 +342,9 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
         }
         onDeleteNodes={(name, useSelectedBatch) =>
           onDeleteNodes?.(group.name, name, useSelectedBatch)
+        }
+        onRemoveFromGroup={(name, useSelectedBatch) =>
+          onRemoveFromGroup?.(group.name, name, useSelectedBatch)
         }
         onToggleMultiSelect={(name, event) =>
           onToggleNodeSelection?.(group.name, name, event)

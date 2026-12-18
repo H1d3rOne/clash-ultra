@@ -14,7 +14,10 @@
       "source": "Kaynak",
       "destination": "Hedef",
       "destinationPort": "Hedef Port",
-      "type": "Tip"
+      "type": "Tip",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Sütunlar",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

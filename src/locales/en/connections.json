@@ -14,7 +14,10 @@
       "source": "Source",
       "destination": "Destination",
       "destinationPort": "Destination Port",
-      "type": "Type"
+      "type": "Type",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Columns",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

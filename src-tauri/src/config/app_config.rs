@@ -347,6 +347,9 @@ pub struct IVergePortProxyChain {
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct IVergePortProxy {
+    /// 端口独立直连白名单；空列表保持旧路由行为。
+    #[serde(default, rename = "bypass", skip_serializing_if = "Vec::is_empty")]
+    pub bypass: Vec<String>,
     #[serde(default, rename = "ruleOverrides", skip_serializing_if = "Vec::is_empty")]
     pub rule_overrides: Vec<super::port_rules::PortRule>,
     pub id: Option<String>,

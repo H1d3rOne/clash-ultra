@@ -21,8 +21,11 @@ export interface TranslationResources {
           dlSpeed: string
           host: string
           process: string
+          proxy: string
+          proxyPort: string
           rule: string
           source: string
+          sourcePort: string
           time: string
           type: string
           ulSpeed: string
@@ -31,6 +34,10 @@ export interface TranslationResources {
           default: string
           downloadSpeed: string
           uploadSpeed: string
+        }
+        proxySource: {
+          global: string
+          tun: string
         }
       }
       page: {

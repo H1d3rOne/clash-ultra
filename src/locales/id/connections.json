@@ -14,7 +14,10 @@
       "source": "Sumber",
       "destination": "IP Tujuan",
       "destinationPort": "Port Tujuan",
-      "type": "Jenis"
+      "type": "Jenis",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Kolom",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

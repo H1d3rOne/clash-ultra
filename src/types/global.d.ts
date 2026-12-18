@@ -102,6 +102,8 @@ interface IListenerItem {
 }
 
 interface IVergePortProxy {
+  /** 优先直连：域名、.域名后缀、IP 或 CIDR */
+  bypass?: string[]
   ruleOverrides?: Array<
     { target: 'DIRECT' | 'REJECT' | 'PORT-DEFAULT' } & (
       | { kind: 'DOMAIN' | 'DOMAIN-SUFFIX' | 'DOMAIN-KEYWORD'; domain: string }

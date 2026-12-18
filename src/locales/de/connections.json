@@ -14,7 +14,10 @@
       "source": "Quelladresse",
       "destination": "Zieladresse",
       "destinationPort": "Zielport",
-      "type": "Typ"
+      "type": "Typ",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Spalten",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

@@ -22,6 +22,9 @@ interface Props {
   itemData: IVergeTestItem
   onEdit: () => void
   onDelete: (uid: string) => void
+  /** 端口代理模式下的测试出口：指定则测试流量走该端口代理 */
+  proxyPort?: number
+  proxyType?: string
 }
 
 export const TestItem = ({
@@ -29,6 +32,8 @@ export const TestItem = ({
   itemData,
   onEdit,
   onDelete: removeTest,
+  proxyPort,
+  proxyType,
 }: Props) => {
   const {
     attributes,
@@ -51,9 +56,9 @@ export const TestItem = ({
 
   const onDelay = useCallback(async () => {
     setDelay(-2)
-    const result = await cmdTestDelay(url)
+    const result = await cmdTestDelay(url, proxyPort, proxyType)
     setDelay(result)
-  }, [url])
+  }, [url, proxyPort, proxyType])
 
   const onEditTest = () => {
     setAnchorEl(null)

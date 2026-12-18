@@ -639,6 +639,7 @@ const ConnectionsPage = () => {
           onContextMenu={handleConnectionContextMenu}
           columnManagerOpen={isColumnManagerOpen}
           onCloseColumnManager={() => setIsColumnManagerOpen(false)}
+          proxySourceVerge={verge ?? undefined}
         />
       ) : (
         <VirtualList

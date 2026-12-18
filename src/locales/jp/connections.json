@@ -14,7 +14,10 @@
       "source": "送信元アドレス",
       "destination": "宛先アドレス",
       "destinationPort": "宛先ポート",
-      "type": "タイプ"
+      "type": "タイプ",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "列",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

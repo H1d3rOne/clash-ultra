@@ -257,7 +257,10 @@ export const ProxiesEditorViewer = (props: Props) => {
   // 优化：异步分片解析，避免主线程阻塞，解析完成后批量setState
   // 节点名在 Clash 配置里是唯一标识，导入时必须避开订阅已有节点以及本批次
   // 先前的节点名；同名一律加 " 2"、" 3" 后缀，而不是直接丢弃节点。
-  const handleParseAsync = (cb: (proxies: IProxyConfig[]) => void) => {
+  const handleParseAsync = (
+    cb: (proxies: IProxyConfig[]) => void,
+    targetLabel: string,
+  ) => {
     const proxies: IProxyConfig[] = []
     const usedNames = new Set<string>([
       ...proxyList.map((proxy) => proxy.name),
@@ -270,8 +273,17 @@ export const ProxiesEditorViewer = (props: Props) => {
     } catch {
       uris = proxyUri
     }
-    const lines = uris.trim().split('\n')
+    // 过滤空行，避免 "\n" 或空输入被算成一条解析失败
+    const lines = uris
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+    if (lines.length === 0) {
+      showNotice.error('没有可导入的节点，请先粘贴节点分享链接')
+      return
+    }
     let idx = 0
+    let failed = 0
     const batchSize = 50
     let parseTimer: number | undefined
 
@@ -280,10 +292,11 @@ export const ProxiesEditorViewer = (props: Props) => {
       for (; idx < end; idx++) {
         const uri = lines[idx]
         try {
-          const proxy = parseUri(uri.trim())
+          const proxy = parseUri(uri)
           const name = createUniqueProxyName(proxy.name, usedNames)
           proxies.push({ ...proxy, name })
         } catch (err) {
+          failed += 1
           console.warn(
             '[ProxiesEditorViewer] parseUri failed for line:',
             uri,
@@ -300,6 +313,17 @@ export const ProxiesEditorViewer = (props: Props) => {
           parseTimer = undefined
         }
         cb(proxies)
+        if (proxies.length === 0) {
+          showNotice.error(`导入失败：${failed} 行都不是有效的节点分享链接`)
+        } else if (failed > 0) {
+          showNotice.info(
+            `已添加 ${proxies.length} 个节点到${targetLabel}，${failed} 行无效；点击保存后生效`,
+          )
+        } else {
+          showNotice.success(
+            `已添加 ${proxies.length} 个节点到${targetLabel}，点击保存后生效`,
+          )
+        }
       }
     }
     parseBatch()
@@ -493,7 +517,7 @@ export const ProxiesEditorViewer = (props: Props) => {
                     onClick={() => {
                       handleParseAsync((proxies) => {
                         setPrependSeq((prev) => [...proxies, ...prev])
-                      })
+                      }, '顶部')
                     }}
                   >
                     {t('profiles.modals.proxiesEditor.actions.prepend')}
@@ -507,7 +531,7 @@ export const ProxiesEditorViewer = (props: Props) => {
                     onClick={() => {
                       handleParseAsync((proxies) => {
                         setAppendSeq((prev) => [...prev, ...proxies])
-                      })
+                      }, '底部')
                     }}
                   >
                     {t('profiles.modals.proxiesEditor.actions.append')}

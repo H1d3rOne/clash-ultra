@@ -13,7 +13,6 @@ import {
 import { useTheme } from '@mui/material/styles'
 import { useQuery } from '@tanstack/react-query'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { emit } from '@tauri-apps/api/event'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { useLockFn } from 'ahooks'
 import yaml from 'js-yaml'
@@ -76,14 +75,21 @@ interface Props {
   chainConfigData?: string | null
   overrideGroups?: IProxyGroupItem[]
   excludeRuntimeGroupPrefixes?: string[]
+  /** 运行时组只显示属于当前订阅范围的节点，处理 include-all 跨订阅展开 */
+  runtimeNodeScope?: { prefixes: string[]; allowUnprefixed: boolean }
   getGroupDisplayName?: (groupName: string) => string
   sortProfileUid?: string
   sortPortId?: string
   profileUid?: string
   /** 按运行时节点名反查其源头订阅 uid、订阅文件内的裸节点名，以及 proxies 增强层 uid */
-  resolveNodeSource?: (
-    runtimeName: string,
-  ) => { uid: string; rawName: string; proxiesEnhanceUid?: string } | undefined
+  resolveNodeSource?: (runtimeName: string) =>
+    | {
+        uid: string
+        rawName: string
+        proxiesEnhanceUid?: string
+        groupsEnhanceUid?: string
+      }
+    | undefined
   /** 组合订阅等场景下禁用删除（快照会被重新合成覆盖） */
   nodeDeleteDisabled?: boolean
   readOnly?: boolean
@@ -99,6 +105,10 @@ interface Props {
   groupBuilderProfile?: IProfileItem
   /** 端口视图下已去掉运行时前缀的代理组，用于写入订阅增强层 */
   groupBuilderAvailableGroups?: IProxyGroupItem[]
+  /** 节点名 -> 上一次测速延迟，供代理组编辑抽屉展示 */
+  nodeDelayMap?: Map<string, number>
+  /** 编辑代理组模式：在抽屉内下拉选择要编辑的组 */
+  groupBuilderEditMode?: boolean
   onGroupBuilderClose?: () => void
   onGroupBuilderSaved?: (groupName: string) => void | Promise<void>
   onProfileContentChanged?: () => void | Promise<void>
@@ -287,6 +297,7 @@ export const ProxyGroups = (props: Props) => {
     chainConfigData,
     overrideGroups,
     excludeRuntimeGroupPrefixes,
+    runtimeNodeScope,
     getGroupDisplayName,
     sortProfileUid,
     sortPortId,
@@ -300,6 +311,8 @@ export const ProxyGroups = (props: Props) => {
     groupBuilderOpen = false,
     groupBuilderProfile,
     groupBuilderAvailableGroups,
+    nodeDelayMap,
+    groupBuilderEditMode = false,
     onGroupBuilderClose,
     onGroupBuilderSaved,
     onProxySelected,
@@ -375,9 +388,28 @@ export const ProxyGroups = (props: Props) => {
     proxiesData?.groups,
     shouldFilterRuntimeGroups,
   ])
-  const renderOverrideGroups = shouldFilterRuntimeGroups
-    ? (groups ?? [])
-    : overrideGroups
+  const renderOverrideGroups = useMemo(() => {
+    const sourceGroups = shouldFilterRuntimeGroups ? groups : overrideGroups
+    if (!sourceGroups) return sourceGroups
+    if (!runtimeNodeScope) return sourceGroups
+
+    const isInScope = (name: string) => {
+      if (runtimeNodeScope.prefixes.some((prefix) => name.startsWith(prefix))) {
+        return true
+      }
+      return runtimeNodeScope.allowUnprefixed && !name.includes(' - ')
+    }
+
+    return sourceGroups.map((group: IProxyGroupItem) => {
+      const all = (group.all ?? []).filter((proxy: IProxyItem) =>
+        isInScope(proxy.name),
+      )
+      const now = all.some((proxy: IProxyItem) => proxy.name === group.now)
+        ? group.now
+        : (all[0]?.name ?? '')
+      return { ...group, all, now }
+    })
+  }, [groups, overrideGroups, runtimeNodeScope, shouldFilterRuntimeGroups])
   const availableGroups = useMemo(() => {
     if (!groups) return []
     // 在链式代理模式下，仅显示支持选择节点的 Selector 代理组
@@ -850,16 +882,47 @@ export const ProxyGroups = (props: Props) => {
   // 解析不到时回退到旧的 profileUid 单文件逻辑。
   // exactNamesInView 是当前视图订阅（主文件 + 增强层）里的完整节点名：命中时说明该
   // 名字本身就是订阅里的原名（如组合筛选里的 `verified.yaml - xxx`），优先归属当前视图。
-  type ActionTargetGroup = { rawNames: string[]; enhanceUid?: string }
+  type ActionTargetGroup = {
+    rawNames: string[]
+    enhanceUid?: string
+    groupsEnhanceUid?: string
+  }
   const resolveActionTargets = useCallback(
     async (runtimeNames: string[]) => {
       const grouped = new Map<string, ActionTargetGroup>()
-      const addTarget = (uid: string, rawName: string, enhanceUid?: string) => {
-        const entry = grouped.get(uid) ?? { rawNames: [], enhanceUid }
+      const addTarget = (
+        uid: string,
+        rawName: string,
+        enhanceUid?: string,
+        groupsEnhanceUid?: string,
+      ) => {
+        const entry = grouped.get(uid) ?? {
+          rawNames: [],
+          enhanceUid,
+          groupsEnhanceUid,
+        }
         entry.rawNames.push(rawName)
         if (enhanceUid) entry.enhanceUid = enhanceUid
+        if (groupsEnhanceUid) entry.groupsEnhanceUid = groupsEnhanceUid
         grouped.set(uid, entry)
       }
+
+      // 增强层 uid 兜底：静态视图（非当前订阅 Tab）下 resolveNodeSource 为 undefined，
+      // 此时用当前视图订阅自身的 option.proxies / option.groups，否则删除/导出只会
+      // 查订阅主文件，漏掉存放在增强层里的导入节点。
+      const fallbackProxiesEnhanceUid =
+        profileUid && groupBuilderProfile?.uid === profileUid
+          ? groupBuilderProfile.option?.proxies
+          : undefined
+      const fallbackGroupsEnhanceUid =
+        profileUid && groupBuilderProfile?.uid === profileUid
+          ? groupBuilderProfile.option?.groups
+          : undefined
+      const proxiesEnhanceOf = (name: string) =>
+        resolveNodeSource?.(name)?.proxiesEnhanceUid ??
+        fallbackProxiesEnhanceUid
+      const groupsEnhanceOf = (name: string) =>
+        resolveNodeSource?.(name)?.groupsEnhanceUid ?? fallbackGroupsEnhanceUid
 
       let exactNamesInView: Set<string> | undefined
       if (profileUid) {
@@ -871,9 +934,7 @@ export const ProxyGroups = (props: Props) => {
               .filter((name): name is string => Boolean(name)),
           )
           // 当前视图订阅的增强层节点也算"完整名命中"
-          const enhanceUid = resolveNodeSource?.(
-            runtimeNames[0] ?? '',
-          )?.proxiesEnhanceUid
+          const enhanceUid = proxiesEnhanceOf(runtimeNames[0] ?? '')
           if (enhanceUid) {
             try {
               const seq = await readProfileConfigForNodeAction(enhanceUid)
@@ -893,25 +954,92 @@ export const ProxyGroups = (props: Props) => {
         }
       }
 
+      // 层次1根治：读每个目标订阅的节点名集合，确认解析出的裸名确实存在于
+      // 订阅文件（主文件 + 增强层）。若不存在（如带前缀名没被正确去掉），
+      // 尝试用订阅名前缀去裸名再校验，避免删除/导出落到错误的名字上。
+      const profileNodeNames = new Map<string, Set<string>>()
+      const getProfileNodeNames = async (
+        uid: string,
+        enhanceUid?: string,
+      ): Promise<Set<string>> => {
+        const cacheKey = `${uid}|${enhanceUid ?? ''}`
+        let set = profileNodeNames.get(cacheKey)
+        if (set) return set
+        set = new Set<string>()
+        try {
+          const cfg = await readProfileConfigForNodeAction(uid)
+          for (const proxy of Array.isArray(cfg.proxies) ? cfg.proxies : []) {
+            const n = getProxyName(proxy)
+            if (n) set.add(n)
+          }
+          if (enhanceUid) {
+            const seq = await readProfileConfigForNodeAction(enhanceUid)
+            for (const key of ['prepend', 'append'] as const) {
+              for (const proxy of Array.isArray(seq?.[key]) ? seq[key] : []) {
+                const n = getProxyName(proxy)
+                if (n) set.add(n)
+              }
+            }
+          }
+        } catch {
+          // 读取失败时保留空集合，交给后续兜底
+        }
+        profileNodeNames.set(cacheKey, set)
+        return set
+      }
+
       for (const name of runtimeNames) {
         // 每个名字先取 resolver 结果：源头 uid + 裸名 + 增强层 uid
         const source = resolveNodeSource?.(name)
         if (exactNamesInView?.has(name)) {
           // 完整名命中当前视图文件/增强层：名字本身就是原名，rawName 用完整名
           if (profileUid) {
-            addTarget(profileUid, name, source?.proxiesEnhanceUid)
+            addTarget(
+              profileUid,
+              name,
+              proxiesEnhanceOf(name),
+              groupsEnhanceOf(name),
+            )
           }
           continue
         }
         if (source?.uid && source.rawName) {
-          addTarget(source.uid, source.rawName, source.proxiesEnhanceUid)
+          let rawName = source.rawName
+          const names = await getProfileNodeNames(
+            source.uid,
+            source.proxiesEnhanceUid,
+          )
+          if (names.size > 0 && !names.has(rawName)) {
+            // 解析出的名字在订阅里不存在：用节点名集合反查，找形如
+            // "xxx - {裸名}" / "xxx(p) - {裸名}" 的前缀名，取其中的裸名。
+            const candidate = Array.from(names).find((n) =>
+              rawName.endsWith(` - ${n}`),
+            )
+            if (candidate) rawName = candidate
+          }
+          addTarget(
+            source.uid,
+            rawName,
+            source.proxiesEnhanceUid,
+            source.groupsEnhanceUid,
+          )
         } else if (profileUid) {
-          addTarget(profileUid, name)
+          addTarget(
+            profileUid,
+            name,
+            proxiesEnhanceOf(name),
+            groupsEnhanceOf(name),
+          )
         }
       }
       return grouped
     },
-    [profileUid, resolveNodeSource, readProfileConfigForNodeAction],
+    [
+      profileUid,
+      resolveNodeSource,
+      readProfileConfigForNodeAction,
+      groupBuilderProfile,
+    ],
   )
 
   const writeClipboardText = useCallback(async (text: string) => {
@@ -1031,6 +1159,7 @@ export const ProxyGroups = (props: Props) => {
           }
 
           let deletedCount = 0
+          const removedNames = new Set<string>()
           for (const [uid, group] of targetsByUid) {
             const { rawNames, enhanceUid } = group
             const config = await readProfileConfigForNodeAction(uid)
@@ -1059,16 +1188,28 @@ export const ProxyGroups = (props: Props) => {
 
             if (deletedNames.length === 0 && enhanceRemoved === 0) continue
 
-            const nextContent = yaml.dump(config, {
-              lineWidth: -1,
-              noRefs: true,
-            })
-            const success = await saveProfileFile(uid, nextContent)
-            if (!success) {
-              showNotice.error('节点删除失败，订阅配置校验未通过')
-              return
+            // 只有主文件确实删掉了节点才保存主文件；增强层节点只在增强层里，
+            // 主文件未变化就跳过保存，避免多余的文件校验（多次串行校验会让 UI 卡顿）。
+            if (deletedNames.length > 0) {
+              const nextContent = yaml.dump(config, {
+                lineWidth: -1,
+                noRefs: true,
+              })
+              const success = await saveProfileFile(uid, nextContent)
+              if (!success) {
+                showNotice.error('节点删除失败，订阅配置校验未通过')
+                return
+              }
             }
             deletedCount += Math.max(deletedNames.length, enhanceRemoved)
+            for (const name of rawNames) {
+              if (
+                deletedNames.includes(name) ||
+                (enhanceRemoved > 0 && enhanceUid)
+              ) {
+                removedNames.add(name)
+              }
+            }
           }
 
           if (deletedCount === 0) {
@@ -1076,11 +1217,140 @@ export const ProxyGroups = (props: Props) => {
             return
           }
 
+          // 删除节点后同步清理当前视图组增强层里对这些节点的引用，避免悬空引用
+          // 导致静态视图刷新时卡死 / 显示 Unknown。
+          const groupsUid = groupBuilderProfile?.option?.groups
+          if (groupsUid && removedNames.size > 0) {
+            try {
+              const gseq = await readProfileConfigForNodeAction(groupsUid)
+              let changed = false
+              for (const key of ['prepend', 'append'] as const) {
+                const list = gseq?.[key]
+                if (!Array.isArray(list)) continue
+                gseq[key] = list.map((grp: unknown) => {
+                  if (!grp || typeof grp !== 'object') return grp
+                  const g = grp as Record<string, unknown>
+                  if (!Array.isArray(g.proxies)) return grp
+                  const next = g.proxies.filter(
+                    (n) => !removedNames.has(getProxyName(n) ?? String(n)),
+                  )
+                  if (next.length !== g.proxies.length) {
+                    changed = true
+                    return { ...g, proxies: next }
+                  }
+                  return grp
+                })
+              }
+              if (changed) {
+                await saveProfileFile(
+                  groupsUid,
+                  yaml.dump(gseq, { lineWidth: -1, noRefs: true }),
+                )
+              }
+            } catch {
+              // 组引用清理失败不影响节点本身已删除的结果
+            }
+          }
+
           clearSelectedNodes(groupName)
-          emit('ultra://profile-content-changed').catch(() => {})
+          // 当前订阅静态视图只需刷新本订阅的组缓存；发送全局事件会让页面
+          // 再次并发重载所有订阅组，重复做同一批文件读取，容易造成 UI 卡顿。
           await onProfileContentChanged?.()
-          await onProxies()
+          if (!presetMode) await onProxies()
           showNotice.success(`已删除 ${deletedCount} 个节点`)
+        } catch (error) {
+          showNotice.error(error)
+        }
+      },
+    ),
+  )
+
+  // 仅从代理组移除节点：改「组所属订阅」的组增强层，不删除订阅里的节点定义。
+  const handleRemoveFromGroup = useStableCallback(
+    useLockFn(
+      async (
+        groupName: string,
+        nodeName: string,
+        useSelectedBatch: boolean,
+      ) => {
+        try {
+          // 组增强层由「组所属订阅」决定（不是节点所属订阅），否则组里混入
+          // 跨订阅节点时会改错订阅的组文件。
+          const groupsUid = groupBuilderProfile?.option?.groups
+          if (!groupsUid) {
+            showNotice.error('当前订阅缺少代理组增强层，无法从组移除')
+            return
+          }
+          const targetNames = getNodeActionTargetNames(
+            groupName,
+            nodeName,
+            useSelectedBatch,
+          ).filter((name) => !PRESET_PROXY_NAME_SET.has(name))
+          if (targetNames.length === 0) {
+            showNotice.error('没有可移除的节点')
+            return
+          }
+
+          // 节点名转成订阅文件里的裸名（运行时名带订阅/端口前缀）。
+          const removeSet = new Set(
+            targetNames.map((n) => resolveNodeSource?.(n)?.rawName ?? n),
+          )
+          const bareGroupName = getGroupDisplayName?.(groupName) ?? groupName
+          const seq = await readProfileConfigForNodeAction(groupsUid)
+          const findAndRemove = (list: unknown) => {
+            if (!Array.isArray(list))
+              return { list: [], changed: false, removed: 0 }
+            let changed = false
+            let removed = 0
+            const next = list.map((grp: unknown) => {
+              if (getProxyName(grp) !== bareGroupName) return grp
+              if (!grp || typeof grp !== 'object') return grp
+              const groupObj = grp as Record<string, unknown>
+              const before = groupObj.proxies
+              if (!Array.isArray(before)) return grp
+              const after = before.filter(
+                (n) => !removeSet.has(getProxyName(n) ?? String(n)),
+              )
+              removed = before.length - after.length
+              if (removed > 0) {
+                changed = true
+                return { ...groupObj, proxies: after }
+              }
+              return grp
+            })
+            return { list: next, changed, removed }
+          }
+
+          const prep = findAndRemove(seq.prepend)
+          const app = findAndRemove(seq.append)
+          const removedCount = prep.removed + app.removed
+          if (removedCount === 0) {
+            showNotice.error(
+              '未能从代理组移除节点（该组可能不在可编辑的增强层中）',
+            )
+            return
+          }
+
+          const nextContent = yaml.dump(
+            {
+              prepend: prep.list,
+              append: app.list,
+              delete: Array.isArray(seq.delete) ? seq.delete : [],
+            },
+            { lineWidth: -1, noRefs: true },
+          )
+          const ok = await saveProfileFile(groupsUid, nextContent)
+          if (!ok) {
+            showNotice.error('从代理组移除失败，配置校验未通过')
+            return
+          }
+
+          clearSelectedNodes(groupName)
+          await onProfileContentChanged?.()
+          if (!presetMode) await onProxies()
+          showNotice.success(
+            `已从代理组移除 ${removedCount} 个节点（订阅中的节点未删除）`,
+          )
         } catch (error) {
           showNotice.error(error)
         }
@@ -1284,6 +1554,11 @@ export const ProxyGroups = (props: Props) => {
           ? undefined
           : handleDeleteNodes
       }
+      onRemoveFromGroup={
+        nodeDeleteDisabled || !groupBuilderProfile?.option?.groups
+          ? undefined
+          : handleRemoveFromGroup
+      }
       onSelectSingleNode={selectSingleNode}
       onToggleNodeSelection={toggleNodeSelection}
       onHeadState={onUserHeadState}
@@ -1312,6 +1587,8 @@ export const ProxyGroups = (props: Props) => {
       proxiesUid={groupBuilderProfile?.option?.proxies}
       profileName={groupBuilderProfile?.name || groupBuilderProfile?.uid}
       availableGroups={groupBuilderAvailableGroups ?? availableGroups}
+      nodeDelayMap={nodeDelayMap}
+      editMode={groupBuilderEditMode}
       onClose={onGroupBuilderClose ?? (() => undefined)}
       onSaved={handleGroupBuilderSaved}
     />
@@ -1496,6 +1773,11 @@ interface ProxyVirtualListProps {
     useSelectedBatch: boolean,
   ) => void
   onDeleteNodes?: (
+    groupName: string,
+    nodeName: string,
+    useSelectedBatch: boolean,
+  ) => void
+  onRemoveFromGroup?: (
     groupName: string,
     nodeName: string,
     useSelectedBatch: boolean,
@@ -1687,6 +1969,7 @@ function ProxyVirtualList({
   onClearSelectedNodes,
   onExportNodes,
   onDeleteNodes,
+  onRemoveFromGroup,
   onSelectSingleNode,
   onToggleNodeSelection,
   onHeadState,
@@ -1739,6 +2022,7 @@ function ProxyVirtualList({
               onClearSelectedNodes={onClearSelectedNodes}
               onExportNodes={onExportNodes}
               onDeleteNodes={onDeleteNodes}
+              onRemoveFromGroup={onRemoveFromGroup}
               onSelectSingleNode={onSelectSingleNode}
               onToggleNodeSelection={onToggleNodeSelection}
               onHeadState={onHeadState}

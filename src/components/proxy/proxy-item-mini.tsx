@@ -35,6 +35,7 @@ interface Props {
   onCheckSelectedSpeed?: () => void
   onExportToClipboard?: (name: string, useSelectedBatch: boolean) => void
   onDeleteNodes?: (name: string, useSelectedBatch: boolean) => void
+  onRemoveFromGroup?: (name: string, useSelectedBatch: boolean) => void
   onToggleMultiSelect?: (
     name: string,
     event?: MouseEvent<HTMLDivElement>,
@@ -57,6 +58,7 @@ export const ProxyItemMini = (props: Props) => {
     onCheckSelectedSpeed,
     onExportToClipboard,
     onDeleteNodes,
+    onRemoveFromGroup,
     onToggleMultiSelect,
     testDisabled = false,
     profileUid,
@@ -119,6 +121,10 @@ export const ProxyItemMini = (props: Props) => {
   const handleContextDelete = () => {
     closeContextMenu()
     onDeleteNodes?.(proxy.name, shouldUseSelectedBatch)
+  }
+  const handleContextRemoveFromGroup = () => {
+    closeContextMenu()
+    onRemoveFromGroup?.(proxy.name, shouldUseSelectedBatch)
   }
   const disableContextTest =
     testDisabled || (!shouldUseSelectedBatch && !canTestProxy)
@@ -533,12 +539,23 @@ export const ProxyItemMini = (props: Props) => {
             : '导出到剪贴板'}
         </MenuItem>
         <MenuItem
+          disabled={!onRemoveFromGroup}
+          onClick={handleContextRemoveFromGroup}
+          dense
+        >
+          {shouldUseSelectedBatch
+            ? `从代理组移除已选 ${selectedCount} 个节点`
+            : '从代理组移除（不删订阅节点）'}
+        </MenuItem>
+        <MenuItem
           disabled={!onDeleteNodes}
           onClick={handleContextDelete}
           sx={{ color: 'error.main' }}
           dense
         >
-          {shouldUseSelectedBatch ? `删除已选 ${selectedCount} 个节点` : '删除'}
+          {shouldUseSelectedBatch
+            ? `从订阅中删除已选 ${selectedCount} 个节点`
+            : '从订阅中删除'}
         </MenuItem>
       </Menu>
       <ProxySpeedErrorDialog

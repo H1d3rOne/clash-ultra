@@ -110,8 +110,8 @@ pub async fn restart_core() -> CmdResult {
 
 /// 测试URL延迟
 #[tauri::command]
-pub async fn test_delay(url: String) -> CmdResult<u32> {
-    let result = match feat::test_delay(url).await {
+pub async fn test_delay(url: String, proxy_port: Option<u16>, proxy_type: Option<String>) -> CmdResult<u32> {
+    let result = match feat::test_delay(url, proxy_port, proxy_type).await {
         Ok(delay) => delay,
         Err(e) => {
             logging!(error, Type::Cmd, "{}", e);

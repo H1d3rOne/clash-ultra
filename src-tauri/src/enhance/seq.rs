@@ -425,4 +425,41 @@ rules:
             ]
         );
     }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    #[allow(clippy::expect_used)]
+    fn test_edit_existing_group_via_delete_and_append() {
+        // 编辑已有代理组的保存机制：把原名加入 delete，把新定义加入 append。
+        // 验证最终该组只出现一次，且节点列表为新版本。
+        let config_str = r#"
+proxies:
+- {name: A, type: ss, server: 1.1.1.1, port: 443, cipher: aes-128-gcm, password: x}
+- {name: B, type: ss, server: 2.2.2.2, port: 443, cipher: aes-128-gcm, password: x}
+proxy-groups:
+- name: 自选
+  type: select
+  proxies: [A]
+"#;
+        let mut config: Mapping = serde_yaml_ng::from_str(config_str).expect("valid yaml");
+
+        let edited: Value = serde_yaml_ng::from_str("name: 自选\ntype: select\nproxies: [A, B]\n").expect("valid yaml");
+        let seq = SeqMap {
+            prepend: Sequence::new(),
+            append: Sequence::from_iter([edited]),
+            delete: vec!["自选".to_string()],
+        };
+        config = use_seq(seq, config, "proxy-groups");
+
+        let groups = config["proxy-groups"].as_sequence().unwrap();
+        let matches = groups
+            .iter()
+            .filter_map(Value::as_mapping)
+            .filter(|g| g.get("name").and_then(Value::as_str) == Some("自选"))
+            .collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1, "编辑后同名组只应存在一个");
+        let proxies = matches[0]["proxies"].as_sequence().unwrap();
+        let names = proxies.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+        assert_eq!(names, ["A", "B"]);
+    }
 }

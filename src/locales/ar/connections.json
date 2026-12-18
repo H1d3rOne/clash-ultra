@@ -14,7 +14,10 @@
       "source": "المصدر",
       "destination": "عنوان IP الوجهة",
       "destinationPort": "ميناء الوجهة",
-      "type": "النوع"
+      "type": "النوع",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "الأعمدة",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

@@ -14,6 +14,11 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import {
+  resolveConnectionProxySource,
+  type ProxySourceVerge,
+} from '@/utils/connection-proxy-source'
+
+import {
   ConnectionColumnManager,
   type ConnectionColumnOption,
 } from './connection-column-manager'
@@ -21,11 +26,13 @@ import { RelativeTime } from './connection-relative-time'
 import {
   formatConnectionChains,
   formatConnectionTraffic,
-  getConnectionDestination,
+  getConnectionDestinationIP,
+  getConnectionDestinationPort,
   getConnectionHost,
   getConnectionProcess,
   getConnectionRule,
-  getConnectionSource,
+  getConnectionSourceIP,
+  getConnectionSourcePort,
   getConnectionStartTime,
   getConnectionTypeLabel,
 } from './connection-row-view'
@@ -55,8 +62,12 @@ type ColumnField =
   | 'process'
   | 'time'
   | 'source'
+  | 'sourcePort'
   | 'remoteDestination'
+  | 'destinationPort'
   | 'type'
+  | 'proxy'
+  | 'proxyPort'
 
 type ColumnSizingState = Record<string, number>
 type VisibilityState = Record<string, boolean>
@@ -85,10 +96,15 @@ interface TableRowSnapshot {
   host: string
   process: string
   source: string
+  sourcePort: string
   destination: string
+  destinationPort: string
   chainsText: string
   ruleText: string
   typeLabel: string
+  proxy: string
+  proxyPort: string
+  proxySourceVerge?: ProxySourceVerge
   startTime: number
   uploadText: string
   downloadText: string
@@ -131,13 +147,28 @@ const sameTrafficConnection = (
 
 const createTableRowSnapshot = (
   row: IConnectionsItem,
-  previous?: TableRowSnapshot,
+  previous: TableRowSnapshot | undefined,
+  proxySourceVerge: ProxySourceVerge | undefined,
+  proxyLabels: { global: string; tun: string },
 ) => {
   const previousRow = previous?.row
   const sameStatic = previousRow && sameStaticConnection(previousRow, row)
   const sameTraffic = previousRow && sameTrafficConnection(previousRow, row)
 
-  if (sameStatic && sameTraffic && previous) return previous
+  // 代理来源依赖外部配置（端口代理列表/模式），配置变化时需重算。
+  if (
+    sameStatic &&
+    sameTraffic &&
+    previous &&
+    previous.proxySourceVerge === proxySourceVerge
+  )
+    return previous
+
+  const proxySource = resolveConnectionProxySource(
+    row.metadata,
+    proxySourceVerge,
+    proxyLabels,
+  )
 
   const upload = row.upload ?? 0
   const download = row.download ?? 0
@@ -149,11 +180,20 @@ const createTableRowSnapshot = (
     host: sameStatic && previous ? previous.host : getConnectionHost(row),
     process:
       sameStatic && previous ? previous.process : getConnectionProcess(row),
-    source: sameStatic && previous ? previous.source : getConnectionSource(row),
+    source:
+      sameStatic && previous ? previous.source : getConnectionSourceIP(row),
+    sourcePort:
+      sameStatic && previous
+        ? previous.sourcePort
+        : getConnectionSourcePort(row),
     destination:
       sameStatic && previous
         ? previous.destination
-        : getConnectionDestination(row),
+        : getConnectionDestinationIP(row),
+    destinationPort:
+      sameStatic && previous
+        ? previous.destinationPort
+        : getConnectionDestinationPort(row),
     chainsText:
       sameStatic && previous
         ? previous.chainsText
@@ -162,6 +202,9 @@ const createTableRowSnapshot = (
       sameStatic && previous ? previous.ruleText : getConnectionRule(row),
     typeLabel:
       sameStatic && previous ? previous.typeLabel : getConnectionTypeLabel(row),
+    proxy: proxySource.proxy,
+    proxyPort: proxySource.proxyPort,
+    proxySourceVerge,
     startTime:
       sameStatic && previous ? previous.startTime : getConnectionStartTime(row),
     uploadText:
@@ -208,10 +251,18 @@ const getConnectionCellValue = (
       return snapshot.startTime
     case 'source':
       return snapshot.source
+    case 'sourcePort':
+      return snapshot.sourcePort
     case 'remoteDestination':
       return snapshot.destination
+    case 'destinationPort':
+      return snapshot.destinationPort
     case 'type':
       return snapshot.typeLabel
+    case 'proxy':
+      return snapshot.proxy
+    case 'proxyPort':
+      return snapshot.proxyPort
     default:
       return ''
   }
@@ -339,6 +390,7 @@ interface Props {
   ) => void
   columnManagerOpen: boolean
   onCloseColumnManager: () => void
+  proxySourceVerge?: ProxySourceVerge
 }
 
 export const ConnectionTable = (props: Props) => {
@@ -348,6 +400,7 @@ export const ConnectionTable = (props: Props) => {
     onContextMenu,
     columnManagerOpen,
     onCloseColumnManager,
+    proxySourceVerge,
   } = props
   const onShowDetailRef = useRef(rawOnShowDetail)
   onShowDetailRef.current = rawOnShowDetail
@@ -381,7 +434,7 @@ export const ConnectionTable = (props: Props) => {
     )
 
   const [columnOrder, setColumnOrder] = useLocalStorage<string[]>(
-    'connection-table-order',
+    'connection-table-order-v2',
     [],
     {
       serializer: JSON.stringify,
@@ -390,7 +443,7 @@ export const ConnectionTable = (props: Props) => {
           const parsed = JSON.parse(value)
           if (Array.isArray(parsed)) return parsed
         } catch (err) {
-          console.warn('Failed to parse connection-table-order', err)
+          console.warn('Failed to parse connection-table-order-v2', err)
         }
         return []
       },
@@ -406,12 +459,71 @@ export const ConnectionTable = (props: Props) => {
         minWidth: 140,
       },
       {
-        field: 'download',
-        headerName: t('shared.labels.downloaded'),
-        width: 76,
-        minWidth: 60,
+        field: 'proxy',
+        headerName: t('connections.components.fields.proxy'),
+        width: 140,
+        minWidth: 100,
+      },
+      {
+        field: 'proxyPort',
+        headerName: t('connections.components.fields.proxyPort'),
+        width: 100,
+        minWidth: 80,
+      },
+      {
+        field: 'rule',
+        headerName: t('connections.components.fields.rule'),
+        width: 220,
+        minWidth: 160,
+      },
+      {
+        field: 'chains',
+        headerName: t('connections.components.fields.chains'),
+        width: 280,
+        minWidth: 160,
+      },
+      {
+        field: 'process',
+        headerName: t('connections.components.fields.process'),
+        width: 180,
+        minWidth: 140,
+      },
+      {
+        field: 'source',
+        headerName: t('connections.components.fields.source'),
+        width: 160,
+        minWidth: 120,
+      },
+      {
+        field: 'sourcePort',
+        headerName: t('connections.components.fields.sourcePort'),
+        width: 100,
+        minWidth: 80,
+      },
+      {
+        field: 'remoteDestination',
+        headerName: t('connections.components.fields.destination'),
+        width: 160,
+        minWidth: 120,
+      },
+      {
+        field: 'destinationPort',
+        headerName: t('connections.components.fields.destinationPort'),
+        width: 100,
+        minWidth: 80,
+      },
+      {
+        field: 'type',
+        headerName: t('connections.components.fields.type'),
+        width: 120,
+        minWidth: 80,
+      },
+      {
+        field: 'time',
+        headerName: t('connections.components.fields.time'),
+        width: 100,
+        minWidth: 80,
         align: 'right',
-        cell: (_, snapshot) => snapshot.downloadText,
       },
       {
         field: 'upload',
@@ -422,12 +534,12 @@ export const ConnectionTable = (props: Props) => {
         cell: (_, snapshot) => snapshot.uploadText,
       },
       {
-        field: 'dlSpeed',
-        headerName: t('connections.components.fields.dlSpeed'),
+        field: 'download',
+        headerName: t('shared.labels.downloaded'),
         width: 76,
         minWidth: 60,
         align: 'right',
-        cell: (_, snapshot) => snapshot.downloadSpeedText,
+        cell: (_, snapshot) => snapshot.downloadText,
       },
       {
         field: 'ulSpeed',
@@ -438,47 +550,12 @@ export const ConnectionTable = (props: Props) => {
         cell: (_, snapshot) => snapshot.uploadSpeedText,
       },
       {
-        field: 'chains',
-        headerName: t('connections.components.fields.chains'),
-        width: 280,
-        minWidth: 160,
-      },
-      {
-        field: 'rule',
-        headerName: t('connections.components.fields.rule'),
-        width: 220,
-        minWidth: 160,
-      },
-      {
-        field: 'process',
-        headerName: t('connections.components.fields.process'),
-        width: 180,
-        minWidth: 140,
-      },
-      {
-        field: 'time',
-        headerName: t('connections.components.fields.time'),
-        width: 100,
-        minWidth: 80,
+        field: 'dlSpeed',
+        headerName: t('connections.components.fields.dlSpeed'),
+        width: 76,
+        minWidth: 60,
         align: 'right',
-      },
-      {
-        field: 'source',
-        headerName: t('connections.components.fields.source'),
-        width: 160,
-        minWidth: 120,
-      },
-      {
-        field: 'remoteDestination',
-        headerName: t('connections.components.fields.destination'),
-        width: 160,
-        minWidth: 120,
-      },
-      {
-        field: 'type',
-        headerName: t('connections.components.fields.type'),
-        width: 120,
-        minWidth: 80,
+        cell: (_, snapshot) => snapshot.downloadSpeedText,
       },
     ]
   }, [t])
@@ -526,16 +603,29 @@ export const ConnectionTable = (props: Props) => {
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const rowSnapshotCacheRef = useRef(new Map<string, TableRowSnapshot>())
-  const getRowSnapshot = useCallback((row: IConnectionsItem) => {
-    const cache = rowSnapshotCacheRef.current
-    const snapshot = createTableRowSnapshot(row, cache.get(row.id))
-    cache.set(row.id, snapshot)
-    if (cache.size > MAX_ROW_SNAPSHOT_CACHE_SIZE) {
-      const oldestKey = cache.keys().next().value
-      if (oldestKey && oldestKey !== row.id) cache.delete(oldestKey)
-    }
-    return snapshot
-  }, [])
+  const globalProxyLabel = t('connections.components.proxySource.global')
+  const tunProxyLabel = t('connections.components.proxySource.tun')
+  const getRowSnapshot = useCallback(
+    (row: IConnectionsItem) => {
+      const cache = rowSnapshotCacheRef.current
+      const snapshot = createTableRowSnapshot(
+        row,
+        cache.get(row.id),
+        proxySourceVerge,
+        {
+          global: globalProxyLabel,
+          tun: tunProxyLabel,
+        },
+      )
+      cache.set(row.id, snapshot)
+      if (cache.size > MAX_ROW_SNAPSHOT_CACHE_SIZE) {
+        const oldestKey = cache.keys().next().value
+        if (oldestKey && oldestKey !== row.id) cache.delete(oldestKey)
+      }
+      return snapshot
+    },
+    [proxySourceVerge, globalProxyLabel, tunProxyLabel],
+  )
   const updateViewport = useCallback((element: HTMLDivElement) => {
     setViewport((current) => {
       const next = {

@@ -14,7 +14,10 @@
       "source": "منبع",
       "destination": "آدرس IP مقصد",
       "destinationPort": "بندر هدف",
-      "type": "نوع"
+      "type": "نوع",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "ستون‌ها",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

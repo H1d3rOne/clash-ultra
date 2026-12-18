@@ -230,6 +230,27 @@ class DelayManager {
     return update
   }
 
+  /// 取某个节点在任意组里最近一次有效测速结果（供代理组编辑抽屉显示"上一波延迟"）。
+  getLatestDelayByName(name: string): number | undefined {
+    const target = name.trim()
+    if (!target) return undefined
+    let best: number | undefined
+    let bestAt = 0
+    const now = Date.now()
+    for (const [key, entry] of this.cache) {
+      const cachedName = key.slice(key.indexOf('::') + 2)
+      if (cachedName !== target && !cachedName.endsWith(` - ${target}`))
+        continue
+      if (now - entry.updatedAt > CACHE_TTL) continue
+      if (entry.delay <= 0 || entry.delay >= 1e6) continue
+      if (entry.updatedAt > bestAt) {
+        bestAt = entry.updatedAt
+        best = entry.delay
+      }
+    }
+    return best
+  }
+
   getDelayUpdate(name: string, group: string) {
     const key = hashKey(name, group)
     const entry = this.cache.get(key)

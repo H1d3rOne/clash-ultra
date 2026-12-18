@@ -77,6 +77,24 @@ export const getConnectionSource = (connection: IConnectionsItem) => {
   return `${metadata.sourceIP}:${metadata.sourcePort}`
 }
 
+/// 源地址（不含端口）
+export const getConnectionSourceIP = (connection: IConnectionsItem) =>
+  connection.metadata.sourceIP ?? ''
+
+/// 源端口
+export const getConnectionSourcePort = (connection: IConnectionsItem) =>
+  connection.metadata.sourcePort ?? ''
+
+/// 目的地址（不含端口）
+export const getConnectionDestinationIP = (connection: IConnectionsItem) => {
+  const { metadata } = connection
+  return metadata.destinationIP || metadata.remoteDestination || ''
+}
+
+/// 目的端口
+export const getConnectionDestinationPort = (connection: IConnectionsItem) =>
+  connection.metadata.destinationPort ?? ''
+
 export const getConnectionTypeLabel = (connection: IConnectionsItem) => {
   const { metadata } = connection
   return `${metadata.type}(${metadata.network})`

@@ -421,8 +421,12 @@ export async function cmdGetProxyDelay(
   }
 }
 
-export async function cmdTestDelay(url: string) {
-  return invoke<number>('test_delay', { url })
+export async function cmdTestDelay(
+  url: string,
+  proxyPort?: number,
+  proxyType?: string,
+) {
+  return invoke<number>('test_delay', { url, proxyPort, proxyType })
 }
 
 export interface ProxySpeedTestResult {

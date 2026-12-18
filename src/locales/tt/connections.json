@@ -14,7 +14,10 @@
       "source": "Чыганак адресы",
       "destination": "Максат IP-адресы",
       "destinationPort": "Барасы порты",
-      "type": "Төр"
+      "type": "Төр",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "Default",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Баганалар",
       "dragHandle": "Drag handle"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

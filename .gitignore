@@ -21,3 +21,9 @@ CLAUDE.md
 .claude
 AGENTS.md
 *.bak
+
+# WorkBuddy local working data
+.workbuddy/
+
+# WorkBuddy local working data
+.workbuddy/

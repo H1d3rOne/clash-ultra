@@ -5,6 +5,8 @@ import { useCallback, useImperativeHandle, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { closeConnection } from 'tauri-plugin-mihomo-api'
 
+import { useVerge } from '@/hooks/use-app-config'
+import { resolveConnectionProxySource } from '@/utils/connection-proxy-source'
 import parseTraffic from '@/utils/parse-traffic'
 
 export interface ConnectionDetailRef {
@@ -69,8 +71,17 @@ interface InnerProps {
 
 const InnerConnectionDetail = ({ data, closed, onClose }: InnerProps) => {
   const { t } = useTranslation()
+  const { verge } = useVerge()
   const { metadata, rulePayload } = data
   const theme = useTheme()
+  const proxySource = resolveConnectionProxySource(
+    metadata,
+    verge ?? undefined,
+    {
+      global: t('connections.components.proxySource.global'),
+      tun: t('connections.components.proxySource.tun'),
+    },
+  )
   const chains = [...data.chains].reverse().join(' / ')
   const rule = rulePayload ? `${data.rule}(${rulePayload})` : data.rule
   const host = metadata.host
@@ -87,37 +98,29 @@ const InnerConnectionDetail = ({ data, closed, onClose }: InnerProps) => {
   const information = [
     { label: t('connections.components.fields.host'), value: host },
     {
-      label: t('shared.labels.downloaded'),
-      value: parseTraffic(data.download).join(' '),
+      label: t('connections.components.fields.proxy'),
+      value: proxySource.proxy || '-',
     },
     {
-      label: t('shared.labels.uploaded'),
-      value: parseTraffic(data.upload).join(' '),
+      label: t('connections.components.fields.proxyPort'),
+      value: proxySource.proxyPort || '-',
     },
-    {
-      label: t('connections.components.fields.dlSpeed'),
-      value: parseTraffic(data.curDownload ?? -1).join(' ') + '/s',
-    },
-    {
-      label: t('connections.components.fields.ulSpeed'),
-      value: parseTraffic(data.curUpload ?? -1).join(' ') + '/s',
-    },
+    { label: t('connections.components.fields.rule'), value: rule },
     {
       label: t('connections.components.fields.chains'),
       value: chains,
     },
-    { label: t('connections.components.fields.rule'), value: rule },
     {
       label: t('connections.components.fields.process'),
       value: processText,
     },
     {
-      label: t('connections.components.fields.time'),
-      value: dayjs(data.start).fromNow(),
+      label: t('connections.components.fields.source'),
+      value: metadata.sourceIP || '-',
     },
     {
-      label: t('connections.components.fields.source'),
-      value: `${metadata.sourceIP}:${metadata.sourcePort}`,
+      label: t('connections.components.fields.sourcePort'),
+      value: metadata.sourcePort || '-',
     },
     {
       label: t('connections.components.fields.destination'),
@@ -130,6 +133,26 @@ const InnerConnectionDetail = ({ data, closed, onClose }: InnerProps) => {
     {
       label: t('connections.components.fields.type'),
       value: `${metadata.type}(${metadata.network})`,
+    },
+    {
+      label: t('connections.components.fields.time'),
+      value: dayjs(data.start).fromNow(),
+    },
+    {
+      label: t('shared.labels.uploaded'),
+      value: parseTraffic(data.upload).join(' '),
+    },
+    {
+      label: t('shared.labels.downloaded'),
+      value: parseTraffic(data.download).join(' '),
+    },
+    {
+      label: t('connections.components.fields.ulSpeed'),
+      value: parseTraffic(data.curUpload ?? -1).join(' ') + '/s',
+    },
+    {
+      label: t('connections.components.fields.dlSpeed'),
+      value: parseTraffic(data.curDownload ?? -1).join(' ') + '/s',
     },
   ]
 

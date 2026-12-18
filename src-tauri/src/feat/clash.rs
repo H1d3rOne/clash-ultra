@@ -1,5 +1,5 @@
 use crate::{
-    config::Config,
+    config::{Config, incompatible_proxy_reason, quarantine_incompatible_proxies},
     core::{CoreManager, handle, tray},
     feat::clean_async,
     process::AsyncHandler,
@@ -242,7 +242,54 @@ pub async fn change_clash_mode(mut mode: String) {
 
 /// Test delay to a URL through proxy.
 /// HTTPS: measures TLS handshake time. HTTP: measures HEAD round-trip time.
-pub async fn test_delay(url: String) -> anyhow::Result<u32> {
+/// 对 SOCKS5 代理完成握手（无认证），返回已可用于转发目标流量的连接。
+/// 采用 socks5h 语义：域名由代理端解析，与端口代理正常使用一致。
+async fn socks5_connect(proxy_port: u16, host: &str, port: u16) -> anyhow::Result<tokio::net::TcpStream> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpStream;
+
+    let mut stream = TcpStream::connect(format!("127.0.0.1:{proxy_port}")).await?;
+    // greeting: VER=5 NMETHODS=1 METHODS=[NO AUTH]
+    stream.write_all(&[0x05, 0x01, 0x00]).await?;
+    let mut reply = [0u8; 2];
+    stream.read_exact(&mut reply).await?;
+    if reply[0] != 0x05 || reply[1] == 0xff {
+        anyhow::bail!("SOCKS5 代理不接受无认证连接");
+    }
+    // connect: VER=5 CMD=1 RSV=0 ATYP=3(域名) LEN DOMAIN PORT
+    let domain = host.as_bytes();
+    if domain.len() > 255 {
+        anyhow::bail!("域名过长，无法通过 SOCKS5 代理连接");
+    }
+    let mut request = Vec::with_capacity(4 + 1 + domain.len() + 2);
+    request.extend_from_slice(&[0x05, 0x01, 0x00, 0x03, domain.len() as u8]);
+    request.extend_from_slice(domain);
+    request.extend_from_slice(&port.to_be_bytes());
+    stream.write_all(&request).await?;
+
+    // reply: VER REP RSV ATYP ...
+    let mut head = [0u8; 4];
+    stream.read_exact(&mut head).await?;
+    if head[0] != 0x05 || head[1] != 0x00 {
+        anyhow::bail!("SOCKS5 代理连接目标失败 (reply={})", head[1]);
+    }
+    // 吃掉地址部分：IPv4=4 / 域名=1+len / IPv6=16，再吃 2 字节端口
+    let addr_len = match head[3] {
+        0x01 => 4,
+        0x03 => {
+            let mut len = [0u8; 1];
+            stream.read_exact(&mut len).await?;
+            len[0] as usize
+        }
+        0x04 => 16,
+        _ => anyhow::bail!("SOCKS5 代理返回未知地址类型"),
+    };
+    let mut tail = vec![0u8; addr_len + 2];
+    stream.read_exact(&mut tail).await?;
+    Ok(stream)
+}
+
+pub async fn test_delay(url: String, proxy_port: Option<u16>, proxy_type: Option<String>) -> anyhow::Result<u32> {
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -258,14 +305,22 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
     let port = parsed.port().unwrap_or(if is_https { 443 } else { 80 });
 
     let verge = Config::app_config().await.latest_arc();
-    let proxy_enabled = verge.enable_system_proxy.unwrap_or(false) || verge.enable_tun_mode.unwrap_or(false);
-    let proxy_port = if proxy_enabled {
-        Some(match verge.verge_mixed_port {
+    // 端口代理模式：前端显式给出当前端口代理的监听端口，测试流量走该 listener，
+    // 与普通应用使用该端口代理完全一致（由该端口绑定的订阅规则/节点处理）。
+    // 否则回退到系统代理 / TUN 的 mixed 端口；都未开启则直连。
+    let (proxy_port, is_socks) = if let Some(pp) = proxy_port.filter(|p| *p > 0) {
+        let socks = proxy_type
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("socks") || t.eq_ignore_ascii_case("socks5"));
+        (Some(pp), socks)
+    } else if verge.enable_system_proxy.unwrap_or(false) || verge.enable_tun_mode.unwrap_or(false) {
+        let pp = match verge.verge_mixed_port {
             Some(p) => p,
             None => Config::clash().await.data_arc().get_mixed_port(),
-        })
+        };
+        (Some(pp), false)
     } else {
-        None
+        (None, false)
     };
 
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -274,6 +329,7 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
 
         if is_https {
             let stream = match proxy_port {
+                Some(pp) if is_socks => socks5_connect(pp, &host, port).await?,
                 Some(pp) => {
                     let mut s = TcpStream::connect(format!("127.0.0.1:{pp}")).await?;
                     s.write_all(format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n").as_bytes())
@@ -292,17 +348,27 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
                 .to_owned();
             connector.connect(server_name, stream).await?;
         } else {
-            let (mut stream, req) = match proxy_port {
-                Some(pp) => (
-                    TcpStream::connect(format!("127.0.0.1:{pp}")).await?,
-                    format!("HEAD {url} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"),
-                ),
-                None => (
-                    TcpStream::connect(format!("{host}:{port}")).await?,
-                    format!("HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"),
-                ),
+            let stream = match proxy_port {
+                Some(pp) if is_socks => {
+                    let mut s = socks5_connect(pp, &host, port).await?;
+                    s.write_all(format!("HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
+                        .await?;
+                    s
+                }
+                Some(pp) => {
+                    let mut s = TcpStream::connect(format!("127.0.0.1:{pp}")).await?;
+                    s.write_all(format!("HEAD {url} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
+                        .await?;
+                    s
+                }
+                None => {
+                    let mut s = TcpStream::connect(format!("{host}:{port}")).await?;
+                    s.write_all(format!("HEAD / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").as_bytes())
+                        .await?;
+                    s
+                }
             };
-            stream.write_all(req.as_bytes()).await?;
+            let mut stream = stream;
             let _ = stream.read(&mut buf).await?;
         }
 
@@ -669,6 +735,21 @@ async fn add_test_listeners(
         None => None,
     };
 
+    // 被测节点名可能带运行时视图前缀，无论是否传了 profileUid 都需要去前缀，
+    // 否则用带前缀名去订阅文件查裸名节点会找不到。
+    let proxy_names: Vec<String> = listeners_to_add.iter().map(|item| item.proxy_name.clone()).collect();
+    let owner_bare_names: HashMap<String, String> = build_proxy_bare_names(&proxy_names).await;
+    // 无 profileUid 时按节点名反查所属订阅（含增强层），让任意订阅的节点都能临时注入测速。
+    let owner_mappings: HashMap<String, Mapping> = if profile_mapping.is_none() {
+        let resolved = resolve_owner_mappings_for_proxies(&proxy_names).await;
+        resolved
+            .into_iter()
+            .map(|(name, (_uid, mapping, _bare))| (name, mapping))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+
     {
         let runtime = Config::runtime().await;
         runtime.edit_draft(|draft| -> anyhow::Result<()> {
@@ -687,10 +768,55 @@ async fn add_test_listeners(
             retain_temp_test_items(config);
 
             for item in listeners_to_add {
-                let profile_target = profile_items.as_ref().and_then(|items| {
-                    add_profile_test_target(config, items, &item.proxy_name, &mut temp_name_map, &mut HashSet::new())
+                // 优先用该节点反查到的订阅 mapping，否则用整体 profile_mapping。
+                let node_items = owner_mappings.get(&item.proxy_name).map(ProfileTestItems::from_mapping);
+                let items_for_node = node_items.as_ref().or(profile_items.as_ref());
+                // 反查到的裸名（去掉"{订阅名} - "前缀），订阅文件里节点用裸名存储。
+                let lookup_name = owner_bare_names
+                    .get(&item.proxy_name)
+                    .map(String::as_str)
+                    .unwrap_or(item.proxy_name.as_str());
+                let found_in_profile = items_for_node.is_some_and(|items| {
+                    items.proxies.contains_key(lookup_name) || items.groups.contains_key(lookup_name)
                 });
-                let target_name = profile_target.unwrap_or_else(|| item.proxy_name.clone());
+                if !found_in_profile && !runtime_proxy_names.contains(item.proxy_name.as_str()) {
+                    logging!(
+                        warn,
+                        Type::Core,
+                        "Delay test 节点解析失败: 原名={}, 去前缀后={}, 订阅里未找到",
+                        item.proxy_name,
+                        lookup_name
+                    );
+                }
+                // 被测节点自身不兼容时单独报错，不影响同批其他节点
+                let self_reason = items_for_node
+                    .and_then(|items| items.proxies.get(lookup_name))
+                    .and_then(incompatible_proxy_reason)
+                    .or_else(|| {
+                        config_proxy_mapping(config, lookup_name).and_then(|proxy| incompatible_proxy_reason(&proxy))
+                    });
+                if let Some(reason) = self_reason {
+                    results.push(ProxySpeedTestBatchItem {
+                        proxy_name: item.proxy_name.clone(),
+                        result: None,
+                        error: Some(format!("{reason}，无法测速").into()),
+                    });
+                    continue;
+                }
+
+                // 节点已在内核运行时配置中时，直接用原名测速（走内核原生 delay API，
+                // 已被验证可靠）。只有运行时不存在的静态/非激活订阅节点才需要临时注入，
+                // 避免无谓的配置重载打断正在进行的健康检查与其他连接。
+                let already_in_runtime = runtime_proxy_names.contains(item.proxy_name.as_str());
+                let target_name = if already_in_runtime {
+                    item.proxy_name.clone()
+                } else {
+                    items_for_node
+                        .and_then(|items| {
+                            add_profile_test_target(config, items, lookup_name, &mut temp_name_map, &mut HashSet::new())
+                        })
+                        .unwrap_or_else(|| item.proxy_name.clone())
+                };
 
                 let exists_in_config = runtime_proxy_exists(config, &target_name);
                 let exists_in_runtime = runtime_proxy_names.contains(target_name.as_str());
@@ -720,6 +846,10 @@ async fn add_test_listeners(
                 active.target_name = target_name;
                 active_listeners.push(active);
             }
+
+            // 所有被测节点注入完成后，统一隔离配置里仍存在的不兼容节点
+            // （含被测节点依赖引入的坏节点），避免整批测速在配置校验阶段失败。
+            quarantine_incompatible_proxies(config);
             Ok(())
         })?;
     }
@@ -743,17 +873,143 @@ async fn get_runtime_proxy_names() -> HashSet<String> {
 }
 
 async fn read_profile_mapping_by_uid(uid: &str) -> anyhow::Result<Mapping> {
-    let file = {
-        let profiles = Config::profiles().await;
-        let profiles_arc = profiles.latest_arc();
-        let uid: String = uid.into();
-        let item = profiles_arc.get_item(&uid)?;
-        item.file
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("profile file is empty: {uid}"))?
+    // 必须合并增强层：很多订阅的节点并不在主文件里，而是通过「导入节点」写入
+    // option.proxies / option.groups 的增强层文件（如本例 linuxdo）。只读主文件会
+    // 导致临时注入时找不到节点，测速报「未找到可测速节点」。
+    let app = Config::app_config().await.latest_arc();
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let uid_str: String = uid.into();
+    let item = profiles_arc.get_item(&uid_str)?;
+    crate::config::load_subscription_mapping(&app, &profiles_arc, item).await
+}
+
+/// 计算「被测节点名 -> 裸名」映射：去掉运行时视图加的订阅/端口前缀
+/// （"{订阅名} - " / "{订阅名}({端口名}) - "）。订阅文件里存的是裸名，
+/// 带前缀时直接用原名查会找不到节点。
+async fn build_proxy_bare_names(proxy_names: &[String]) -> HashMap<String, String> {
+    let mut result = HashMap::new();
+    let app = Config::app_config().await.latest_arc();
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+
+    let mut prefixes: Vec<String> = Vec::new();
+    if let Some(items) = profiles_arc.get_items() {
+        for item in items {
+            if let Some(name) = item.name.as_ref() {
+                prefixes.push(format!("{name} - ").into());
+            }
+        }
+    }
+    for pp in app.port_proxies.as_ref().map(|v| v.as_slice()).unwrap_or_default() {
+        if pp.enabled == Some(false) {
+            continue;
+        }
+        if let (Some(sub), Some(port_name)) = (pp.subscription_name.as_ref(), pp.name.as_ref()) {
+            prefixes.push(format!("{sub}({port_name}) - ").into());
+        }
+        if let Some(sub) = pp.subscription_name.as_ref() {
+            prefixes.push(format!("{sub} - ").into());
+        }
+    }
+
+    for name in proxy_names {
+        let mut bare = name.clone();
+        for prefix in &prefixes {
+            if let Some(stripped) = bare.strip_prefix(prefix.as_str()) {
+                if !stripped.is_empty() {
+                    bare = stripped.to_owned().into();
+                    break;
+                }
+            }
+        }
+        result.insert(name.clone(), bare);
+    }
+    result
+}
+
+/// 无 profileUid 时，按被测节点名反查其所属订阅，并加载该订阅（含增强层）的 mapping。
+/// 返回「节点名 -> (订阅uid, mapping)」，供临时注入使用。
+async fn resolve_owner_mappings_for_proxies(proxy_names: &[String]) -> HashMap<String, (String, Mapping, String)> {
+    let mut result = HashMap::new();
+    if proxy_names.is_empty() {
+        return result;
+    }
+
+    let app = Config::app_config().await.latest_arc();
+    let profiles = Config::profiles().await;
+    let profiles_arc = profiles.latest_arc();
+    let Some(items) = profiles_arc.get_items() else {
+        return result;
     };
-    let path = utils::dirs::app_profiles_dir()?.join(file.as_str());
-    utils::help::read_mapping(&path).await
+    // 被测节点名可能带运行时视图前缀（"{订阅名} - {原名}" 或
+    // "{订阅名}({端口名}) - {原名}"），而订阅文件里存的是不带前缀的原名。
+    // 因此对每个被测名同时保留原名与去前缀后的裸名，避免带前缀时反查不到。
+    let mut prefixes: Vec<String> = Vec::new();
+    for item in items {
+        if let Some(name) = item.name.as_ref() {
+            prefixes.push(format!("{name} - ").into());
+        }
+    }
+    for pp in app.port_proxies.as_ref().map(|v| v.as_slice()).unwrap_or_default() {
+        if pp.enabled == Some(false) {
+            continue;
+        }
+        if let (Some(sub), Some(port_name)) = (pp.subscription_name.as_ref(), pp.name.as_ref()) {
+            prefixes.push(format!("{sub}({port_name}) - ").into());
+        }
+        if let Some(sub) = pp.subscription_name.as_ref() {
+            prefixes.push(format!("{sub} - ").into());
+        }
+    }
+    // wanted: 带前缀原名 -> 一组候选裸名（含自身）
+    let wanted: HashMap<&str, Vec<String>> = proxy_names
+        .iter()
+        .map(|name| {
+            let mut candidates: Vec<String> = vec![name.clone().into()];
+            for prefix in &prefixes {
+                if let Some(bare) = name.strip_prefix(prefix.as_str()) {
+                    if !bare.is_empty() && !candidates.contains(&bare.to_owned().into()) {
+                        candidates.push(bare.to_owned().into());
+                    }
+                }
+            }
+            (name.as_str(), candidates)
+        })
+        .collect();
+
+    // 逐个订阅加载（含增强层），收集目标节点。节点可能在主文件，也可能在增强层。
+    for item in items {
+        let Some(uid) = item.uid.clone() else {
+            continue;
+        };
+        let mapping = match crate::config::load_subscription_mapping(&app, &profiles_arc, item).await {
+            Ok(mapping) => mapping,
+            Err(_) => continue,
+        };
+        let names = collect_named_mappings(&mapping, "proxies");
+        let mut matched_any = false;
+        for (wanted_name, candidates) in &wanted {
+            let hit = candidates
+                .iter()
+                .find(|candidate| names.contains_key(candidate.as_str()));
+            if let Some(bare) = hit {
+                result.insert((*wanted_name).into(), (uid.clone(), mapping.clone(), bare.clone()));
+                matched_any = true;
+            }
+        }
+        // 组名也一并纳入：被测对象可能是策略组（如「linuxdo」），需要其所属订阅来解析组成员。
+        if !matched_any {
+            let groups = collect_named_mappings(&mapping, "proxy-groups");
+            for (wanted_name, candidates) in &wanted {
+                if let Some(bare) = candidates.iter().find(|c| groups.contains_key(c.as_str())) {
+                    result.insert((*wanted_name).into(), (uid.clone(), mapping.clone(), bare.clone()));
+                }
+            }
+        }
+    }
+
+    result
 }
 
 #[derive(Debug, Clone)]
@@ -784,6 +1040,17 @@ fn collect_named_mappings(source: &Mapping, key: &str) -> HashMap<String, Mappin
             Some((String::from(name), mapping))
         })
         .collect()
+}
+
+/// 在临时测试配置中按名字查找节点定义，用于判断被测节点自身是否兼容。
+fn config_proxy_mapping(config: &Mapping, name: &str) -> Option<Mapping> {
+    config
+        .get("proxies")
+        .and_then(Value::as_sequence)?
+        .iter()
+        .filter_map(Value::as_mapping)
+        .find(|proxy| proxy.get("name").and_then(Value::as_str) == Some(name))
+        .cloned()
 }
 
 fn add_profile_test_target(
@@ -1101,4 +1368,75 @@ async fn run_proxy_speed_download_with_fallback(
     }
 
     bail!("all speed test urls failed: {}", errors.join(" | "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn socks5_connect_handshake_and_connect_request() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            // 读取 greeting: 05 01 00
+            let mut greeting = [0u8; 3];
+            socket.read_exact(&mut greeting).await.unwrap();
+            assert_eq!(greeting, [0x05, 0x01, 0x00]);
+            // 回复方法选择: 05 00
+            socket.write_all(&[0x05, 0x00]).await.unwrap();
+
+            // 读取 connect 请求头: 05 01 00 03 + 域名长度
+            let mut head = [0u8; 5];
+            socket.read_exact(&mut head).await.unwrap();
+            assert_eq!(head[..4], [0x05, 0x01, 0x00, 0x03]);
+            let domain_len = head[4] as usize;
+            let mut domain = vec![0u8; domain_len];
+            socket.read_exact(&mut domain).await.unwrap();
+            assert_eq!(&domain, b"example.com");
+            let mut target_port = [0u8; 2];
+            socket.read_exact(&mut target_port).await.unwrap();
+            assert_eq!(u16::from_be_bytes(target_port), 443);
+
+            // 回复成功: VER REP RSV ATYP + IPv4 0.0.0.0 + port
+            socket
+                .write_all(&[0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+                .await
+                .unwrap();
+        });
+
+        let stream = socks5_connect(port, "example.com", 443).await.unwrap();
+        drop(stream);
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn tested_node_incompatibility_is_reported_per_node() {
+        let config: Mapping = serde_yaml_ng::from_str(
+            r"
+proxies:
+  - {name: Good, type: ss, server: 1.2.3.4, port: 443, cipher: aes-128-gcm, password: x}
+  - {name: OpenVPN, type: openvpn, server: 1.2.3.4, port: 443}
+  - {name: BadWG, type: wireguard, server: example.com, port: 443, private-key: k, public-key: p}
+  - {name: GoodWG, type: wireguard, server: example.com, port: 443, ip: 10.0.0.2/32, private-key: k, public-key: p}
+",
+        )
+        .unwrap();
+
+        // 按名字取节点定义并判断不兼容原因：不支持协议 / 缺地址被识别，正常节点放行
+        let openvpn = config_proxy_mapping(&config, "OpenVPN").unwrap();
+        assert!(incompatible_proxy_reason(&openvpn).is_some());
+        let bad_wg = config_proxy_mapping(&config, "BadWG").unwrap();
+        assert!(incompatible_proxy_reason(&bad_wg).is_some());
+        let good = config_proxy_mapping(&config, "Good").unwrap();
+        assert!(incompatible_proxy_reason(&good).is_none());
+        let good_wg = config_proxy_mapping(&config, "GoodWG").unwrap();
+        assert!(incompatible_proxy_reason(&good_wg).is_none());
+        assert!(config_proxy_mapping(&config, "NotExist").is_none());
+    }
 }

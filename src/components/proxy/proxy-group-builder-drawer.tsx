@@ -53,6 +53,7 @@ import yaml from 'js-yaml'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { readProfileFile, saveProfileFile } from '@/services/cmds'
+import delayManager from '@/services/delay'
 import { showNotice } from '@/services/notice-service'
 import { parseClipboardBareNodes } from '@/utils/clipboard-bare-nodes'
 
@@ -62,6 +63,10 @@ interface ProxyGroupBuilderDrawerProps {
   proxiesUid?: string
   profileName?: string
   availableGroups: IProxyGroupItem[]
+  /** 节点名 -> 上一次测速延迟，用于展示（不写入配置） */
+  nodeDelayMap?: Map<string, number>
+  /** 编辑模式：在抽屉内下拉选择当前订阅的代理组，编辑其节点（增删改排序） */
+  editMode?: boolean
   onClose: () => void
   onSaved?: (groupName: string) => void | Promise<void>
 }
@@ -109,6 +114,53 @@ const GROUP_TYPE_OPTIONS: Array<{ value: ProxyGroupType; label: string }> = [
   { value: 'load-balance', label: '负载均衡 load-balance' },
   { value: 'relay', label: '链式 relay' },
 ]
+
+/// 编辑已有代理组时，只保留合法的 Mihomo 代理组配置字段。
+/// 运行时展示字段（now/all/history/fixed/xudp 等）写回增强层会导致配置校验失败。
+const GROUP_CONFIG_KEYS: Array<keyof IProxyGroupConfig> = [
+  'name',
+  'type',
+  'proxies',
+  'use',
+  'url',
+  'interval',
+  'lazy',
+  'timeout',
+  'max-failed-times',
+  'disable-udp',
+  'interface-name',
+  'routing-mark',
+  'include-all',
+  'include-all-proxies',
+  'include-all-providers',
+  'filter',
+  'exclude-filter',
+  'exclude-type',
+  'expected-status',
+  'hidden',
+  'icon',
+]
+
+/// 内核运行时组类型是首字母大写（Selector/URLTest/...），写入配置需转回小写配置类型。
+const normalizeGroupType = (type?: string): ProxyGroupType => {
+  const lower = (type ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]/g, '')
+  switch (lower) {
+    case 'urltest':
+      return 'url-test'
+    case 'loadbalance':
+      return 'load-balance'
+    case 'fallback':
+      return 'fallback'
+    case 'relay':
+      return 'relay'
+    case 'select':
+    default:
+      return 'select'
+  }
+}
 
 const normalizeDeleteSeq = (input?: unknown): string[] => {
   if (!Array.isArray(input)) return []
@@ -172,7 +224,23 @@ const createDefaultGroupName = (existingNames: Set<string>) => {
   return `${baseName} ${Date.now()}`
 }
 
-const extractAvailableNodes = (groups: IProxyGroupItem[]) => {
+/// 取节点延迟：优先用节点自带 history，否则从全局延迟表按名字查（静态视图节点没有 history）。
+const resolveNodeDelay = (
+  name: string,
+  own: number | undefined,
+  delayMap?: Map<string, number>,
+): number | undefined => {
+  if (typeof own === 'number' && own > 0) return own
+  const fromMap = delayMap?.get(name.trim())
+  if (typeof fromMap === 'number' && fromMap > 0) return fromMap
+  // 打开抽屉时实时读一次测速缓存，拿到"上一波测试"的最新延迟
+  return delayManager.getLatestDelayByName(name)
+}
+
+const extractAvailableNodes = (
+  groups: IProxyGroupItem[],
+  delayMap?: Map<string, number>,
+) => {
   const groupNameSet = new Set(
     groups.map((group) => group.name).filter(Boolean),
   )
@@ -195,7 +263,11 @@ const extractAvailableNodes = (groups: IProxyGroupItem[]) => {
         name,
         type: proxy.type,
         provider: proxy.provider,
-        delay: typeof lastDelay === 'number' ? lastDelay : undefined,
+        delay: resolveNodeDelay(
+          name,
+          typeof lastDelay === 'number' ? lastDelay : undefined,
+          delayMap,
+        ),
       })
     })
   })
@@ -203,13 +275,71 @@ const extractAvailableNodes = (groups: IProxyGroupItem[]) => {
   return Array.from(nodeMap.values())
 }
 
+/// 从已有代理组中提取可编辑的节点列表（保持原有顺序，过滤代理组内嵌的组/内建策略）。
+const extractGroupNodes = (
+  group: IProxyGroupItem,
+  delayMap?: Map<string, number>,
+): ProxyNodeOption[] => {
+  const result: ProxyNodeOption[] = []
+  const seen = new Set<string>()
+  ;(group.all ?? []).forEach((proxy) => {
+    const name = proxy?.name?.trim()
+    if (!name || seen.has(name)) return
+    if (BUILTIN_POLICY_SET.has(name)) return
+    if (proxy.type && GROUP_PROXY_TYPES.has(proxy.type)) return
+    seen.add(name)
+    const lastDelay = proxy.history?.length
+      ? proxy.history[proxy.history.length - 1]?.delay
+      : undefined
+    result.push({
+      name,
+      type: proxy.type,
+      provider: proxy.provider,
+      delay: resolveNodeDelay(
+        name,
+        typeof lastDelay === 'number' ? lastDelay : undefined,
+        delayMap,
+      ),
+    })
+  })
+  return result
+}
+
 const toSelectedId = (name: string) => `${SELECTED_PREFIX}${name}`
 const toAvailableId = (name: string) => `${AVAILABLE_PREFIX}${name}`
 
-const proxyToNodeOption = (proxy: IProxyConfig): ProxyNodeOption => ({
-  name: String(proxy.name ?? '').trim() || '剪贴板节点',
-  type: typeof proxy.type === 'string' ? proxy.type : undefined,
-})
+const proxyToNodeOption = (
+  proxy: IProxyConfig,
+  delayMap?: Map<string, number>,
+): ProxyNodeOption => {
+  const name = String(proxy.name ?? '').trim() || '剪贴板节点'
+  return {
+    name,
+    type: typeof proxy.type === 'string' ? proxy.type : undefined,
+    delay: resolveNodeDelay(name, undefined, delayMap),
+  }
+}
+
+/// 去掉运行时视图给节点名加的订阅前缀，保证写入组增强层的一定是订阅文件里的裸名。
+/// 运行时前缀形如 "{订阅名} - xxx" 或 "{订阅名}({端口名}) - xxx"。
+const stripRuntimePrefix = (name: string, profileName?: string): string => {
+  const trimmed = name.trim()
+  if (!profileName) return trimmed
+  // 精确前缀 "{订阅名} - "
+  const plainPrefix = `${profileName} - `
+  if (trimmed.startsWith(plainPrefix) && trimmed.length > plainPrefix.length) {
+    return trimmed.slice(plainPrefix.length)
+  }
+  // 端口代理前缀 "{订阅名}(任意) - "
+  const parenPrefix = `${profileName}(`
+  if (trimmed.startsWith(parenPrefix)) {
+    const sepIndex = trimmed.indexOf(') - ')
+    if (sepIndex > parenPrefix.length && trimmed.length > sepIndex + 4) {
+      return trimmed.slice(sepIndex + 4)
+    }
+  }
+  return trimmed
+}
 
 const readClipboardText = async () => {
   try {
@@ -425,11 +555,16 @@ const SelectedNodeItem = ({
         >
           {node.name}
         </Typography>
-        {node.type && (
-          <Typography variant="caption" color="text.secondary">
-            {node.type}
-          </Typography>
-        )}
+        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+          {node.type && (
+            <Typography variant="caption" color="text.secondary">
+              {node.type}
+            </Typography>
+          )}
+          {typeof node.delay === 'number' && node.delay >= 0 && (
+            <Chip size="small" label={`${node.delay}ms`} variant="outlined" />
+          )}
+        </Stack>
       </Box>
 
       <IconButton
@@ -519,13 +654,16 @@ export const ProxyGroupBuilderDrawer = ({
   proxiesUid,
   profileName,
   availableGroups,
+  nodeDelayMap,
+  editMode = false,
   onClose,
   onSaved,
 }: ProxyGroupBuilderDrawerProps) => {
   const theme = useTheme()
+  const isEditMode = editMode
   const availableNodes = useMemo(
-    () => extractAvailableNodes(availableGroups),
-    [availableGroups],
+    () => extractAvailableNodes(availableGroups, nodeDelayMap),
+    [availableGroups, nodeDelayMap],
   )
   const existingGroupNames = useMemo(
     () =>
@@ -545,6 +683,12 @@ export const ProxyGroupBuilderDrawer = ({
   const [clipboardImporting, setClipboardImporting] = useState(false)
   const [importedProxies, setImportedProxies] = useState<IProxyConfig[]>([])
   const [saving, setSaving] = useState(false)
+
+  // 编辑模式：下拉框当前选中的组（按名字从 availableGroups 派生）
+  const editingGroup = useMemo(
+    () => availableGroups.find((group) => group.name === groupName),
+    [availableGroups, groupName],
+  )
 
   const selectedNameSet = useMemo(
     () => new Set(selectedNodes.map((node) => node.name)),
@@ -572,6 +716,24 @@ export const ProxyGroupBuilderDrawer = ({
   useEffect(() => {
     if (!open) return
 
+    if (isEditMode) {
+      // 编辑模式：默认选中第一个代理组并载入其节点
+      const first = availableGroups.find((group) => Boolean(group.name))
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setGroupName(first?.name || '')
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setGroupType(normalizeGroupType(first?.type))
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setPosition('append')
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setKeyword('')
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setSelectedNodes(first ? extractGroupNodes(first, nodeDelayMap) : [])
+      // eslint-disable-next-line @eslint-react/set-state-in-effect
+      setImportedProxies([])
+      return
+    }
+
     // eslint-disable-next-line @eslint-react/set-state-in-effect
     setGroupName(createDefaultGroupName(existingGroupNames))
     // eslint-disable-next-line @eslint-react/set-state-in-effect
@@ -584,7 +746,20 @@ export const ProxyGroupBuilderDrawer = ({
     setSelectedNodes([])
     // eslint-disable-next-line @eslint-react/set-state-in-effect
     setImportedProxies([])
-  }, [existingGroupNames, open])
+  }, [availableGroups, existingGroupNames, isEditMode, nodeDelayMap, open])
+
+  // 编辑模式切换下拉框选中的代理组：载入该组类型与节点
+  const handleSelectEditingGroup = useCallback(
+    (name: string) => {
+      const group = availableGroups.find((item) => item.name === name)
+      setGroupName(name)
+      setGroupType(normalizeGroupType(group?.type))
+      setSelectedNodes(group ? extractGroupNodes(group, nodeDelayMap) : [])
+      setKeyword('')
+      setImportedProxies([])
+    },
+    [availableGroups, nodeDelayMap],
+  )
 
   const addNode = useCallback((node: ProxyNodeOption, beforeName?: string) => {
     setSelectedNodes((prev) => {
@@ -638,13 +813,18 @@ export const ProxyGroupBuilderDrawer = ({
         return
       }
 
-      const options = proxies.map(proxyToNodeOption)
+      const options = proxies.map((proxy) =>
+        proxyToNodeOption(proxy, nodeDelayMap),
+      )
       setSelectedNodes((prev) => [...prev, ...options])
       setImportedProxies((prev) => [
         ...prev,
         ...proxies.filter(
           (proxy) =>
-            !prev.some((item) => item.name === proxyToNodeOption(proxy).name),
+            !prev.some(
+              (item) =>
+                item.name === proxyToNodeOption(proxy, nodeDelayMap).name,
+            ),
         ),
       ])
       showNotice.success(
@@ -703,9 +883,21 @@ export const ProxyGroupBuilderDrawer = ({
 
       setSaving(true)
 
-      const selectedNameSet = new Set(selectedNodes.map((node) => node.name))
+      // 写入增强层的节点名必须是订阅文件里的裸名。从运行时视图选择的节点名
+      // 带 "{订阅名} - " / "{订阅名}({端口名}) - " 前缀，这里统一去掉，避免
+      // 组里存下带前缀的坏引用（会导致节点显示 Unknown、测速报 error）。
+      const normalizedNodes = selectedNodes.map((node) => ({
+        ...node,
+        name: stripRuntimePrefix(node.name, profileName),
+      }))
+      const selectedNameSet = new Set(normalizedNodes.map((node) => node.name))
       const proxiesToWrite = importedProxies.filter((proxy) =>
-        selectedNameSet.has(proxyToNodeOption(proxy).name),
+        selectedNameSet.has(
+          stripRuntimePrefix(
+            proxyToNodeOption(proxy, nodeDelayMap).name,
+            profileName,
+          ),
+        ),
       )
 
       if (proxiesToWrite.length > 0) {
@@ -717,9 +909,12 @@ export const ProxyGroupBuilderDrawer = ({
           ...proxiesSeq.prepend.map((proxy) => proxy.name).filter(Boolean),
           ...proxiesSeq.append.map((proxy) => proxy.name).filter(Boolean),
         ])
-        const proxiesToAppend = proxiesToWrite.filter(
-          (proxy) => !existingProxyNames.has(proxy.name),
-        )
+        const proxiesToAppend = proxiesToWrite
+          .map((proxy) => ({
+            ...proxy,
+            name: stripRuntimePrefix(String(proxy.name ?? ''), profileName),
+          }))
+          .filter((proxy) => !existingProxyNames.has(proxy.name))
         const nextProxiesContent = buildSeqYaml(
           proxiesSeq.prepend,
           [...proxiesSeq.append, ...proxiesToAppend],
@@ -733,31 +928,71 @@ export const ProxyGroupBuilderDrawer = ({
       }
 
       const seq = await readGroupsSeqConfig(groupsUid)
-      const allExistingNames = new Set([
-        ...Array.from(existingGroupNames),
-        ...seq.prepend.map((group) => group.name).filter(Boolean),
-        ...seq.append.map((group) => group.name).filter(Boolean),
-      ])
 
-      if (allExistingNames.has(normalizedName)) {
-        throw new Error('代理组名称已存在')
+      let nextPrepend: IProxyGroupConfig[]
+      let nextAppend: IProxyGroupConfig[]
+      let nextDelete: string[]
+      let actionLabel: string
+
+      if (isEditMode) {
+        // 编辑模式：用同名新定义覆盖旧组。
+        // 1) 清理增强层 prepend/append 中同名的旧定义，避免重复；
+        // 2) 把原名加入 delete，删除基础订阅里的旧定义；
+        // 3) 保留原组的高级参数（url/interval/timeout 等），只替换节点列表与类型。
+        const originalName = normalizedName
+        nextPrepend = seq.prepend.filter(
+          (group) => group.name?.trim() !== originalName,
+        )
+        nextAppend = seq.append.filter(
+          (group) => group.name?.trim() !== originalName,
+        )
+        nextDelete = Array.from(new Set([...seq.delete, originalName]))
+
+        const source = editingGroup as unknown as
+          | Record<string, unknown>
+          | undefined
+        const nextGroup: Record<string, unknown> = {}
+        for (const key of GROUP_CONFIG_KEYS) {
+          if (source?.[key] !== undefined) nextGroup[key] = source[key]
+        }
+        nextGroup.name = originalName
+        nextGroup.type = groupType
+        nextGroup.proxies = normalizedNodes.map((node) => node.name)
+        nextAppend = [...nextAppend, nextGroup as unknown as IProxyGroupConfig]
+        actionLabel = `已更新代理组「${originalName}」`
+      } else {
+        const allExistingNames = new Set([
+          ...Array.from(existingGroupNames),
+          ...seq.prepend.map((group) => group.name).filter(Boolean),
+          ...seq.append.map((group) => group.name).filter(Boolean),
+        ])
+        if (allExistingNames.has(normalizedName)) {
+          throw new Error('代理组名称已存在')
+        }
+        const nextGroup = buildNewGroup(
+          normalizedName,
+          groupType,
+          normalizedNodes,
+        )
+        nextPrepend =
+          position === 'prepend' ? [nextGroup, ...seq.prepend] : seq.prepend
+        nextAppend =
+          position === 'append' ? [...seq.append, nextGroup] : seq.append
+        nextDelete = seq.delete
+        actionLabel = `已新增代理组「${normalizedName}」`
       }
 
-      const nextGroup = buildNewGroup(normalizedName, groupType, selectedNodes)
-      const nextPrepend =
-        position === 'prepend' ? [nextGroup, ...seq.prepend] : seq.prepend
-      const nextAppend =
-        position === 'append' ? [...seq.append, nextGroup] : seq.append
-      const nextContent = buildSeqYaml(nextPrepend, nextAppend, seq.delete)
+      const nextContent = buildSeqYaml(nextPrepend, nextAppend, nextDelete)
       const success = await saveProfileFile(groupsUid, nextContent)
       if (!success) throw new Error('代理组保存失败，配置校验未通过')
 
-      await onSaved?.(normalizedName)
+      const savedName = normalizedName
+      await onSaved?.(savedName)
       const importedCount = proxiesToWrite.length
       showNotice.success(
         importedCount > 0
-          ? `已新增代理组「${normalizedName}」，并写入 ${importedCount} 个剪贴板裸节点`
-          : `已新增代理组「${normalizedName}」`,
+          ? `${actionLabel}，并写入 ${importedCount} 个剪贴板裸节点`
+          : actionLabel,
       )
       onClose()
     } catch (error) {
@@ -804,7 +1039,7 @@ export const ProxyGroupBuilderDrawer = ({
         >
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography variant="h6" sx={{ fontSize: 17, fontWeight: 800 }}>
-              新增代理组
+              {isEditMode ? '编辑代理组' : '新增代理组'}
             </Typography>
             <Typography
               variant="caption"
@@ -824,7 +1059,7 @@ export const ProxyGroupBuilderDrawer = ({
           <IconButton
             disabled={saving}
             onClick={onClose}
-            aria-label="关闭新增代理组"
+            aria-label={isEditMode ? '关闭编辑代理组' : '关闭新增代理组'}
           >
             <CloseRounded />
           </IconButton>
@@ -833,15 +1068,40 @@ export const ProxyGroupBuilderDrawer = ({
         <Box sx={{ p: 2, pb: 1.5 }}>
           <Stack spacing={1.5}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-              <TextField
-                label="代理组名称"
-                value={groupName}
-                onChange={(event) => setGroupName(event.target.value)}
-                size="small"
-                required
-                fullWidth
-                disabled={saving}
-              />
+              {isEditMode ? (
+                <FormControl size="small" fullWidth required>
+                  <InputLabel id="proxy-group-builder-edit-group-label">
+                    选择代理组
+                  </InputLabel>
+                  <Select
+                    labelId="proxy-group-builder-edit-group-label"
+                    label="选择代理组"
+                    value={groupName}
+                    disabled={saving || availableGroups.length === 0}
+                    onChange={(event) =>
+                      handleSelectEditingGroup(event.target.value)
+                    }
+                  >
+                    {availableGroups
+                      .filter((group) => Boolean(group.name))
+                      .map((group) => (
+                        <MenuItem key={group.name} value={group.name}>
+                          {group.name}
+                        </MenuItem>
+                      ))}
+                  </Select>
+                </FormControl>
+              ) : (
+                <TextField
+                  label="代理组名称"
+                  value={groupName}
+                  onChange={(event) => setGroupName(event.target.value)}
+                  size="small"
+                  required
+                  fullWidth
+                  disabled={saving}
+                />
+              )}
               <FormControl
                 size="small"
                 sx={{ minWidth: { xs: '100%', sm: 180 } }}
@@ -865,26 +1125,28 @@ export const ProxyGroupBuilderDrawer = ({
                   ))}
                 </Select>
               </FormControl>
-              <FormControl
-                size="small"
-                sx={{ minWidth: { xs: '100%', sm: 130 } }}
-              >
-                <InputLabel id="proxy-group-builder-position-label">
-                  位置
-                </InputLabel>
-                <Select
-                  labelId="proxy-group-builder-position-label"
-                  label="位置"
-                  value={position}
-                  disabled={saving}
-                  onChange={(event) =>
-                    setPosition(event.target.value as InsertPosition)
-                  }
+              {!isEditMode && (
+                <FormControl
+                  size="small"
+                  sx={{ minWidth: { xs: '100%', sm: 130 } }}
                 >
-                  <MenuItem value="append">追加到底部</MenuItem>
-                  <MenuItem value="prepend">插入到顶部</MenuItem>
-                </Select>
-              </FormControl>
+                  <InputLabel id="proxy-group-builder-position-label">
+                    位置
+                  </InputLabel>
+                  <Select
+                    labelId="proxy-group-builder-position-label"
+                    label="位置"
+                    value={position}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setPosition(event.target.value as InsertPosition)
+                    }
+                  >
+                    <MenuItem value="append">追加到底部</MenuItem>
+                    <MenuItem value="prepend">插入到顶部</MenuItem>
+                  </Select>
+                </FormControl>
+              )}
             </Stack>
 
             {(groupType === 'url-test' ||

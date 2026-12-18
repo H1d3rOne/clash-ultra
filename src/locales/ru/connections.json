@@ -14,7 +14,10 @@
       "source": "Исходный адрес",
       "destination": "IP-адрес назначения",
       "destinationPort": "Порт назначения",
-      "type": "Тип"
+      "type": "Тип",
+      "proxy": "Proxy",
+      "proxyPort": "Proxy Port",
+      "sourcePort": "Source Port"
     },
     "order": {
       "default": "По умолчанию",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "Столбцы",
       "dragHandle": "Маркер перетаскивания"
+    },
+    "proxySource": {
+      "global": "Global Proxy",
+      "tun": "TUN Proxy"
     }
   }
 }

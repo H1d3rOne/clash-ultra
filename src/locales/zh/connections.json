@@ -14,7 +14,10 @@
       "source": "源地址",
       "destination": "目标地址",
       "destinationPort": "目标端口",
-      "type": "类型"
+      "type": "类型",
+      "proxy": "代理",
+      "proxyPort": "代理端口",
+      "sourcePort": "源端口"
     },
     "order": {
       "default": "默认",
@@ -29,6 +32,10 @@
     "columnManager": {
       "title": "列设置",
       "dragHandle": "拖拽控件"
+    },
+    "proxySource": {
+      "global": "全局代理",
+      "tun": "虚拟网卡代理"
     }
   }
 }

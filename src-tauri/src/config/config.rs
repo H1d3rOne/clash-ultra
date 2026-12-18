@@ -230,6 +230,9 @@ impl Config {
             &mut port_listeners,
         )
         .await?;
+        // 隔离内核无法加载的节点，避免单个坏节点让整份配置校验失败。
+        // 必须在端口代理注入之后执行，以覆盖端口视图引用的订阅节点。
+        quarantine_incompatible_proxies(&mut config);
         sanitize_tunnels_proxy(&mut config);
 
         Ok(IRuntime {
@@ -442,10 +445,21 @@ async fn apply_port_proxies(
                 )
             });
             let effective_ref_map = port_ref_map.as_ref().or(source_ref_map);
-            let fallback_target = resolve_port_proxy_target_with_ref(item, effective_ref_map)
+            let mut fallback_target = resolve_port_proxy_target_with_ref(item, effective_ref_map)
                 .or_else(|| first_port_proxy_group_target(source_config, effective_ref_map))
-                .filter(|target| valid.contains(target))
-                .unwrap_or_else(|| "DIRECT".into());
+                .filter(|target| valid.contains(target));
+
+            // 端口代理绑定「当前订阅」时，read_port_proxy_subscription_configs 会跳过它，
+            // source_config 退化为整份运行时配置，首组名经端口级 ref_map 映射后可能对不上，
+            // 导致全局模式兜底成 DIRECT（表现为「开了全局网页打不开」）。
+            // 这里补一层兜底：按该端口代理的 scope 前缀直接找订阅首选组。
+            if fallback_target.is_none() {
+                let subscription_name =
+                    subscription_item_name(&profiles_arc, &profile_key, item.subscription_name.as_deref());
+                fallback_target =
+                    resolve_global_fallback_target(item, &subscription_name, source_config, config, &valid);
+            }
+            let fallback_target = fallback_target.unwrap_or_else(|| "DIRECT".into());
             match route_mode {
                 "direct" => {
                     // 端口级直连：只影响当前 listener，不切换 Mihomo 顶层 direct mode。
@@ -483,6 +497,30 @@ async fn apply_port_proxies(
                     }
                 }
             }
+        }
+
+        // 独立白名单包裹此 listener 的路由，不污染其他端口或顶层 rules。
+        if !item.bypass.is_empty() {
+            let mut bypass_rules = port_proxy_bypass_rules(&item.bypass)?;
+            if let Some(target) = listener.remove("proxy").and_then(|v| v.as_str().map(str::to_owned)) {
+                bypass_rules.push(format!("MATCH,{target}").into());
+            } else if let Some(inner) = listener.get("rule").and_then(Value::as_str) {
+                let original_rules = config
+                    .get("sub-rules")
+                    .and_then(Value::as_mapping)
+                    .and_then(|rules| rules.get(inner))
+                    .and_then(Value::as_sequence)
+                    .ok_or_else(|| anyhow!("端口子规则不存在: {inner}"))?;
+                bypass_rules.extend(original_rules.iter().cloned());
+            }
+            let bypass_name = format!("{rule_name}_bypass");
+            config
+                .entry("sub-rules".into())
+                .or_insert_with(|| Value::Mapping(Mapping::new()))
+                .as_mapping_mut()
+                .ok_or_else(|| anyhow!("sub-rules must be a mapping"))?
+                .insert(bypass_name.clone().into(), Value::Sequence(bypass_rules));
+            listener.insert("rule".into(), bypass_name.into());
         }
 
         if let (Some(id), Some(uid)) = (&item.id, &item.subscription_uid) {
@@ -660,6 +698,132 @@ fn make_unique_port_proxy_chain_name(base: String, existing_names: &mut HashSet<
         }
         index += 1;
     }
+}
+
+#[cfg(test)]
+mod port_bypass_tests {
+    use super::*;
+
+    #[test]
+    fn bypass_accepts_addresses_and_deduplicates() {
+        let entries = [
+            "localhost",
+            ".example.com",
+            "127.0.0.1",
+            "192.168.0.0/16",
+            "::1",
+            "fc00::/7",
+            "localhost",
+        ];
+        let rules = port_proxy_bypass_rules(&entries.map(String::from)).unwrap();
+        assert_eq!(rules.len(), 6);
+        assert_eq!(rules[0].as_str(), Some("DOMAIN,localhost,DIRECT"));
+        assert_eq!(rules[1].as_str(), Some("DOMAIN-SUFFIX,example.com,DIRECT"));
+        assert_eq!(rules[2].as_str(), Some("IP-CIDR,127.0.0.1/32,DIRECT,no-resolve"));
+        assert_eq!(rules[4].as_str(), Some("IP-CIDR6,::1/128,DIRECT,no-resolve"));
+    }
+
+    #[test]
+    #[test]
+    fn bypass_accepts_system_proxy_bypass_syntax() {
+        // 与系统代理设置里一致的绕过串，用户可直接照抄到端口输入框
+        let entries = [
+            "127.0.0.1",
+            "192.168.0.0/16",
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "localhost",
+            "*.local",
+            "*.crashlytics.com",
+            "<local>",
+            "127.*",
+            "192.168.*",
+        ]
+        .map(String::from);
+        let rules = port_proxy_bypass_rules(&entries).unwrap();
+        let text = rules.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+        assert!(text.contains("DOMAIN,localhost,DIRECT"));
+        assert!(text.contains("DOMAIN-SUFFIX,local,DIRECT"));
+        assert!(text.contains("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve"));
+        assert!(text.contains("IP-CIDR,192.168.0.0/16,DIRECT,no-resolve"));
+        assert_eq!(rules.len(), 10);
+    }
+
+    fn bypass_rejects_invalid_addresses_and_rule_injection() {
+        for entry in [
+            "https://example.com",
+            "example.com:443",
+            "10.0.0.0/33",
+            "::1/129",
+            "example.com,REJECT",
+            "*.bad..com",
+        ] {
+            assert!(port_proxy_bypass_rules(&[entry.into()]).is_err(), "{entry}");
+        }
+    }
+}
+
+/// 白名单只接受地址，不接受任意内核规则，避免规则注入。
+fn port_proxy_bypass_rules(entries: &[String]) -> Result<Vec<Value>> {
+    use std::net::IpAddr;
+    let mut rules = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let address = entry.trim();
+        if address.is_empty() || !seen.insert(address.to_owned()) {
+            continue;
+        }
+        let rule = if address.eq_ignore_ascii_case("<local>") {
+            // 系统代理里的 <local>：匹配本地主机名（.local 后缀）
+            "DOMAIN-SUFFIX,local,DIRECT".to_owned()
+        } else if address.ends_with(".*")
+            && address[..address.len() - 2]
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit() && b <= b'9'))
+        {
+            // 系统代理风格的 IP 通配：127.* / 192.168.* / 10.*
+            let fixed = &address[..address.len() - 2];
+            let parts: Vec<&str> = fixed.split('.').collect();
+            anyhow::ensure!(parts.len() >= 1 && parts.len() <= 3, "无效绕过通配: {address}");
+            let ip = format!("{}{}", fixed, ".0".repeat(4 - parts.len()));
+            format!("IP-CIDR,{ip}/{},DIRECT,no-resolve", parts.len() * 8)
+        } else if let Ok(ip) = address.parse::<IpAddr>() {
+            match ip {
+                IpAddr::V4(_) => format!("IP-CIDR,{ip}/32,DIRECT,no-resolve"),
+                IpAddr::V6(_) => format!("IP-CIDR6,{ip}/128,DIRECT,no-resolve"),
+            }
+        } else if let Some((ip, bits)) = address.split_once('/') {
+            let ip: IpAddr = ip.parse().map_err(|_| anyhow!("无效绕过地址: {address}"))?;
+            let bits: u8 = bits.parse().map_err(|_| anyhow!("无效绕过网段: {address}"))?;
+            let (kind, max) = if ip.is_ipv4() {
+                ("IP-CIDR", 32)
+            } else {
+                ("IP-CIDR6", 128)
+            };
+            anyhow::ensure!(bits <= max, "无效绕过网段: {address}");
+            format!("{kind},{ip}/{bits},DIRECT,no-resolve")
+        } else {
+            let suffix = address.starts_with('.') || address.starts_with("*.");
+            let domain = address
+                .strip_prefix("*.")
+                .or_else(|| address.strip_prefix('.'))
+                .unwrap_or(address);
+            anyhow::ensure!(
+                domain.len() <= 253
+                    && domain.split('.').all(|label| {
+                        !label.is_empty()
+                            && label.len() <= 63
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    }),
+                "无效绕过域名（请使用 ASCII 域名/IP/CIDR）: {address}"
+            );
+            format!("{},{domain},DIRECT", if suffix { "DOMAIN-SUFFIX" } else { "DOMAIN" })
+        };
+        rules.push(rule.into());
+    }
+    Ok(rules)
 }
 
 fn ensure_port_proxy_sub_rule(
@@ -1094,8 +1258,65 @@ async fn merge_port_proxy_subscription_items(
     Ok(proxy_name_map)
 }
 
+/// 取订阅展示名：优先 profile 名称，其次端口代理里保存的快照名，最后用 uid。
+fn subscription_item_name(
+    profiles_arc: &std::sync::Arc<Box<crate::config::profiles::IProfiles>>,
+    profile_key: &str,
+    snapshot_name: Option<&str>,
+) -> String {
+    profiles_arc
+        .get_item(profile_key)
+        .ok()
+        .and_then(|item| item.name.clone())
+        .or_else(|| snapshot_name.map(|name| name.into()))
+        .unwrap_or_else(|| profile_key.into())
+}
+
 fn make_subscription_scoped_name(prefix: &str, name: &str) -> String {
     format!("{prefix} - {name}").into()
+}
+
+/// 全局模式的最终兜底目标：按端口代理 scope 前缀在配置里找该订阅的端口级代理组。
+/// 绑定当前订阅时 source_config 会退化为整份运行时配置，常规 ref_map 映射可能对不上，
+/// 这里直接按名字前缀定位，避免错误地兜底成 DIRECT。
+fn resolve_global_fallback_target(
+    item: &IVergePortProxy,
+    subscription_name: &str,
+    source_config: Option<&Mapping>,
+    config: &Mapping,
+    valid: &HashSet<String>,
+) -> Option<String> {
+    let scope_prefix = make_port_proxy_scope_prefix(item, subscription_name);
+    // 1) 订阅配置里的首个原始组 -> 端口级组名
+    let candidate = source_config
+        .and_then(|source| {
+            source
+                .get("proxy-groups")
+                .and_then(Value::as_sequence)
+                .and_then(|groups| groups.first())
+                .and_then(Value::as_mapping)
+                .and_then(|g| g.get("name"))
+                .and_then(Value::as_str)
+        })
+        .map(|first| make_subscription_scoped_name(&scope_prefix, first))
+        .filter(|name| valid.contains(name));
+    // 2) 退而求其次：config 里第一个以该 scope 前缀开头的代理组
+    candidate.or_else(|| {
+        config
+            .get("proxy-groups")
+            .and_then(Value::as_sequence)
+            .and_then(|groups| {
+                groups.iter().find_map(|group| {
+                    group
+                        .as_mapping()
+                        .and_then(|g| g.get("name"))
+                        .and_then(Value::as_str)
+                        .filter(|name| name.starts_with(&format!("{scope_prefix} - ")))
+                        .map(|name| name.into())
+                })
+            })
+            .filter(|name| valid.contains(name))
+    })
 }
 
 fn merge_prefixed_subscription(target: &mut Mapping, source: &Mapping, uid: &str, prefix: &str) -> PortProxyRefMap {
@@ -1625,6 +1846,163 @@ fn remove_managed_port_proxy_sub_rules(config: &mut Mapping) {
     });
 }
 
+/// Mihomo 内核支持的出站协议白名单。
+///
+/// 内核对未知协议（如 openvpn / shadowtls / v2ray / relay）或字段残缺的节点
+/// 会直接让 **整份配置** 校验失败，内核因此拒绝加载配置（表现为退回默认最小
+/// 配置、开启代理后无法联网）。此处只保留内核确认可加载的协议，任一个别节点
+/// 出问题都不会拖垮整份配置。列表依据随项目捆绑的 ultra-mihomo 实测 +
+/// 应用自身 uri-parser 可产生的类型。
+const SUPPORTED_PROXY_TYPES: &[&str] = &[
+    "http",
+    "socks5",
+    "ss",
+    "ssr",
+    "vmess",
+    "vless",
+    "trojan",
+    "hysteria",
+    "hysteria2",
+    "tuic",
+    "wireguard",
+    "ssh",
+    "anytls",
+    "mieru",
+    "snell",
+    // 内建策略偶尔也会被写进 proxies
+    "direct",
+    "reject",
+];
+
+/// 判断单个节点定义是否能被内核加载。
+/// 返回 None 表示可保留；返回 Some(reason) 表示需要隔离。
+pub(crate) fn incompatible_proxy_reason(proxy: &Mapping) -> Option<std::string::String> {
+    let name = proxy.get("name").and_then(Value::as_str).unwrap_or("");
+    let kind = proxy.get("type").and_then(Value::as_str).unwrap_or("");
+
+    if kind.is_empty() {
+        return Some(format!("节点[{name}]缺少 type 字段"));
+    }
+    if !SUPPORTED_PROXY_TYPES.iter().any(|t| t.eq_ignore_ascii_case(kind)) {
+        return Some(format!("节点[{name}]协议不受内核支持: {kind}"));
+    }
+    // WireGuard 必须有本地地址，否则内核报 "missing local address"
+    if kind.eq_ignore_ascii_case("wireguard") {
+        let has_local_addr = ["ip", "ipv6"].iter().any(|key| {
+            proxy
+                .get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|v| !v.trim().is_empty())
+        });
+        if !has_local_addr {
+            return Some(format!("节点[{name}]的 WireGuard 缺少 ip/ipv6 本地地址"));
+        }
+    }
+    None
+}
+
+/// 隔离配置中无法被内核加载的节点，避免单个坏节点导致整份配置校验失败。
+///
+/// 处理顺序：
+/// 1. 找出所有不兼容节点，从 `proxies` 移除；
+/// 2. 收集被移除的名字，清理代理组 / 规则 / 子规则 / 监听器对它们的引用，
+///    回退到 DIRECT，避免悬空引用（`proxy group: 'X' not found`）再次触发校验失败。
+pub(crate) fn quarantine_incompatible_proxies(config: &mut Mapping) {
+    let Some(proxies) = config.get("proxies").and_then(Value::as_sequence) else {
+        return;
+    };
+
+    let incompatible: Vec<(std::string::String, std::string::String)> = proxies
+        .iter()
+        .filter_map(Value::as_mapping)
+        .filter_map(|proxy| {
+            incompatible_proxy_reason(proxy).map(|reason| {
+                let name = proxy.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+                (name, reason)
+            })
+        })
+        .collect();
+
+    if incompatible.is_empty() {
+        return;
+    }
+
+    for (name, reason) in &incompatible {
+        logging!(
+            warn,
+            Type::Config,
+            "已隔离不兼容节点[{name}]，避免影响整份配置: {reason}"
+        );
+    }
+    let removed_names: HashSet<String> = incompatible.into_iter().map(|(name, _)| name.into()).collect();
+
+    // 1. 从 proxies 移除
+    if let Some(proxies) = config.get_mut("proxies").and_then(Value::as_sequence_mut) {
+        proxies.retain(|proxy| {
+            proxy
+                .as_mapping()
+                .and_then(|m| m.get("name"))
+                .and_then(Value::as_str)
+                .is_none_or(|name| !removed_names.contains(name))
+        });
+    }
+
+    // 2. 收集剩余有效出站名（proxies + proxy-groups + 内建）
+    let mut valid: HashSet<String> = HashSet::with_capacity(64);
+    collect_names(config, "proxies", &mut valid);
+    collect_names(config, "proxy-groups", &mut valid);
+    valid.insert("DIRECT".into());
+    valid.insert("REJECT".into());
+    valid.insert("REJECT-DROP".into());
+
+    // 3. 清理代理组引用
+    if let Some(groups) = config.get_mut("proxy-groups").and_then(Value::as_sequence_mut) {
+        for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+            for key in ["proxies", "all"] {
+                if let Some(items) = group.get_mut(key).and_then(Value::as_sequence_mut) {
+                    items.retain(|item| {
+                        item.as_str()
+                            .or_else(|| item.as_mapping().and_then(|m| m.get("name")).and_then(Value::as_str))
+                            .is_none_or(|name| valid.contains(name))
+                    });
+                }
+            }
+            // now 指向被移除节点时，回退到组内第一个有效节点
+            if let Some(now) = group.get("now").and_then(Value::as_str)
+                && !valid.contains(now)
+            {
+                let first = group
+                    .get("proxies")
+                    .or_else(|| group.get("all"))
+                    .and_then(Value::as_sequence)
+                    .and_then(|items| items.first())
+                    .and_then(|item| {
+                        item.as_str()
+                            .or_else(|| item.as_mapping().and_then(|m| m.get("name")).and_then(Value::as_str))
+                    })
+                    .unwrap_or("DIRECT");
+                group.insert("now".into(), Value::String(first.to_owned()));
+            }
+        }
+    }
+
+    // 4. 清理规则 / 子规则目标
+    if let Some(rules) = config.get_mut("rules").and_then(Value::as_sequence_mut) {
+        sanitize_rule_targets(rules, &valid, "DIRECT");
+    }
+    if let Some(sub_rules) = config.get_mut("sub-rules").and_then(Value::as_mapping_mut) {
+        for (_, rules) in sub_rules.iter_mut() {
+            if let Some(rules) = rules.as_sequence_mut() {
+                sanitize_rule_targets(rules, &valid, "DIRECT");
+            }
+        }
+    }
+
+    // 5. 清理 tunnels / listeners 的 proxy 引用
+    sanitize_proxy_sequence(config, "tunnels", &valid);
+    sanitize_proxy_sequence(config, "listeners", &valid);
+}
+
 fn sanitize_tunnels_proxy(config: &mut Mapping) {
     // tunnels 和 listeners 都可以指定 proxy；运行时生成配置前移除无效引用，避免核心校验失败。
     let should_validate_tunnels = config
@@ -1978,5 +2356,148 @@ proxy-groups:
         apply_saved_now_to_select_groups(&mut config, &selected);
 
         assert_eq!(group_now(&config, "节点选择"), Some("provider节点"));
+    }
+
+    #[test]
+    fn quarantine_removes_incompatible_proxies_and_cleans_refs() {
+        let mut config = parse_config(
+            r#"
+proxies:
+  - {name: GoodSS, type: ss, server: 1.2.3.4, port: 443, cipher: aes-128-gcm, password: x}
+  - {name: OpenVPNBad, type: openvpn, server: 1.2.3.4, port: 443}
+  - {name: ShadowTLSBad, type: shadowtls, server: 1.2.3.4, port: 443}
+  - {name: WGBad, type: wireguard, server: 1.2.3.4, port: 443, private-key: k, public-key: p}
+  - {name: WGGood, type: wireguard, server: 1.2.3.4, port: 443, private-key: k, public-key: p, ip: 10.0.0.2/32}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [GoodSS, OpenVPNBad, WGBad, WGGood, DIRECT], now: OpenVPNBad}
+rules:
+  - 'DOMAIN,openvpn.example,OpenVPNBad'
+  - 'MATCH,节点选择'
+tunnels:
+  - {name: t1, network: [tcp], proxy: WGBad}
+"#,
+        );
+
+        quarantine_incompatible_proxies(&mut config);
+
+        // 仅保留兼容节点：GoodSS 与带地址的 WGGood
+        let names = config["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_mapping().unwrap()["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["GoodSS", "WGGood"]);
+
+        // 代理组移除坏节点引用，now 从坏节点回退到组内第一个有效节点
+        let group = &config["proxy-groups"][0];
+        let members = group["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(members, ["GoodSS", "WGGood", "DIRECT"]);
+        assert_eq!(group["now"].as_str(), Some("GoodSS"));
+
+        // 规则目标从坏节点回退 DIRECT
+        assert_eq!(config["rules"][0].as_str(), Some("DOMAIN,openvpn.example,DIRECT"));
+
+        // 隧道 proxy 引用被清理
+        assert!(config["tunnels"][0].as_mapping().unwrap().get("proxy").is_none());
+    }
+
+    #[test]
+    fn quarantine_keeps_config_when_all_proxies_valid() {
+        let mut config = parse_config(
+            r#"
+proxies:
+  - {name: GoodSS, type: ss, server: 1.2.3.4, port: 443, cipher: aes-128-gcm, password: x}
+  - {name: GoodWG, type: wireguard, server: 1.2.3.4, port: 443, private-key: k, public-key: p, ipv6: fd00::2/128}
+proxy-groups:
+  - {name: 节点选择, type: select, proxies: [GoodSS, GoodWG]}
+"#,
+        );
+        let before = serde_yaml_ng::to_string(&config).unwrap();
+        quarantine_incompatible_proxies(&mut config);
+        let after = serde_yaml_ng::to_string(&config).unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn global_fallback_finds_current_subscription_port_group() {
+        // 复现 bug：7882 绑定当前订阅 sdfox，全局模式错误兜底成 DIRECT。
+        // 修复后应从 config 里按 scope 前缀找到 sdfox(Pentest) - sdfox。
+        let item = IVergePortProxy {
+            id: Some("port-proxy-pentest".into()),
+            name: Some("Pentest".into()),
+            enabled: Some(true),
+            port: Some(7882),
+            subscription_uid: Some("RmPBk9IFTGw8".into()),
+            subscription_name: Some("sdfox".into()),
+            ..Default::default()
+        };
+        // source_config 退化为整份运行时配置：首组是未加前缀的 sdfox
+        let source: Mapping = serde_yaml_ng::from_str(
+            r"
+proxy-groups:
+- name: sdfox
+  type: select
+  proxies: [自动选择]
+",
+        )
+        .unwrap();
+        // config 里是端口级名称
+        let config: Mapping = serde_yaml_ng::from_str(
+            r"
+proxy-groups:
+- name: sdfox(Pentest) - sdfox
+  type: select
+  proxies: [自动选择]
+- name: sdfox(Pentest) - 自动选择
+  type: url-test
+",
+        )
+        .unwrap();
+        let valid: HashSet<String> = ["sdfox(Pentest) - sdfox", "sdfox(Pentest) - 自动选择"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let target = resolve_global_fallback_target(&item, "sdfox", Some(&source), &config, &valid);
+        assert_eq!(
+            target.as_deref(),
+            Some("sdfox(Pentest) - sdfox"),
+            "全局模式应解析到端口级代理组而非 DIRECT"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn first_port_proxy_group_target_maps_renamed_group() {
+        // 复现端口代理全局模式：当前订阅的首组名经 ref_map 映射为端口级名称。
+        let source: Mapping = serde_yaml_ng::from_str(
+            r"
+proxy-groups:
+- name: sdfox
+  type: select
+  proxies: [自动选择]
+- name: 自动选择
+  type: url-test
+",
+        )
+        .unwrap();
+        let mut refs = PortProxyRefMap::default();
+        refs.outbound.insert("sdfox".into(), "sdfox(Pentest) - sdfox".into());
+        refs.outbound
+            .insert("自动选择".into(), "sdfox(Pentest) - 自动选择".into());
+
+        let target = first_port_proxy_group_target(Some(&source), Some(&refs));
+        assert_eq!(
+            target.as_deref(),
+            Some("sdfox(Pentest) - sdfox"),
+            "首组应被映射为端口级名称"
+        );
     }
 }

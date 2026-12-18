@@ -93,6 +93,7 @@ type ListenerType = 'mixed' | 'http' | 'socks'
 type PortProxyRouteMode = 'rule' | 'global' | 'direct'
 
 type PortProxyForm = {
+  bypassText: string
   name: string
   type: ListenerType
   port: string
@@ -109,6 +110,7 @@ type PortProxyChainConfig = {
 }
 
 type PortProxyItem = {
+  bypass?: string[]
   ruleOverrides?: IVergePortProxy['ruleOverrides']
   id: string
   enabled: boolean
@@ -202,7 +204,12 @@ const DEFAULT_PORT_PROXY_HEAD_STATE: PortProxyHeadState = {
 
 const DEFAULT_PORT_PROXY_LOCAL_LISTEN = '127.0.0.1'
 
+// 与设置里系统代理的默认绕过地址一致，作为每个端口代理的默认绕过项。
+const DEFAULT_PORT_BYPASS =
+  '127.0.0.1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,localhost,*.local,*.crashlytics.com,<local>'
+
 const DEFAULT_FORM: PortProxyForm = {
+  bypassText: DEFAULT_PORT_BYPASS,
   name: '',
   type: 'mixed',
   port: '',
@@ -319,6 +326,7 @@ const normalizePortProxy = (
     chain: proxy.chain,
     selected: proxy.selected,
     ruleOverrides: proxy.ruleOverrides,
+    bypass: proxy.bypass,
   }
 }
 
@@ -2068,6 +2076,10 @@ const PortsPage = () => {
       type: proxy.type,
       port: proxy.port ? String(proxy.port) : '',
       routeMode: proxy.routeMode ?? DEFAULT_FORM.routeMode,
+      bypassText:
+        proxy.bypass && proxy.bypass.length > 0
+          ? proxy.bypass.join(', ')
+          : DEFAULT_PORT_BYPASS,
       subscriptionUid,
       nodeGroup: proxy.nodeGroup ?? '',
       proxy: proxy.proxy ?? '',
@@ -2140,12 +2152,25 @@ const PortsPage = () => {
       listen: previous?.listen ?? DEFAULT_PORT_PROXY_LOCAL_LISTEN,
       port,
       routeMode: form.routeMode,
+      bypass: Array.from(
+        new Set(
+          form.bypassText
+            .split(/[\s,;]+/)
+            .map((entry) => entry.trim())
+            .filter(Boolean),
+        ),
+      ),
       subscriptionUid: selectedSubscription.uid,
       subscriptionName: selectedSubscription.name,
       nodeGroup: previous?.nodeGroup ?? '',
       proxy: previous?.proxy ?? '',
       chain: previous?.chain,
-      selected: previous?.selected,
+      // 切换订阅后，旧订阅的组选择态（如「旧订阅名(端口名) - 某组」）在内核配置里
+      // 已不存在，保留会导致 UI 仍显示旧组、测延迟全部 error。订阅未变时才沿用。
+      selected:
+        previous?.subscriptionUid === selectedSubscription.uid
+          ? previous.selected
+          : undefined,
       ruleOverrides:
         previous?.subscriptionUid === selectedSubscription.uid
           ? previous.ruleOverrides
@@ -3513,6 +3538,20 @@ const PortsPage = () => {
                 }
               />
             </Stack>
+          </Box>
+          <Box>
+            <TextField
+              fullWidth
+              multiline
+              minRows={3}
+              size="small"
+              label="绕过代理（仅当前端口）"
+              value={form.bypassText}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, bypassText: e.target.value }))
+              }
+              helperText="默认已填入系统代理的常用绕过地址，这些地址直连、不走代理，优先于端口的全局/规则模式。支持域名、*.域名、IP、CIDR、127.* 通配及 <local>。"
+            />
           </Box>
           <FormControl size="small">
             <InputLabel>订阅</InputLabel>

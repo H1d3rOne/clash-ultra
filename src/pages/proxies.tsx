@@ -1,5 +1,5 @@
-import { AddRounded } from '@mui/icons-material'
-import { alpha, Box, Button, Tab, Tabs, Tooltip } from '@mui/material'
+import { AddRounded, EditRounded } from '@mui/icons-material'
+import { alpha, Box, IconButton, Tab, Tabs, Tooltip } from '@mui/material'
 import yaml from 'js-yaml'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -393,6 +393,7 @@ const ProxyPage = () => {
     Record<string, IProxyGroupItem[]>
   >({})
   const [groupBuilderOpen, setGroupBuilderOpen] = useState(false)
+  const [groupBuilderEditMode, setGroupBuilderEditMode] = useState(false)
 
   const normalizedMode = clashConfig?.mode?.toLowerCase()
   const currentMode =
@@ -734,6 +735,29 @@ const ProxyPage = () => {
     if (useRuntimeGroups) return undefined
     return profileGroupsMap[activeView.profile.uid] ?? []
   }, [activeView, profileGroupsMap, proxiesData?.groups, useRuntimeGroups])
+  // 代理组编辑抽屉用的延迟表：取自运行时节点上一次测速缓存（history 最后一条）。
+  // 静态订阅视图里的节点是裸名，运行时节点名可能带订阅/端口前缀，因此两种名字都登记。
+  const nodeDelayMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const proxy of proxiesData?.proxies ?? []) {
+      const name = String(proxy?.name ?? '').trim()
+      if (!name) continue
+      const history = proxy.history
+      const last = history?.length
+        ? history[history.length - 1]?.delay
+        : undefined
+      if (typeof last !== 'number' || last <= 0) continue
+      map.set(name, last)
+      // 去掉运行时前缀："订阅名(端口名) - xxx" / "订阅名 - xxx"
+      const sep = name.lastIndexOf(' - ')
+      if (sep >= 0) {
+        const bare = name.slice(sep + 3).trim()
+        if (bare && !map.has(bare)) map.set(bare, last)
+      }
+    }
+    return map
+  }, [proxiesData?.proxies])
+
   const getGroupDisplayName = useCallback(
     (groupName: string) => {
       if (activeView?.type !== 'port') return groupName
@@ -767,6 +791,23 @@ const ProxyPage = () => {
     showProfileTabs,
     useRuntimeGroups,
   ])
+  const runtimeNodeScope = useMemo(() => {
+    if (
+      !useRuntimeGroups ||
+      !showProfileTabs ||
+      activeView?.type !== 'profile'
+    ) {
+      return undefined
+    }
+
+    const prefixes = [
+      `${activeView.profile.name || activeView.profile.uid} - `,
+      ...portProxyViews
+        .filter((view) => view.profile.uid === activeView.profile.uid)
+        .map((view) => view.runtimePrefix),
+    ]
+    return { prefixes, allowUnprefixed: true }
+  }, [activeView, portProxyViews, showProfileTabs, useRuntimeGroups])
   const currentProfile = profileItems.find(
     (item) => item.uid === currentProfileUid,
   )
@@ -783,11 +824,15 @@ const ProxyPage = () => {
   const nodeSourceResolver = useMemo(() => {
     if (!useRuntimeGroups || !currentProfileUid) return undefined
 
-    // uid -> proxies 增强层文件 uid（导入节点存放在这里，不在订阅主文件）
+    // uid -> 增强层文件 uid（导入节点/代理组存放在这里，不在订阅主文件）
     const enhanceUidByProfile = new Map<string, string>()
+    const groupsEnhanceUidByProfile = new Map<string, string>()
     for (const profile of enabledProfiles) {
       if (profile.option?.proxies) {
         enhanceUidByProfile.set(profile.uid, profile.option.proxies)
+      }
+      if (profile.option?.groups) {
+        groupsEnhanceUidByProfile.set(profile.uid, profile.option.groups)
       }
     }
 
@@ -808,6 +853,7 @@ const ProxyPage = () => {
       uid,
       rawName,
       proxiesEnhanceUid: enhanceUidByProfile.get(uid),
+      groupsEnhanceUid: groupsEnhanceUidByProfile.get(uid),
     })
     return (runtimeName: string) => {
       for (const { prefix, uid } of prefixes) {
@@ -991,15 +1037,38 @@ const ProxyPage = () => {
             }
           >
             <span>
-              <Button
+              <IconButton
                 size="small"
-                variant="outlined"
-                startIcon={<AddRounded />}
+                aria-label="新增代理组"
                 disabled={!canBuildProxyGroup}
-                onClick={() => setGroupBuilderOpen(true)}
+                onClick={() => {
+                  setGroupBuilderEditMode(false)
+                  setGroupBuilderOpen(true)
+                }}
               >
-                新增代理组
-              </Button>
+                <AddRounded />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip
+            title={
+              canBuildProxyGroup
+                ? '选择并编辑当前订阅的代理组节点'
+                : groupBuilderDisabledReason
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                aria-label="编辑代理组"
+                disabled={!canBuildProxyGroup}
+                onClick={() => {
+                  setGroupBuilderEditMode(true)
+                  setGroupBuilderOpen(true)
+                }}
+              >
+                <EditRounded />
+              </IconButton>
             </span>
           </Tooltip>
           <ProviderButton />
@@ -1098,6 +1167,7 @@ const ProxyPage = () => {
             mode={currentMode}
             overrideGroups={overrideGroups}
             excludeRuntimeGroupPrefixes={excludeRuntimeGroupPrefixes}
+            runtimeNodeScope={runtimeNodeScope}
             getGroupDisplayName={getGroupDisplayName}
             sortProfileUid={
               activePortView?.portProxy.id
@@ -1116,6 +1186,7 @@ const ProxyPage = () => {
             groupBuilderOpen={groupBuilderOpen}
             groupBuilderProfile={activeProfileForGroupBuilder}
             groupBuilderAvailableGroups={groupBuilderAvailableGroups}
+            nodeDelayMap={nodeDelayMap}
             onGroupBuilderClose={() => setGroupBuilderOpen(false)}
             onGroupBuilderSaved={handleGroupBuilderSaved}
             onProxySelected={
@@ -1126,6 +1197,7 @@ const ProxyPage = () => {
                   : undefined
             }
             onProfileContentChanged={handleProfileContentChanged}
+            groupBuilderEditMode={groupBuilderEditMode}
           />
         </Box>
       </Box>

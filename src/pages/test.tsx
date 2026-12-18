@@ -37,6 +37,34 @@ const TestPage = () => {
   )
   const { verge, mutateVerge, patchVerge } = useVerge()
 
+  // 端口代理模式下，测试入口跟随节点页当前选中的端口代理出口，
+  // 让测试流量与该端口的正常使用完全一致（由绑定订阅的规则/节点处理）。
+  const activePortProxy = useMemo(() => {
+    if (verge?.enable_system_proxy || verge?.enable_tun_mode) return undefined
+    const activeKey = (() => {
+      try {
+        return localStorage.getItem('proxy-active-view-key')
+      } catch {
+        return null
+      }
+    })()
+    const portProxies = verge?.port_proxies ?? []
+    const enabled = portProxies.filter(
+      (item) => item.enabled !== false && Boolean(item.port),
+    )
+    if (enabled.length === 0) return undefined
+
+    if (activeKey?.startsWith('port:')) {
+      const id = activeKey.slice('port:'.length)
+      const matched = enabled.find(
+        (item) => (item.id || String(item.port)) === id,
+      )
+      if (matched) return matched
+    }
+    // 没有匹配的当前视图时回退到第一个启用的端口代理，保证有出口可用
+    return enabled[0]
+  }, [verge?.enable_system_proxy, verge?.enable_tun_mode, verge?.port_proxies])
+
   // test list
   const testList = useMemo(
     () =>
@@ -164,6 +192,14 @@ const TestPage = () => {
       title={t('tests.page.title')}
       header={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {activePortProxy && (
+            <Box
+              component="span"
+              sx={{ fontSize: 12, color: 'text.secondary' }}
+            >
+              {`测试出口：${activePortProxy.name || activePortProxy.subscriptionName || '端口代理'} : ${activePortProxy.port}`}
+            </Box>
+          )}
           <Button
             variant="contained"
             size="small"
@@ -231,6 +267,8 @@ const TestPage = () => {
                       itemData={item}
                       onEdit={() => viewerRef.current?.edit(item)}
                       onDelete={onDeleteTestListItem}
+                      proxyPort={activePortProxy?.port}
+                      proxyType={activePortProxy?.type}
                     />
                   </Grid>
                 ))}
