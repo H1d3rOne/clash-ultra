@@ -63,3 +63,4 @@ tray:
     systemProxy: System Proxy
     tun: TUN
     profile: Profile
+    updateDownload: Downloading update v{version} {percent}%

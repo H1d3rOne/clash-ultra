@@ -63,3 +63,4 @@ tray:
     systemProxy: Sistem Vekil'i
     tun: TUN
     profile: Profil
+    updateDownload: Downloading update v{version} {percent}%

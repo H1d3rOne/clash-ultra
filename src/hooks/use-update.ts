@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 
 import { queryClient } from '@/services/query-client'
-import { checkUpdateSafe } from '@/services/update'
+import { checkUpdateSafe, resolveUpdateProxy } from '@/services/update'
 
 import { useVerge } from './use-app-config'
 
@@ -33,7 +34,13 @@ export const updateLastCheckTime = (timestamp?: number): number => {
 
 export const useUpdate = (enabled: boolean = true) => {
   const { verge } = useVerge()
-  const { auto_check_update } = verge || {}
+  const { auto_check_update, proxy_host, verge_mixed_port } = verge || {}
+
+  // 更新请求走 clash 内核的 mixed port 出口；配置缺失时直连兜底
+  const updateProxy = useMemo(
+    () => resolveUpdateProxy(proxy_host, verge_mixed_port),
+    [proxy_host, verge_mixed_port],
+  )
 
   // Determine if we should check for updates
   // If enabled is explicitly false, don't check
@@ -45,9 +52,9 @@ export const useUpdate = (enabled: boolean = true) => {
     refetch: checkUpdate,
     isFetching: isValidating,
   } = useQuery({
-    queryKey: ['checkUpdate'],
+    queryKey: ['checkUpdate', updateProxy ?? 'direct'],
     queryFn: async () => {
-      const result = await checkUpdateSafe()
+      const result = await checkUpdateSafe({ proxy: updateProxy })
       updateLastCheckTime()
       return result
     },

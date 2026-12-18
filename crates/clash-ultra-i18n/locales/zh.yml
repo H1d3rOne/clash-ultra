@@ -63,3 +63,4 @@ tray:
     systemProxy: 系统代理
     tun: TUN
     profile: 订阅
+    updateDownload: 正在下载更新 v{version} {percent}%

@@ -131,6 +131,18 @@ export const resolveRemoteVersion = (update: Update): string | null => {
 
 const localVersionNormalized = normalizeVersion(appVersion)
 
+/** 构造基于内核 mixed port 的 HTTP 代理地址，供更新请求走 clash 出口。
+ *  host/port 缺失时返回 undefined（直连兜底）。 */
+export const resolveUpdateProxy = (
+  proxyHost?: string | null,
+  mixedPort?: number | null,
+): string | undefined => {
+  const port = Number(mixedPort)
+  if (!Number.isFinite(port) || port <= 0 || port > 65535) return undefined
+  const host = proxyHost?.trim() || '127.0.0.1'
+  return `http://${host}:${port}`
+}
+
 export const checkUpdateSafe = async (
   options?: CheckOptions,
 ): Promise<Update | null> => {

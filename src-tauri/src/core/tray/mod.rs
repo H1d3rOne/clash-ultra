@@ -287,7 +287,7 @@ impl Tray {
             |(main, rest)| format!("{main}+{}", rest.split('.').next().unwrap_or("")),
         );
 
-        let tooltip = format!(
+        let mut tooltip = format!(
             "Clash Ultra {}\n{}: {}\n{}: {}\n{}: {}",
             reassembled_version,
             sys_proxy_text,
@@ -297,6 +297,16 @@ impl Tray {
             profile_text,
             current_profile_name
         );
+
+        // 静默下载更新期间，在 tooltip 顶部显示下载进度
+        if let Some((version, percent)) = crate::core::updater::current_download_progress() {
+            let progress_text = clash_ultra_i18n::t!(
+                "tray.tooltip.updateDownload",
+                version = version.as_str(),
+                percent = percent.to_string()
+            );
+            tooltip = format!("{progress_text}\n{tooltip}");
+        }
 
         let Some(tray) = app_handle.tray_by_id(TRAY_ID) else {
             logging!(warn, Type::Tray, "Failed to update tray tooltip: tray not found");

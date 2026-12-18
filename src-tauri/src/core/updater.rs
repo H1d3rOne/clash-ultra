@@ -1,4 +1,4 @@
-use crate::{config::Config, singleton, utils::dirs};
+use crate::{config::Config, core::tray::Tray, process::AsyncHandler, singleton, utils::dirs};
 use anyhow::Result;
 use chrono::Utc;
 use clash_ultra_logging::{Type, logging};
@@ -6,7 +6,8 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::Arc,
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tauri_plugin_updater::{Update, UpdaterExt as _};
 
@@ -18,6 +19,23 @@ pub struct SilentUpdater {
 }
 
 singleton!(SilentUpdater, SILENT_UPDATER);
+
+/// Current silent-download progress as a percentage (0-100).
+/// `None` means no download is in progress. Read by the tray tooltip so the
+/// user can see download progress without a foreground window.
+static DOWNLOAD_PROGRESS: std::sync::LazyLock<RwLock<Option<(String, u32)>>> =
+    std::sync::LazyLock::new(|| RwLock::new(None));
+
+/// Update the shared download-progress state used by the tray tooltip.
+/// Pass `None` to clear it once the download finishes or fails.
+pub fn set_download_progress(progress: Option<(String, u32)>) {
+    *DOWNLOAD_PROGRESS.write() = progress;
+}
+
+/// Read a snapshot of the current download progress for the tray tooltip.
+pub fn current_download_progress() -> Option<(String, u32)> {
+    DOWNLOAD_PROGRESS.read().clone()
+}
 
 impl SilentUpdater {
     const fn new() -> Self {
@@ -91,6 +109,54 @@ impl SilentUpdater {
             } else {
                 logging!(info, Type::System, "Update cache deleted");
             }
+        }
+    }
+}
+
+// ─── Proxy Resolution ─────────────────────────────────────────────────────────
+
+/// Resolve the clash kernel mixed port as an HTTP proxy URL for update requests.
+/// Reads `proxy_host` (default 127.0.0.1) and mixed port from app config, falling
+/// back to the clash config's mixed port. Returns None when no valid port is set,
+/// in which case the updater connects directly.
+async fn resolve_update_proxy() -> Option<reqwest::Url> {
+    let config = Config::app_config().await;
+    let verge = config.latest_arc();
+
+    let host = verge
+        .proxy_host
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .unwrap_or("127.0.0.1");
+
+    let port = verge.verge_mixed_port.filter(|p| *p > 0);
+    let port = match port {
+        Some(p) => p,
+        None => Config::clash().await.latest_arc().get_mixed_port(),
+    };
+
+    if port == 0 {
+        logging!(
+            warn,
+            Type::System,
+            "Invalid mixed port {port} for update proxy, using direct connection"
+        );
+        return None;
+    }
+
+    match reqwest::Url::parse(&format!("http://{host}:{port}")) {
+        Ok(url) => {
+            logging!(info, Type::System, "Update requests will use proxy {url}");
+            Some(url)
+        }
+        Err(e) => {
+            logging!(
+                warn,
+                Type::System,
+                "Failed to build update proxy URL: {e}, using direct connection"
+            );
+            None
         }
     }
 }
@@ -186,34 +252,35 @@ impl SilentUpdater {
 
         // Need a fresh Update object from the server to call install().
         // This is a lightweight HTTP request (< 1s), not a re-download.
-        let update = match app_handle.updater() {
-            Ok(updater) => match updater.check().await {
-                Ok(Some(u)) => u,
-                Ok(None) => {
-                    logging!(
-                        info,
-                        Type::System,
-                        "No update available from server, cache may be stale, cleaning up"
-                    );
-                    Self::delete_cache();
-                    return false;
-                }
-                Err(e) => {
-                    logging!(
-                        warn,
-                        Type::System,
-                        "Failed to check for update at startup: {e}, will retry next launch"
-                    );
-                    return false; // Keep cache for next attempt
-                }
-            },
-            Err(e) => {
+        // 先走 clash 代理，内核未就绪时直连兜底。
+        let update = match Self::check_update(app_handle, true).await {
+            Ok(Some(u)) => u,
+            Ok(None) => {
                 logging!(
-                    warn,
+                    info,
                     Type::System,
-                    "Failed to create updater: {e}, will retry next launch"
+                    "No update available from server, cache may be stale, cleaning up"
                 );
+                Self::delete_cache();
                 return false;
+            }
+            Err(e) => {
+                logging!(warn, Type::System, "Proxied startup check failed: {e}, retrying direct");
+                match Self::check_update(app_handle, false).await {
+                    Ok(Some(u)) => u,
+                    Ok(None) => {
+                        Self::delete_cache();
+                        return false;
+                    }
+                    Err(e2) => {
+                        logging!(
+                            warn,
+                            Type::System,
+                            "Direct startup check also failed: {e2}, will retry next launch"
+                        );
+                        return false; // Keep cache for next attempt
+                    }
+                }
             }
         };
 
@@ -287,6 +354,18 @@ impl SilentUpdater {
 }
 
 // ─── User Confirmation Dialog ────────────────────────────────────────────────
+
+impl SilentUpdater {
+    /// Build an updater (optionally via the clash proxy) and check the server.
+    async fn check_update(app_handle: &tauri::AppHandle, use_proxy: bool) -> Result<Option<Update>> {
+        let mut builder = app_handle.updater_builder();
+        if use_proxy && let Some(proxy) = resolve_update_proxy().await {
+            builder = builder.proxy(proxy);
+        }
+        let updater = builder.build()?;
+        Ok(updater.check().await?)
+    }
+}
 
 impl SilentUpdater {
     /// Show a native dialog asking the user to install or skip the update.
@@ -403,7 +482,7 @@ impl SilentUpdater {
 // ─── Background Check and Download ───────────────────────────────────────────
 
 impl SilentUpdater {
-    async fn check_and_download(&self, app_handle: &tauri::AppHandle) -> Result<()> {
+    async fn check_and_download(&self, app_handle: &tauri::AppHandle, use_proxy: bool) -> Result<()> {
         let is_portable = *dirs::PORTABLE_FLAG.get().unwrap_or(&false);
         if is_portable {
             logging!(debug, Type::System, "Silent update skipped: portable build");
@@ -427,7 +506,11 @@ impl SilentUpdater {
 
         logging!(info, Type::System, "Silent updater: checking for updates...");
 
-        let updater = app_handle.updater()?;
+        let mut updater_builder = app_handle.updater_builder();
+        if use_proxy && let Some(proxy) = resolve_update_proxy().await {
+            updater_builder = updater_builder.proxy(proxy);
+        }
+        let updater = updater_builder.build()?;
         let update = match updater.check().await {
             Ok(Some(update)) => update,
             Ok(None) => {
@@ -459,20 +542,49 @@ impl SilentUpdater {
         }
 
         logging!(info, Type::System, "Silent updater: downloading v{version}...");
+
+        // 累加已下载字节，仅在整数百分比变化时刷新托盘，避免高频重绘
+        let downloaded_bytes = Arc::new(AtomicU64::new(0));
+        let last_percent = Arc::new(AtomicU64::new(u64::MAX));
+        let progress_version = version.clone();
+        let dl_counter = downloaded_bytes.clone();
+        let last_pct = last_percent.clone();
+        let pv = progress_version.clone();
+
+        // 初始进度 0%，让用户立即看到下载已开始
+        set_download_progress(Some((progress_version.clone(), 0)));
+        AsyncHandler::spawn(|| async {
+            let _ = Tray::global().update_tooltip().await;
+        });
+
         let bytes = update
             .download(
-                |chunk_len, content_len| {
-                    logging!(
-                        debug,
-                        Type::System,
-                        "Silent updater download progress: chunk={chunk_len}, total={content_len:?}"
-                    );
+                move |chunk_len, content_len| {
+                    let total = dl_counter.fetch_add(chunk_len as u64, Ordering::Relaxed);
+                    let total = total + chunk_len as u64;
+                    let percent = match content_len {
+                        Some(len) if len > 0 => ((total as f64 / len as f64) * 100.0).clamp(0.0, 100.0) as u32,
+                        _ => 0,
+                    };
+                    let prev = last_pct.swap(percent as u64, Ordering::Relaxed);
+                    if prev != percent as u64 {
+                        set_download_progress(Some((pv.clone(), percent)));
+                        AsyncHandler::spawn(|| async {
+                            let _ = Tray::global().update_tooltip().await;
+                        });
+                    }
                 },
                 || {
                     logging!(info, Type::System, "Silent updater: download complete");
                 },
             )
             .await?;
+
+        // 下载结束（成功或后续出错）后清理进度显示
+        set_download_progress(None);
+        AsyncHandler::spawn(|| async {
+            let _ = Tray::global().update_tooltip().await;
+        });
 
         if let Err(e) = Self::write_cache(&bytes, &version) {
             logging!(warn, Type::System, "Silent updater: failed to write cache: {e}");
@@ -497,8 +609,20 @@ impl SilentUpdater {
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
 
         loop {
-            if let Err(e) = self.check_and_download(&app_handle).await {
-                logging!(warn, Type::System, "Silent updater: cycle error: {e}");
+            // 优先走 clash 代理；内核未就绪导致失败时，立即直连重试一次
+            if let Err(e) = self.check_and_download(&app_handle, true).await {
+                logging!(
+                    warn,
+                    Type::System,
+                    "Silent updater: proxied cycle failed: {e}, retrying direct"
+                );
+                set_download_progress(None);
+                AsyncHandler::spawn(|| async {
+                    let _ = Tray::global().update_tooltip().await;
+                });
+                if let Err(e2) = self.check_and_download(&app_handle, false).await {
+                    logging!(warn, Type::System, "Silent updater: direct retry also failed: {e2}");
+                }
             }
 
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;

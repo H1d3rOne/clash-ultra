@@ -63,3 +63,4 @@ tray:
     systemProxy: وكيل النظام
     tun: TUN
     profile: ملف تعريفي
+    updateDownload: Downloading update v{version} {percent}%
