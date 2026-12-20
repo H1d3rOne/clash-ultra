@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "Download über",
+      "updateViaDefault": "Kernel-Mixed-Port (Standard)",
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "Zur Veröffentlichungsseite gehen",

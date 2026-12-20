@@ -36,7 +36,7 @@ export const useUpdate = (enabled: boolean = true) => {
   const { verge } = useVerge()
   const { auto_check_update, proxy_host, verge_mixed_port } = verge || {}
 
-  // 更新请求走 clash 内核的 mixed port 出口；配置缺失时直连兜底
+  // 检查更新走内核 mixed port；实际下载时用户可在弹窗内改选端口代理。
   const updateProxy = useMemo(
     () => resolveUpdateProxy(proxy_host, verge_mixed_port),
     [proxy_host, verge_mixed_port],

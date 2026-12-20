@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "التنزيل عبر",
+      "updateViaDefault": "المنفذ المختلط للنواة (افتراضي)",
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "الانتقال إلى صفحة الإصدارات",

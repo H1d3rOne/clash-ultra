@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "更新出口",
+      "updateViaDefault": "内核混合端口（默认）",
       "title": "新版本 v{{version}}",
       "actions": {
         "goToRelease": "前往发布页",

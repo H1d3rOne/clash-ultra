@@ -478,12 +478,24 @@ const applySingBoxTls = (
       'publicKey',
       'public-key',
     )
-    const shortId = getString(reality, 'short_id', 'shortId', 'short-id')
-    if (publicKey || shortId) {
+    const shortIdKeys = ['short_id', 'shortId', 'short-id']
+    const shortIdKey = shortIdKeys.find((key) =>
+      Object.prototype.hasOwnProperty.call(reality, key),
+    )
+    const shortId = getString(reality, ...shortIdKeys)
+    const supportMLKEM = getBool(
+      reality,
+      'support_x25519mlkem768',
+      'support-x25519mlkem768',
+    )
+    if (publicKey || shortIdKey || supportMLKEM !== undefined) {
       ;(proxy as any).tls = true
       proxy['reality-opts'] = {
         ...(publicKey ? { 'public-key': publicKey } : {}),
-        ...(shortId ? { 'short-id': shortId } : {}),
+        ...(shortIdKey ? { 'short-id': shortId ?? '' } : {}),
+        ...(supportMLKEM !== undefined
+          ? { 'support-x25519mlkem768': supportMLKEM }
+          : {}),
       }
     }
   }
@@ -795,6 +807,152 @@ const singBoxOutboundToProxy = (
   return proxy
 }
 
+const xrayOutboundToProxy = (
+  outbound: Record<string, any>,
+): IProxyConfig | null => {
+  const protocol = getString(outbound, 'protocol')?.toLowerCase()
+  const stream = toRecord(outbound.streamSettings)
+  const security = getString(stream, 'security')?.toLowerCase()
+  const settings = toRecord(outbound.settings)
+  const vnext = Array.isArray(settings?.vnext)
+    ? toRecord(settings.vnext[0])
+    : null
+  const users = Array.isArray(vnext?.users) ? toRecord(vnext.users[0]) : null
+  const server = getString(vnext, 'address')
+  const port = getNumber(vnext, 'port')
+  if (!protocol || !server || !port) return null
+
+  const name = getString(outbound, 'tag') ?? `${protocol} ${server}:${port}`
+  const proxyType = protocol === 'shadowsocks' ? 'ss' : protocol
+  let proxy: IProxyConfig | undefined
+
+  switch (proxyType) {
+    case 'vless':
+      proxy = {
+        type: 'vless',
+        name,
+        server,
+        port,
+        uuid: getString(users, 'id'),
+        flow: getString(users, 'flow'),
+      } as IProxyConfig
+      break
+    case 'vmess':
+      proxy = {
+        type: 'vmess',
+        name,
+        server,
+        port,
+        uuid: getString(users, 'id'),
+        alterId: getNumber(users, 'alterId') ?? 0,
+        cipher: getString(users, 'security') ?? 'auto',
+      } as IProxyConfig
+      break
+    case 'trojan':
+      proxy = {
+        type: 'trojan',
+        name,
+        server,
+        port,
+        password: getString(users, 'password'),
+      } as IProxyConfig
+      break
+    default:
+      return null
+  }
+
+  const streamNetwork = getString(stream, 'network')?.toLowerCase()
+  const reality = toRecord(stream?.realitySettings)
+  const tlsSettings = toRecord(stream?.tlsSettings)
+  const realityServerName = getString(reality, 'serverName', 'server-name')
+  const tlsServerName = getString(tlsSettings, 'serverName', 'server-name')
+  const serverName = security === 'reality' ? realityServerName : tlsServerName
+  const fingerprint = getString(
+    security === 'reality' ? reality : tlsSettings,
+    'fingerprint',
+  )
+  const alpn = getStringArray(
+    security === 'reality' ? reality : tlsSettings,
+    'alpn',
+  )
+
+  if (security === 'tls' || security === 'reality') {
+    ;(proxy as any).tls = true
+    if (serverName) (proxy as any).servername = serverName
+    if (fingerprint) (proxy as any)['client-fingerprint'] = fingerprint
+    if (alpn?.length) (proxy as any).alpn = alpn
+  }
+
+  if (security === 'reality' && reality) {
+    const publicKey = getString(reality, 'publicKey', 'public-key')
+    const shortId = getString(reality, 'shortId', 'short-id')
+    const opts: RealityOptions = {
+      ...(publicKey ? { 'public-key': publicKey } : {}),
+      ...(reality.shortId !== undefined || reality['short-id'] !== undefined
+        ? { 'short-id': shortId ?? '' }
+        : {}),
+      // Xray's Reality uTLS profiles advertise X25519MLKEM768 from modern
+      // Xray releases. Mihomo defaults this off, so enable the equivalent flag
+      // for imported Xray Reality outbounds to preserve effective handshake behavior.
+      'support-x25519mlkem768': true,
+    }
+    ;(proxy as any)['reality-opts'] = opts
+  }
+
+  const network = streamNetwork === 'raw' ? 'tcp' : streamNetwork
+  if (network && ['tcp', 'ws', 'grpc', 'http', 'h2'].includes(network)) {
+    ;(proxy as any).network = network
+    if (network === 'ws') {
+      const wsSettings = toRecord(stream?.wsSettings)
+      const wsPath = getString(wsSettings, 'path')
+      const wsHost = getString(toRecord(wsSettings?.headers), 'Host')
+      const wsOpts: WsOptions = {}
+      if (wsPath) wsOpts.path = wsPath
+      if (wsHost) wsOpts.headers = { Host: wsHost }
+      if (Object.keys(wsOpts).length) (proxy as any)['ws-opts'] = wsOpts
+    }
+    if (network === 'grpc') {
+      const grpcSettings = toRecord(stream?.grpcSettings)
+      const serviceName = getString(grpcSettings, 'serviceName', 'service-name')
+      if (serviceName)
+        (proxy as any)['grpc-opts'] = { 'grpc-service-name': serviceName }
+    }
+    if (network === 'http' || network === 'h2') {
+      const httpSettings = toRecord(stream?.httpSettings)
+      const path = getString(httpSettings, 'path')
+      const host = getStringArray(httpSettings, 'host')
+      if (network === 'h2') {
+        const opts: H2Options = {}
+        if (path) opts.path = path
+        if (host?.[0]) opts.host = host[0]
+        if (Object.keys(opts).length) (proxy as any)['h2-opts'] = opts
+      } else {
+        const opts: HttpOptions = {}
+        if (path) opts.path = [path]
+        if (host?.length) opts.headers = { Host: host }
+        if (Object.keys(opts).length) (proxy as any)['http-opts'] = opts
+      }
+    }
+  }
+
+  return proxy
+}
+
+const parseXrayJsonProxyNodes = (text: string) => {
+  const parsed: IProxyConfig[] = []
+  for (const content of getClipboardImportContents(text)) {
+    const json = tryParseJson(content)
+    const outbounds = Array.isArray(json?.outbounds) ? json.outbounds : []
+    for (const item of outbounds) {
+      const outbound = toRecord(item)
+      if (!outbound || !outbound.protocol) continue
+      const proxy = xrayOutboundToProxy(outbound)
+      if (proxy) parsed.push(proxy)
+    }
+  }
+  return parsed
+}
+
 const parseSingBoxProxyNodes = (text: string) => {
   const parsed: IProxyConfig[] = []
 
@@ -895,6 +1053,10 @@ const parseClipboardProxyNodes = (
   }
 
   for (const proxy of parseSingBoxProxyNodes(text)) {
+    appendProxy(proxy)
+  }
+
+  for (const proxy of parseXrayJsonProxyNodes(text)) {
     appendProxy(proxy)
   }
 

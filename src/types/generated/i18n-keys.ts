@@ -633,6 +633,8 @@ export const translationKeys = [
   'settings.modals.misc.options.latencyTestPreset.gstatic',
   'settings.modals.misc.options.latencyTestPreset.youtube',
   'settings.modals.misc.options.latencyTestPreset.googlevideo',
+  'settings.modals.update.updateVia',
+  'settings.modals.update.updateViaDefault',
   'settings.modals.update.title',
   'settings.modals.update.actions.goToRelease',
   'settings.modals.update.actions.update',

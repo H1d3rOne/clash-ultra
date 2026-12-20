@@ -20,6 +20,12 @@ function normalizeVlessParams(params: Record<string, string | undefined>) {
     normalized[lowerKey] = value
 
     switch (lowerKey) {
+      case 'supportx25519mlkem768':
+        normalized['support-x25519mlkem768'] = value
+        break
+      case 'support-x25519mlkem768':
+        normalized['support-x25519mlkem768'] = value
+        break
       case 'allowinsecure':
         normalized['allow-insecure'] = value
         break
@@ -194,11 +200,17 @@ export function URI_VLESS(line: string): IProxyVlessConfig {
     const opts: IProxyVlessConfig['reality-opts'] = {}
     const publicKey = getIfNotBlank(getParam(params, 'pbk', 'public-key'))
     const shortId = getIfNotBlank(getParam(params, 'sid', 'short-id'))
+    const supportX25519MLKEM768 = parseBool(
+      getParam(params, 'support-x25519mlkem768'),
+    )
     if (publicKey) {
       opts['public-key'] = publicKey
     }
     if (shortId) {
       opts['short-id'] = shortId
+    }
+    if (supportX25519MLKEM768 !== undefined) {
+      opts['support-x25519mlkem768'] = supportX25519MLKEM768
     }
     if (Object.keys(opts).length > 0) {
       proxy['reality-opts'] = opts

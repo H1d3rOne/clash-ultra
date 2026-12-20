@@ -471,7 +471,9 @@
       }
     },
     "update": {
-      "title": "Новая версия v{{version}}",
+      "updateVia": "Скачать через",
+      "updateViaDefault": "Смешанный порт ядра (по умолчанию)",
+"title": "Новая версия v{{version}}",
       "actions": {
         "goToRelease": "Перейти на страницу релизов",
         "update": "Обновить"

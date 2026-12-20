@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "Шу аркылы йөклә",
+      "updateViaDefault": "Төш смешан порты (килә)",
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "Релизлар битенә күчү",

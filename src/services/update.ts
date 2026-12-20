@@ -131,15 +131,36 @@ export const resolveRemoteVersion = (update: Update): string | null => {
 
 const localVersionNormalized = normalizeVersion(appVersion)
 
-/** 构造基于内核 mixed port 的 HTTP 代理地址，供更新请求走 clash 出口。
- *  host/port 缺失时返回 undefined（直连兜底）。 */
+/** 端口代理 -> 客户端连接地址；监听占位符归一到回环。 */
+const normalizeProxyHost = (listen?: string | null, fallback = '127.0.0.1') => {
+  const host = listen?.trim() || fallback
+  return ['0.0.0.0', '::', '*', '[::]'].includes(host) ? '127.0.0.1' : host
+}
+
+/** 构造更新请求的代理地址。
+ *  - 若指定了一个启用的端口代理，用它的 listen/port/type 构造（socks -> socks5://）。
+ *  - 否则回退到内核 mixed port。
+ *  - 端口缺失时返回 undefined（直连兜底）。 */
 export const resolveUpdateProxy = (
   proxyHost?: string | null,
   mixedPort?: number | null,
+  selectedPortProxy?: Pick<
+    IVergePortProxy,
+    'id' | 'enabled' | 'listen' | 'port' | 'type'
+  > | null,
 ): string | undefined => {
+  if (selectedPortProxy?.enabled && selectedPortProxy.port) {
+    const port = Number(selectedPortProxy.port)
+    if (Number.isFinite(port) && port > 0 && port <= 65535) {
+      const host = normalizeProxyHost(selectedPortProxy.listen)
+      const scheme = selectedPortProxy.type === 'socks' ? 'socks5' : 'http'
+      return `${scheme}://${host}:${port}`
+    }
+  }
+
   const port = Number(mixedPort)
   if (!Number.isFinite(port) || port <= 0 || port > 65535) return undefined
-  const host = proxyHost?.trim() || '127.0.0.1'
+  const host = normalizeProxyHost(proxyHost)
   return `http://${host}:${port}`
 }
 

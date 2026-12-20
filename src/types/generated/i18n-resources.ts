@@ -1123,6 +1123,8 @@ export interface TranslationResources {
             portableError: string
           }
           title: string
+          updateVia: string
+          updateViaDefault: string
         }
         userAgent: {
           customGroup: string

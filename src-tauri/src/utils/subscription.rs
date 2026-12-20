@@ -1161,6 +1161,7 @@ fn parse_subscription_proxies(data: &str) -> Result<Vec<JsonMap>> {
     for content in collect_decoded_contents(data) {
         for proxy in parse_sing_box_json(&content)
             .into_iter()
+            .chain(parse_xray_json(&content))
             .chain(parse_uri_content(&content)?)
         {
             let fingerprint = proxy_fingerprint(&proxy);
@@ -1303,6 +1304,159 @@ fn parse_sing_box_json(content: &str) -> Vec<JsonMap> {
         .filter_map(|outbound| outbound.as_object())
         .filter_map(sing_box_outbound_to_proxy)
         .collect()
+}
+
+fn parse_xray_json(content: &str) -> Vec<JsonMap> {
+    let Ok(value) = serde_json::from_str::<Value>(content) else {
+        return Vec::new();
+    };
+    value
+        .get("outbounds")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter_map(xray_outbound_to_proxy)
+        .collect()
+}
+
+fn xray_outbound_to_proxy(outbound: &JsonMap) -> Option<JsonMap> {
+    let protocol = get_str(outbound, &["protocol"])?.to_ascii_lowercase();
+    let stream = outbound.get("streamSettings").and_then(Value::as_object);
+    let settings = outbound.get("settings").and_then(Value::as_object)?;
+    let vnext = settings.get("vnext").and_then(Value::as_array)?.first()?.as_object()?;
+    let users = vnext.get("users").and_then(Value::as_array)?.first()?.as_object()?;
+    let server = get_str(vnext, &["address"])?;
+    let port = get_u16(vnext, &["port"])?;
+    let name = get_str(outbound, &["tag"]).unwrap_or_else(|| format!("{protocol} {server}:{port}"));
+
+    let mut proxy = match protocol.as_str() {
+        "vless" => {
+            let mut proxy = base_proxy("vless", name, server, port);
+            insert_string(&mut proxy, "uuid", get_str(users, &["id"]));
+            insert_string(&mut proxy, "flow", get_str(users, &["flow"]));
+            proxy
+        }
+        "vmess" => {
+            let mut proxy = base_proxy("vmess", name, server, port);
+            insert_string(&mut proxy, "uuid", get_str(users, &["id"]));
+            insert_number(&mut proxy, "alterId", get_u64(users, &["alterId"]).or(Some(0)));
+            insert_string(
+                &mut proxy,
+                "cipher",
+                get_str(users, &["security"]).or(Some("auto".into())),
+            );
+            proxy
+        }
+        "trojan" => {
+            let mut proxy = base_proxy("trojan", name, server, port);
+            insert_string(&mut proxy, "password", get_str(users, &["password"]));
+            proxy
+        }
+        _ => return None,
+    };
+
+    let security = stream
+        .and_then(|settings| get_str(settings, &["security"]))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let network = stream
+        .and_then(|settings| get_str(settings, &["network"]))
+        .unwrap_or_else(|| "tcp".into())
+        .to_ascii_lowercase();
+    let reality = stream.and_then(|s| s.get("realitySettings")).and_then(Value::as_object);
+    let tls = stream.and_then(|s| s.get("tlsSettings")).and_then(Value::as_object);
+
+    if security == "tls" || security == "reality" {
+        insert_bool(&mut proxy, "tls", Some(true));
+        let tls_source = if security == "reality" { reality } else { tls };
+        if let Some(tls_source) = tls_source {
+            insert_string(
+                &mut proxy,
+                "servername",
+                get_str(tls_source, &["serverName", "server-name"]),
+            );
+            insert_string(&mut proxy, "client-fingerprint", get_str(tls_source, &["fingerprint"]));
+            insert_string_array(&mut proxy, "alpn", get_string_array(tls_source, &["alpn"]));
+        }
+    }
+
+    if security == "reality"
+        && let Some(reality) = reality
+    {
+        let public_key = get_str(reality, &["publicKey", "public-key"]);
+        let short_id_present = reality.contains_key("shortId") || reality.contains_key("short-id");
+        let short_id = get_str(reality, &["shortId", "short-id"]);
+        let mut opts = JsonMap::new();
+        insert_string(&mut opts, "public-key", public_key);
+        insert_string(&mut opts, "short-id", short_id.clone());
+        if short_id_present && short_id.is_none() {
+            opts.insert("short-id".into(), Value::String("".to_owned()));
+        }
+        // Modern Xray Reality clients advertise X25519MLKEM768 by default for
+        // supported uTLS fingerprints. Mihomo defaults this off; preserve the
+        // effective Xray client behavior with the explicit Mihomo option.
+        insert_bool(&mut opts, "support-x25519mlkem768", Some(true));
+        proxy.insert("reality-opts".into(), Value::Object(opts));
+        // mldsa65Verify is deliberately not mapped: Mihomo has no equivalent
+        // ML-DSA certificate-extension verification option.
+    }
+
+    let mihomo_network = if network == "raw" { "tcp" } else { network.as_str() };
+    if matches!(mihomo_network, "tcp" | "ws" | "grpc" | "http" | "h2") {
+        insert_string(&mut proxy, "network", Some(mihomo_network.into()));
+        match mihomo_network {
+            "ws" => {
+                let settings = stream.and_then(|s| s.get("wsSettings")).and_then(Value::as_object);
+                if let Some(settings) = settings {
+                    let mut opts = JsonMap::new();
+                    insert_string(&mut opts, "path", get_str(settings, &["path"]));
+                    if let Some(hosts) = settings.get("headers").and_then(Value::as_object)
+                        && let Some(host) = get_str(hosts, &["Host", "host"])
+                    {
+                        opts.insert("headers".into(), json!({"Host": host}));
+                    }
+                    if !opts.is_empty() {
+                        proxy.insert("ws-opts".into(), Value::Object(opts));
+                    }
+                }
+            }
+            "grpc" => {
+                let settings = stream.and_then(|s| s.get("grpcSettings")).and_then(Value::as_object);
+                if let Some(service) = settings.and_then(|m| get_str(m, &["serviceName", "service-name"])) {
+                    proxy.insert("grpc-opts".into(), json!({"grpc-service-name": service}));
+                }
+            }
+            "http" | "h2" => {
+                let settings = stream.and_then(|s| s.get("httpSettings")).and_then(Value::as_object);
+                if let Some(settings) = settings {
+                    let path = get_str(settings, &["path"]);
+                    let hosts = get_string_array(settings, &["host"]);
+                    if mihomo_network == "h2" {
+                        let mut opts = JsonMap::new();
+                        insert_string(&mut opts, "path", path);
+                        insert_string(&mut opts, "host", hosts.and_then(|v| v.into_iter().next()));
+                        if !opts.is_empty() {
+                            proxy.insert("h2-opts".into(), Value::Object(opts));
+                        }
+                    } else {
+                        let mut opts = JsonMap::new();
+                        if let Some(path) = path {
+                            opts.insert("path".into(), json!([path]));
+                        }
+                        if let Some(hosts) = hosts {
+                            opts.insert("headers".into(), json!({"Host": hosts}));
+                        }
+                        if !opts.is_empty() {
+                            proxy.insert("http-opts".into(), Value::Object(opts));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(proxy)
 }
 
 fn sing_box_outbound_to_proxy(outbound: &JsonMap) -> Option<JsonMap> {
@@ -1879,11 +2033,29 @@ fn apply_sing_box_tls(proxy: &mut JsonMap, outbound: &JsonMap, server_name_key: 
     {
         let public_key = get_str(reality, &["public_key", "publicKey", "public-key"]);
         let short_id = get_str(reality, &["short_id", "shortId", "short-id"]);
-        if public_key.is_some() || short_id.is_some() {
+        let has_public_key = ["public_key", "publicKey", "public-key"]
+            .iter()
+            .any(|key| reality.contains_key(*key));
+        let has_short_id = ["short_id", "shortId", "short-id"]
+            .iter()
+            .any(|key| reality.contains_key(*key));
+        if has_public_key || has_short_id {
             insert_bool(proxy, "tls", Some(true));
             let mut opts = JsonMap::new();
+            let empty_short_id = has_short_id && short_id.is_none();
             insert_string(&mut opts, "public-key", public_key);
             insert_string(&mut opts, "short-id", short_id);
+            // Empty short_id is meaningful: Xray/sing-box configs use "" to
+            // indicate that the client sends no short ID. Preserve the explicit
+            // empty value instead of silently dropping the field.
+            if empty_short_id {
+                opts.insert("short-id".into(), Value::String("".to_owned()));
+            }
+            insert_bool(
+                &mut opts,
+                "support-x25519mlkem768",
+                get_bool(reality, &["support_x25519mlkem768", "support-x25519mlkem768"]),
+            );
             proxy.insert("reality-opts".into(), Value::Object(opts));
         }
     }
@@ -1996,11 +2168,19 @@ fn apply_uri_transport(proxy: &mut JsonMap, network: Option<&str>, host: Option<
 fn apply_reality_opts(proxy: &mut JsonMap, query: &HashMap<String, String>) {
     let public_key = get_hash_str(query, &["pbk", "public-key"]);
     let short_id = get_hash_str(query, &["sid", "short-id"]);
-    if public_key.is_some() || short_id.is_some() {
+    let short_id_present = ["sid", "short-id"].iter().any(|key| query.contains_key(*key));
+    let support_mlkem = get_hash_bool(query, &["support-x25519mlkem768"]);
+    if public_key.is_some() || short_id_present || support_mlkem.is_some() {
         insert_bool(proxy, "tls", Some(true));
         let mut opts = JsonMap::new();
+        let empty_short_id = short_id_present && short_id.is_none();
         insert_string(&mut opts, "public-key", public_key);
         insert_string(&mut opts, "short-id", short_id);
+        // 显式空 sid 表示客户端不发送 short ID，需保留空字符串而非丢弃字段。
+        if empty_short_id {
+            opts.insert("short-id".into(), Value::String("".to_owned()));
+        }
+        insert_bool(&mut opts, "support-x25519mlkem768", support_mlkem);
         proxy.insert("reality-opts".into(), Value::Object(opts));
     }
 }
@@ -2368,6 +2548,148 @@ rules:
         assert!(normalized.contains("proxy-groups:"));
         assert!(normalized.contains("SS Test"));
         assert!(normalized.contains("aes-128-gcm"));
+        Ok(())
+    }
+
+    #[test]
+    fn normalizes_xray_vless_reality_json_and_enables_mlkem_for_xray_fingerprint()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = r#"{
+          "outbounds": [{
+            "tag": "proxy",
+            "protocol": "vless",
+            "settings": { "vnext": [{
+              "address": "node.example.com",
+              "port": 443,
+              "users": [{
+                "id": "00000000-0000-0000-0000-000000000001",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }]
+            }]},
+            "streamSettings": {
+              "network": "raw",
+              "security": "reality",
+              "realitySettings": {
+                "serverName": "galgamer.xyz",
+                "fingerprint": "firefox",
+                "publicKey": "reality-public-key",
+                "shortId": "",
+                "mldsa65Verify": ""
+              }
+            }
+          }]
+        }"#;
+        let proxies = parse_xray_json(raw);
+        assert_eq!(proxies.len(), 1);
+        let proxy = &proxies[0];
+        assert_eq!(proxy.get("type").and_then(Value::as_str), Some("vless"));
+        assert_eq!(proxy.get("flow").and_then(Value::as_str), Some("xtls-rprx-vision"));
+        assert_eq!(proxy.get("servername").and_then(Value::as_str), Some("galgamer.xyz"));
+        assert_eq!(proxy.get("client-fingerprint").and_then(Value::as_str), Some("firefox"));
+        assert_eq!(proxy.get("network").and_then(Value::as_str), Some("tcp"));
+        let reality = proxy
+            .get("reality-opts")
+            .and_then(Value::as_object)
+            .ok_or("missing Reality options")?;
+        assert_eq!(
+            reality.get("public-key").and_then(Value::as_str),
+            Some("reality-public-key")
+        );
+        assert_eq!(reality.get("short-id").and_then(Value::as_str), Some(""));
+        assert_eq!(
+            reality.get("support-x25519mlkem768").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert!(reality.get("mldsa65-verify").is_none());
+
+        let yaml = normalize_remote_profile_data(raw)?;
+        assert!(yaml.contains("support-x25519mlkem768: true"));
+        Ok(())
+    }
+
+    #[test]
+    fn vless_reality_uri_fields_map_to_mihomo_without_losing_empty_short_id() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let proxy = parse_vless_uri(
+            "vless://00000000-0000-0000-0000-000000000001@node.example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=galgamer.xyz&fp=firefox&pbk=reality-public-key&sid=&type=tcp#Singapore%202",
+        )
+        .ok_or("VLESS Reality URI should parse")?;
+        assert_eq!(proxy.get("type").and_then(Value::as_str), Some("vless"));
+        assert_eq!(
+            proxy.get("uuid").and_then(Value::as_str),
+            Some("00000000-0000-0000-0000-000000000001")
+        );
+        assert_eq!(proxy.get("flow").and_then(Value::as_str), Some("xtls-rprx-vision"));
+        assert_eq!(proxy.get("tls").and_then(Value::as_bool), Some(true));
+        assert_eq!(proxy.get("servername").and_then(Value::as_str), Some("galgamer.xyz"));
+        assert_eq!(proxy.get("client-fingerprint").and_then(Value::as_str), Some("firefox"));
+        assert_eq!(proxy.get("network").and_then(Value::as_str), Some("tcp"));
+        let reality = proxy
+            .get("reality-opts")
+            .and_then(Value::as_object)
+            .ok_or("URI REALITY options should be mapped")?;
+        assert_eq!(
+            reality.get("public-key").and_then(Value::as_str),
+            Some("reality-public-key")
+        );
+        assert_eq!(reality.get("short-id").and_then(Value::as_str), Some(""));
+        Ok(())
+    }
+
+    #[test]
+    fn sing_box_vless_reality_fields_map_to_mihomo_without_losing_empty_short_id()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = r#"{
+          "outbounds": [{
+            "type": "vless",
+            "tag": "Singapore 2",
+            "server": "node.example.com",
+            "server_port": 443,
+            "uuid": "00000000-0000-0000-0000-000000000001",
+            "flow": "xtls-rprx-vision",
+            "tls": {
+              "enabled": true,
+              "server_name": "galgamer.xyz",
+              "utls": { "enabled": true, "fingerprint": "firefox" },
+                "reality": {
+                "enabled": true,
+                "public_key": "reality-public-key",
+                "short_id": "",
+                "support_x25519mlkem768": true
+              }
+            },
+            "transport": { "type": "tcp" }
+          }]
+        }"#;
+
+        let proxies = parse_sing_box_json(raw);
+        assert_eq!(proxies.len(), 1);
+        let proxy = &proxies[0];
+        assert_eq!(proxy.get("type").and_then(Value::as_str), Some("vless"));
+        assert_eq!(
+            proxy.get("uuid").and_then(Value::as_str),
+            Some("00000000-0000-0000-0000-000000000001")
+        );
+        assert_eq!(proxy.get("flow").and_then(Value::as_str), Some("xtls-rprx-vision"));
+        assert_eq!(proxy.get("tls").and_then(Value::as_bool), Some(true));
+        assert_eq!(proxy.get("servername").and_then(Value::as_str), Some("galgamer.xyz"));
+        assert_eq!(proxy.get("client-fingerprint").and_then(Value::as_str), Some("firefox"));
+        assert_eq!(proxy.get("network").and_then(Value::as_str), Some("tcp"));
+
+        let reality = proxy
+            .get("reality-opts")
+            .and_then(Value::as_object)
+            .ok_or("sing-box REALITY options should be mapped")?;
+        assert_eq!(
+            reality.get("public-key").and_then(Value::as_str),
+            Some("reality-public-key")
+        );
+        assert_eq!(reality.get("short-id").and_then(Value::as_str), Some(""));
+        assert_eq!(
+            reality.get("support-x25519mlkem768").and_then(Value::as_bool),
+            Some(true)
+        );
         Ok(())
     }
 

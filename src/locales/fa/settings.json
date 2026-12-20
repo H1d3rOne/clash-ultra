@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "دریافت از طریق",
+      "updateViaDefault": "پورت مختلط هسته (پیشفرض)",
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "رفتن به صفحه انتشار",

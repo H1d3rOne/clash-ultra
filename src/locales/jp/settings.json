@@ -471,6 +471,8 @@
       }
     },
     "update": {
+      "updateVia": "更新出口",
+      "updateViaDefault": "カーネル混合ポート（既定）",
       "title": "New Version v{{version}}",
       "actions": {
         "goToRelease": "リリースページに移動",

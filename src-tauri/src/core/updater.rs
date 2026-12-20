@@ -119,6 +119,11 @@ impl SilentUpdater {
 /// Reads `proxy_host` (default 127.0.0.1) and mixed port from app config, falling
 /// back to the clash config's mixed port. Returns None when no valid port is set,
 /// in which case the updater connects directly.
+///
+/// NOTE: The silent background updater has no UI to pick a port proxy, so it
+/// always uses the kernel mixed port. Users who want to pick a specific port
+/// proxy do so in the manual update dialog (frontend), which performs its own
+/// check + download through the selected listener.
 async fn resolve_update_proxy() -> Option<reqwest::Url> {
     let config = Config::app_config().await;
     let verge = config.latest_arc();
