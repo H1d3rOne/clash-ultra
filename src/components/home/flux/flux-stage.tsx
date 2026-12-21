@@ -209,54 +209,36 @@ const getFluxDotDuration = (
     ).toFixed(2),
   )
 
+// 端口代理节点固定大小与垂直间距（不随数量缩小，超出可视区时容器内滚动）
+// 间距 76px = 原来 3 个端口代理时的节点间距（top 22%/50%/78%），保持视觉一致
+const PORT_PROXY_NODE_SIZE = 52
+const PORT_PROXY_ITEM_STEP = 76
+
 const getParallelProxyMetrics = (count: number) => {
   const safeCount = Math.max(1, count)
-  // 固定高度内做自适应并联矩阵：少量时保持纵向并联，数量增多后自动增加列数并缩放节点，
-  // 每个代理节点仍然都是「内核 → 代理 → 互联网」的独立并联支路，不画代理节点之间的连线。
-  const columns = safeCount <= 4 ? 1 : Math.min(6, Math.ceil(safeCount / 4))
-  const rows = Math.ceil(safeCount / columns)
-  const presetNodeSize =
-    safeCount <= 2
-      ? 64
-      : safeCount === 3
-        ? 52
-        : safeCount === 4
-          ? 42
-          : safeCount <= 6
-            ? 42
-            : safeCount <= 8
-              ? 36
-              : safeCount <= 12
-                ? 34
-                : safeCount <= 16
-                  ? 30
-                  : safeCount <= 24
-                    ? 26
-                    : 22
-  const verticalFitSize = Math.floor(
-    (FLUX_STAGE_HEIGHT * 0.68) / rows - (rows <= 4 ? 8 : 2),
-  )
-  const nodeSize = Math.max(18, Math.min(presetNodeSize, verticalFitSize))
-  const gapX =
-    columns <= 1
-      ? 0
-      : (PARALLEL_PROXY_BAND_RIGHT - PARALLEL_PROXY_BAND_LEFT) / (columns - 1)
-  const topRange = (() => {
-    if (rows <= 1) return [50]
-    const labelExtra = nodeSize <= 32 ? 0 : 12
-    const topPadding = ((nodeSize / 2 + 8) / FLUX_STAGE_HEIGHT) * 100
-    const bottomPadding =
-      ((nodeSize / 2 + labelExtra + 8) / FLUX_STAGE_HEIGHT) * 100
-    const minEdge = rows <= 2 ? 30 : rows === 3 ? 22 : rows === 4 ? 17 : 13
-    const start = Math.min(44, Math.max(minEdge, topPadding))
-    const end = Math.max(56, Math.min(100 - minEdge, 100 - bottomPadding))
-    return Array.from(
-      { length: rows },
-      (_, index) => start + ((end - start) * index) / (rows - 1),
-    )
-  })()
+  // 所有端口代理在内核右侧排成一竖列，节点大小/样式固定；
+  // 每条支路都是「内核 → 代理 → 互联网」的独立并联光束，不画代理之间的连线。
+  const columns = 1
+  const rows = safeCount
+  const nodeSize = PORT_PROXY_NODE_SIZE
 
-  return { columns, rows, nodeSize, gapX, topRange }
+  // 内容高度按节点数线性增长；可视区高度固定，超出时由容器内部滚动。
+  // 不设下限为 FLUX_STAGE_HEIGHT——容器实际可视区还要扣标题栏/padding，
+  // 否则 3 个节点时也会因内容虚高出现滚动条。
+  const contentHeight = rows * PORT_PROXY_ITEM_STEP
+  // 可视内容高度：内容不足时撑满可视区（节点组居中），超出时用内容高度
+  const visibleHeight = Math.max(contentHeight, FLUX_STAGE_HEIGHT)
+  const groupHeight = (rows - 1) * PORT_PROXY_ITEM_STEP + nodeSize
+  const startOffset = (visibleHeight - groupHeight) / 2 + nodeSize / 2
+  // 节点用百分比 top 定位（相对内容层），SVG viewBox 同步拉伸；
+  // 3 个节点时 startOffset≈60px、间距 76px，对应原来的 22%/50%/78%
+  const topRange = Array.from(
+    { length: rows },
+    (_, index) =>
+      ((startOffset + index * PORT_PROXY_ITEM_STEP) / visibleHeight) * 100,
+  )
+
+  return { columns, rows, nodeSize, gapX: 0, topRange, contentHeight }
 }
 
 const getParallelProxyPosition = (index: number, count: number) => {
@@ -1068,6 +1050,10 @@ export const FluxStage = () => {
     : nodeDescriptors.length > 1
       ? 72
       : 80
+  // 端口代理竖列内容高度；超出可视区时容器内部滚动
+  const fluxContentHeight = isParallelPortView
+    ? parallelProxyMetrics.contentHeight
+    : FLUX_STAGE_HEIGHT
 
   // 组装流向轨道：本机 → Mihomo 内核 → [节点…] → 互联网
   const hostOrb: FlowOrb = {
@@ -1352,7 +1338,24 @@ export const FluxStage = () => {
         </Box>
       </Box>
 
-      <Box sx={{ position: 'relative', flex: 1, minHeight: 0 }}>
+      <Box
+        sx={{
+          position: 'relative',
+          flex: 1,
+          minHeight: 0,
+          // 端口代理竖列超出可视区时，滚动条只出现在 flux-stage 容器内
+          overflowY: isParallelPortView ? 'auto' : 'hidden',
+          overflowX: 'hidden',
+        }}
+      >
+        <Box
+          sx={{
+            position: 'relative',
+            width: '100%',
+            height: fluxContentHeight,
+            minHeight: '100%',
+          }}
+        >
         <Box
           component="svg"
           viewBox="0 0 1200 320"
@@ -1493,6 +1496,7 @@ export const FluxStage = () => {
             </Box>
           </Tooltip>
         )}
+        </Box>
       </Box>
     </Box>
   )
