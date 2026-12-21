@@ -195,7 +195,8 @@
           "backupInfo": "از فایل های پیکربندی پشتیبان WebDAV پشتیبانی می کند",
           "openConfDir": "اگر نرم‌افزار به‌طور غیرعادی اجرا می‌شود، از تمام فایل‌های موجود در این پوشه نسخه پشتیبان تهیه و پاک کنید تا نرم‌افزار را مجدداً راه‌اندازی کنید",
           "liteMode": "رابط کاربری گرافیکی را ببندید و فقط هسته را در حال اجرا نگه دارید",
-          "subscriptionUserAgent": "User-Agent مورد استفاده هنگام دریافت اشتراکها را تنظیم کنید تا نسخه کلاینت پنهان بماند. برای بازگشت به پیشفرض، خالی بگذارید."
+          "subscriptionUserAgent": "User-Agent مورد استفاده هنگام دریافت اشتراکها را تنظیم کنید تا نسخه کلاینت پنهان بماند. برای بازگشت به پیشفرض، خالی بگذارید.",
+          "updateSettings": "تنظیمات بهروزرسانی"
         },
         "actions": {
           "copyVersion": "کپی نسخه"
@@ -684,6 +685,17 @@
       "defaultOption": "پیش فرض (clash-ultra/vX)",
       "customOption": "سفارشی…",
       "customGroup": "سفارشی"
+    },
+    "updateSettings": {
+      "title": "تنظیمات بهروزرسانی",
+      "autoCheckUpdate": "بررسی خودکار بهروزرسانی",
+      "autoCheckUpdateDesc": "بررسی نسخه جدید هنگام شروع برنامه",
+      "updateEntry": "ورودی بهروزرسانی",
+      "updateEntryDesc": "پروکسی بهروزرسانی",
+      "updateEntrySystem": "پروکسی سیستم",
+      "updateEntryTun": "پروکسی TUN",
+      "updateEntryPort": "پروکسی پورت",
+      "updateEntryDirect": "اتصال مستقیم"
     }
   },
   "feedback": {

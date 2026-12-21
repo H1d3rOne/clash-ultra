@@ -627,6 +627,7 @@ export interface TranslationResources {
               liteMode: string
               openConfDir: string
               subscriptionUserAgent: string
+              updateSettings: string
             }
           }
           basic: {
@@ -1125,6 +1126,17 @@ export interface TranslationResources {
           title: string
           updateVia: string
           updateViaDefault: string
+        }
+        updateSettings: {
+          autoCheckUpdate: string
+          autoCheckUpdateDesc: string
+          title: string
+          updateEntry: string
+          updateEntryDesc: string
+          updateEntryDirect: string
+          updateEntryPort: string
+          updateEntrySystem: string
+          updateEntryTun: string
         }
         userAgent: {
           customGroup: string

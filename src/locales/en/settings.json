@@ -195,7 +195,8 @@
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",
           "liteMode": "Close the GUI and keep only the kernel running",
-          "subscriptionUserAgent": "Set the User-Agent used when fetching subscriptions to hide the client version. Leave empty to restore the default."
+          "subscriptionUserAgent": "Set the User-Agent used when fetching subscriptions to hide the client version. Leave empty to restore the default.",
+          "updateSettings": "Update settings"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Default (clash-ultra/vX)",
       "customOption": "Custom…",
       "customGroup": "Custom"
+    },
+    "updateSettings": {
+      "title": "Update Settings",
+      "autoCheckUpdate": "Auto check for updates",
+      "autoCheckUpdateDesc": "Check for new versions on app startup",
+      "updateEntry": "Update entry",
+      "updateEntryDesc": "Proxy used for updates",
+      "updateEntrySystem": "System proxy",
+      "updateEntryTun": "TUN proxy",
+      "updateEntryPort": "Port proxy",
+      "updateEntryDirect": "Direct connection"
     }
   },
   "feedback": {

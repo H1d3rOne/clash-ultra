@@ -195,7 +195,8 @@
           "backupInfo": "WebDAV аша конфигурация файлын саклауны хуплый",
           "openConfDir": "Әгәр программада хаталар чыкса, бу папкадагы файлларны саклап калыгыз да, аннары барысын да бетереп, программаны яңадан башлагыз",
           "liteMode": "GUI-ны ябыгыз һәм бары тик төшне генә эшләтеп калдырыгыз",
-          "subscriptionUserAgent": "Клиент версиясен яшерү өчен подпискаларны алганда кулланыла торган User-Agentны билгеләгез. Киңәйтелгән默认值 өчен буш калдырыгыз."
+          "subscriptionUserAgent": "Клиент версиясен яшерү өчен подпискаларны алганда кулланыла торган User-Agentны билгеләгез. Киңәйтелгән默认值 өчен буш калдырыгыз.",
+          "updateSettings": "Яңарту көйләүләре"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Default (clash-ultra/vX)",
       "customOption": "Custom…",
       "customGroup": "Custom"
+    },
+    "updateSettings": {
+      "title": "Яңарту көйләүләре",
+      "autoCheckUpdate": "Яңартуларны автоматик тикшерү",
+      "autoCheckUpdateDesc": "Кушымта башланганда яңа версияләрне тикшерү",
+      "updateEntry": "Яңарту керүе",
+      "updateEntryDesc": "Яңарту өчен прокси",
+      "updateEntrySystem": "Система проксисы",
+      "updateEntryTun": "TUN проксисы",
+      "updateEntryPort": "Порт проксисы",
+      "updateEntryDirect": "Туры тоташу"
     }
   },
   "feedback": {

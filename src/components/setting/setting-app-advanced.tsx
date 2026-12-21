@@ -1,9 +1,10 @@
-import { ContentCopyRounded } from '@mui/icons-material'
+import { ContentCopyRounded, SettingsRounded } from '@mui/icons-material'
 import { Typography } from '@mui/material'
-import { useCallback, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DialogRef, TooltipIcon } from '@/components/base'
+import { useVerge } from '@/hooks/use-app-config'
 import { updateLastCheckTime } from '@/hooks/use-update'
 import {
   exitApp,
@@ -14,7 +15,10 @@ import {
   openLogsDir,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
-import { checkUpdateSafe as checkUpdate } from '@/services/update'
+import {
+  checkUpdateSafe as checkUpdate,
+  resolveUpdateProxy,
+} from '@/services/update'
 import { version } from '@root/package.json'
 
 import { BackupViewer } from './mods/backup-viewer'
@@ -25,6 +29,7 @@ import { LiteModeViewer } from './mods/lite-mode-viewer'
 import { MiscViewer } from './mods/misc-viewer'
 import { SettingItem, SettingList } from './mods/setting-comp'
 import { ThemeViewer } from './mods/theme-viewer'
+import { UpdateSettingsViewer } from './mods/update-settings-viewer'
 import { UpdateViewer } from './mods/update-viewer'
 import { UserAgentViewer } from './mods/user-agent-viewer'
 
@@ -34,6 +39,30 @@ interface Props {
 
 const SettingAppAdvanced = ({ onError: _ }: Props) => {
   const { t } = useTranslation()
+  const { verge } = useVerge()
+
+  // 更新入口：与 use-update 一致，按当前代理模式解析检查更新用的代理
+  const updateProxy = useMemo(
+    () =>
+      resolveUpdateProxy(
+        verge?.proxy_host,
+        verge?.verge_mixed_port,
+        {
+          entry: verge?.update_proxy_entry,
+          enableTunMode: verge?.enable_tun_mode,
+          enableSystemProxy: verge?.enable_system_proxy,
+          portProxies: verge?.port_proxies,
+        },
+      ),
+    [
+      verge?.proxy_host,
+      verge?.verge_mixed_port,
+      verge?.update_proxy_entry,
+      verge?.enable_tun_mode,
+      verge?.enable_system_proxy,
+      verge?.port_proxies,
+    ],
+  )
 
   const configRef = useRef<DialogRef>(null)
   const hotkeyRef = useRef<DialogRef>(null)
@@ -41,13 +70,14 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
   const themeRef = useRef<DialogRef>(null)
   const layoutRef = useRef<DialogRef>(null)
   const updateRef = useRef<DialogRef>(null)
+  const updateSettingsRef = useRef<DialogRef>(null)
   const backupRef = useRef<DialogRef>(null)
   const liteModeRef = useRef<DialogRef>(null)
   const userAgentRef = useRef<DialogRef>(null)
 
   const onCheckUpdate = async () => {
     try {
-      const info = await checkUpdate()
+      const info = await checkUpdate({ proxy: updateProxy })
       updateLastCheckTime()
       if (!info?.available) {
         showNotice.success(
@@ -83,6 +113,7 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <MiscViewer ref={miscRef} />
       <LayoutViewer ref={layoutRef} />
       <UpdateViewer ref={updateRef} />
+      <UpdateSettingsViewer ref={updateSettingsRef} />
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />
       <UserAgentViewer ref={userAgentRef} />
@@ -142,6 +173,16 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <SettingItem
         onClick={onCheckUpdate}
         label={t('settings.components.app.advanced.fields.checkUpdates')}
+        extra={
+          <TooltipIcon
+            icon={SettingsRounded}
+            title={t('settings.components.app.advanced.tooltips.updateSettings')}
+            onClick={(e) => {
+              e.stopPropagation()
+              updateSettingsRef.current?.open()
+            }}
+          />
+        }
       />
 
       <SettingItem

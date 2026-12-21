@@ -39,7 +39,9 @@ impl UnlockItem {
     }
 }
 
-const DEFAULT_UNLOCK_ITEM_NAMES: [&str; 13] = [
+const DEFAULT_UNLOCK_ITEM_NAMES: [&str; 15] = [
+    "Google",
+    "百度",
     "哔哩哔哩大陆",
     "哔哩哔哩港澳台",
     "ChatGPT iOS",

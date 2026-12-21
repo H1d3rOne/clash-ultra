@@ -115,42 +115,111 @@ impl SilentUpdater {
 
 // ─── Proxy Resolution ─────────────────────────────────────────────────────────
 
-/// Resolve the clash kernel mixed port as an HTTP proxy URL for update requests.
-/// Reads `proxy_host` (default 127.0.0.1) and mixed port from app config, falling
-/// back to the clash config's mixed port. Returns None when no valid port is set,
-/// in which case the updater connects directly.
-///
-/// NOTE: The silent background updater has no UI to pick a port proxy, so it
-/// always uses the kernel mixed port. Users who want to pick a specific port
-/// proxy do so in the manual update dialog (frontend), which performs its own
-/// check + download through the selected listener.
+/// 将监听地址归一为客户端可连接地址
+fn update_proxy_host(listen: Option<&str>, fallback: &str) -> String {
+    let host = listen.map(str::trim).filter(|h| !h.is_empty()).unwrap_or(fallback);
+    match host {
+        "0.0.0.0" | "::" | "*" | "[::]" => "127.0.0.1".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 解析更新入口对应的代理地址。entry 是一个具体选择：
+///   - "direct"      直连
+///   - "port:<id>"   指定的某个已启用端口代理（按 id 精确匹配）
+///   - "kernel"      内核 mixed port（系统代理 / TUN 共用）
+///   - 空 / 旧值 "current"  按当前模式兜底
 async fn resolve_update_proxy() -> Option<reqwest::Url> {
     let config = Config::app_config().await;
     let verge = config.latest_arc();
 
-    let host = verge
+    let entry = verge.update_proxy_entry.as_deref().unwrap_or("").trim();
+    if entry.eq_ignore_ascii_case("direct") {
+        logging!(info, Type::System, "Update entry is direct, no proxy");
+        return None;
+    }
+
+    let default_host = verge
         .proxy_host
         .as_deref()
         .map(str::trim)
         .filter(|h| !h.is_empty())
         .unwrap_or("127.0.0.1");
 
-    let port = verge.verge_mixed_port.filter(|p| *p > 0);
-    let port = match port {
-        Some(p) => p,
-        None => Config::clash().await.latest_arc().get_mixed_port(),
+    let mixed_port = || async {
+        match verge.verge_mixed_port.filter(|p| *p > 0) {
+            Some(p) => p,
+            None => Config::clash().await.latest_arc().get_mixed_port(),
+        }
     };
 
-    if port == 0 {
-        logging!(
-            warn,
-            Type::System,
-            "Invalid mixed port {port} for update proxy, using direct connection"
-        );
-        return None;
-    }
+    let raw = if let Some(id) = entry.strip_prefix("port:") {
+        // 指定某个具体端口代理：按 id 精确匹配，且必须仍启用
+        let chosen = verge.port_proxies.as_ref().and_then(|list| {
+            list.iter().find(|p| {
+                p.id.as_deref() == Some(id) && p.enabled.unwrap_or(false) && p.port.filter(|port| *port > 0).is_some()
+            })
+        });
+        match chosen {
+            Some(item) => {
+                let port = item.port.unwrap_or(0);
+                let host = update_proxy_host(item.listen.as_deref(), default_host);
+                let scheme = match item.r#type.as_deref().unwrap_or("mixed") {
+                    "socks" => "socks5",
+                    _ => "http",
+                };
+                format!("{scheme}://{host}:{port}")
+            }
+            None => {
+                logging!(
+                    warn,
+                    Type::System,
+                    "Selected update port proxy {id} is not available, using direct"
+                );
+                return None;
+            }
+        }
+    } else if matches!(entry, "kernel" | "system" | "tun" | "current") {
+        // 明确指定内核 mixed port
+        let port = mixed_port().await;
+        if port == 0 {
+            logging!(warn, Type::System, "Update entry has invalid mixed port");
+            return None;
+        }
+        format!("http://{}:{port}", update_proxy_host(Some(default_host), "127.0.0.1"))
+    } else {
+        // 未配置（空）：按当前模式兜底
+        if !verge.enable_tun_mode.unwrap_or(false) && !verge.enable_system_proxy.unwrap_or(false) {
+            let chosen = verge.port_proxies.as_ref().and_then(|list| {
+                list.iter()
+                    .find(|p| p.enabled.unwrap_or(false) && p.port.filter(|port| *port > 0).is_some())
+            });
+            match chosen {
+                Some(item) => {
+                    let port = item.port.unwrap_or(0);
+                    let host = update_proxy_host(item.listen.as_deref(), default_host);
+                    let scheme = match item.r#type.as_deref().unwrap_or("mixed") {
+                        "socks" => "socks5",
+                        _ => "http",
+                    };
+                    format!("{scheme}://{host}:{port}")
+                }
+                None => {
+                    logging!(warn, Type::System, "No enabled port proxy for update, using direct");
+                    return None;
+                }
+            }
+        } else {
+            let port = mixed_port().await;
+            if port == 0 {
+                logging!(warn, Type::System, "Update entry has invalid mixed port");
+                return None;
+            }
+            format!("http://{}:{port}", update_proxy_host(Some(default_host), "127.0.0.1"))
+        }
+    };
 
-    match reqwest::Url::parse(&format!("http://{host}:{port}")) {
+    match reqwest::Url::parse(&raw) {
         Ok(url) => {
             logging!(info, Type::System, "Update requests will use proxy {url}");
             Some(url)
@@ -159,7 +228,7 @@ async fn resolve_update_proxy() -> Option<reqwest::Url> {
             logging!(
                 warn,
                 Type::System,
-                "Failed to build update proxy URL: {e}, using direct connection"
+                "Failed to build update proxy URL {raw}: {e}, using direct"
             );
             None
         }

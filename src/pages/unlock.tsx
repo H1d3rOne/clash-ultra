@@ -210,6 +210,8 @@ html[data-ultra-theme-preset][data-ultra-theme-mode="dark"] .unlock-page__item-c
 }
 `
 const DEFAULT_UNLOCK_ITEM_NAMES = [
+  'Google',
+  '百度',
   '哔哩哔哩大陆',
   '哔哩哔哩港澳台',
   'ChatGPT iOS',
@@ -225,6 +227,8 @@ const DEFAULT_UNLOCK_ITEM_NAMES = [
   'TikTok',
 ]
 const DEFAULT_UNLOCK_TARGETS: Record<string, string> = {
+  Google: 'https://www.google.com/generate_204',
+  百度: 'https://www.baidu.com',
   哔哩哔哩大陆:
     'https://api.bilibili.com/pgc/player/web/playurl?avid=82846771&qn=0&type=&otype=json&ep_id=307247&fourk=1&fnver=0&fnval=16&module=bangumi',
   哔哩哔哩港澳台:
@@ -565,8 +569,19 @@ const UnlockPage = () => {
     }
   }, [portProxyRuntimeListen, selectedPortProxy])
 
+  // Google / 百度固定在最前面，其余按名称排序
+  const PINNED_UNLOCK_NAMES = ['Google', '百度']
   const sortItemsByName = useCallback((items: UnlockItem[]) => {
-    return [...items].sort((a, b) => a.name.localeCompare(b.name))
+    const pinRank = (name: string) => {
+      const idx = PINNED_UNLOCK_NAMES.indexOf(name)
+      return idx === -1 ? PINNED_UNLOCK_NAMES.length : idx
+    }
+    return [...items].sort((a, b) => {
+      const ra = pinRank(a.name)
+      const rb = pinRank(b.name)
+      if (ra !== rb) return ra - rb
+      return a.name.localeCompare(b.name)
+    })
   }, [])
 
   const mergeUnlockItems = useCallback(

@@ -195,7 +195,8 @@
           "backupInfo": "Soporte para la copia de seguridad de archivos de configuración a través de WebDAV",
           "openConfDir": "Si el software no funciona correctamente, !realice una copia de seguridad! y elimine todos los archivos de esta carpeta, luego reinicie el software.",
           "liteMode": "Cierra la interfaz gráfica y solo mantiene el núcleo en ejecución",
-          "subscriptionUserAgent": "Establece el User-Agent usado al obtener suscripciones para ocultar la versión del cliente. Déjalo vacío para restaurar el valor predeterminado."
+          "subscriptionUserAgent": "Establece el User-Agent usado al obtener suscripciones para ocultar la versión del cliente. Déjalo vacío para restaurar el valor predeterminado.",
+          "updateSettings": "Ajustes de actualización"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Predeterminada (clash-ultra/vX)",
       "customOption": "Personalizada…",
       "customGroup": "Personalizada"
+    },
+    "updateSettings": {
+      "title": "Ajustes de actualización",
+      "autoCheckUpdate": "Buscar actualizaciones automáticamente",
+      "autoCheckUpdateDesc": "Buscar nuevas versiones al iniciar",
+      "updateEntry": "Entrada de actualización",
+      "updateEntryDesc": "Proxy para actualizaciones",
+      "updateEntrySystem": "Proxy del sistema",
+      "updateEntryTun": "Proxy TUN",
+      "updateEntryPort": "Proxy de puerto",
+      "updateEntryDirect": "Conexión directa"
     }
   },
   "feedback": {

@@ -195,7 +195,8 @@
           "backupInfo": "支援本機或 WebDAV 方式備份配置檔案",
           "openConfDir": "如果軟體執行異常，!備份!並刪除此資料夾下的所有檔案，重新啟動軟體",
           "liteMode": "關閉圖形介面，僅保留內核執行",
-          "subscriptionUserAgent": "設定拉取訂閱設定時使用的 User-Agent，可隱藏客戶端版本資訊。留空則還原預設值。"
+          "subscriptionUserAgent": "設定拉取訂閱設定時使用的 User-Agent，可隱藏客戶端版本資訊。留空則還原預設值。",
+          "updateSettings": "更新設定"
         },
         "actions": {
           "copyVersion": "複製 Clash Ultra 版本號"
@@ -684,6 +685,17 @@
       "defaultOption": "預設（clash-ultra/v版本）",
       "customOption": "自訂…",
       "customGroup": "自訂"
+    },
+    "updateSettings": {
+      "title": "更新設定",
+      "autoCheckUpdate": "自動檢查更新",
+      "autoCheckUpdateDesc": "啟動應用程式時自動檢查新版本",
+      "updateEntry": "更新入口",
+      "updateEntryDesc": "更新時使用的代理",
+      "updateEntrySystem": "系統代理",
+      "updateEntryTun": "虛擬網卡代理",
+      "updateEntryPort": "連接到代理",
+      "updateEntryDirect": "直連"
     }
   },
   "feedback": {

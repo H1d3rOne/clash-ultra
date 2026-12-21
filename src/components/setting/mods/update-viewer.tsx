@@ -1,16 +1,7 @@
-import {
-  alpha,
-  Box,
-  Button,
-  FormControl,
-  InputLabel,
-  LinearProgress,
-  MenuItem,
-  Select,
-} from '@mui/material'
+import { alpha, Box, Button, LinearProgress } from '@mui/material'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import type { DownloadEvent, Update } from '@tauri-apps/plugin-updater'
+import type { DownloadEvent } from '@tauri-apps/plugin-updater'
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useImperativeHandle, useMemo, useRef, useState } from 'react'
@@ -19,12 +10,10 @@ import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 
 import { BaseDialog, DialogRef } from '@/components/base'
-import { useVerge } from '@/hooks/use-app-config'
 import { useUpdate } from '@/hooks/use-update'
 import { portableFlag } from '@/pages/_layout'
 import { showNotice } from '@/services/notice-service'
 import { useSetUpdateState, useUpdateState } from '@/services/states'
-import { checkUpdateSafe, resolveUpdateProxy } from '@/services/update'
 
 type MarkdownNode = {
   type: string
@@ -123,17 +112,6 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const setUpdateState = useSetUpdateState()
 
   const { updateInfo } = useUpdate()
-  const { verge } = useVerge()
-
-  // 已启用的端口代理，供用户在选择更新出口时挑选
-  const enabledPortProxies = useMemo(
-    () =>
-      (verge?.port_proxies ?? []).filter((item) => item.enabled && item.port),
-    [verge?.port_proxies],
-  )
-
-  // 空字符串 = 内核混合端口（默认）
-  const [selectedProxyKey, setSelectedProxyKey] = useState('')
 
   const [downloaded, setDownloaded] = useState(0)
   const [total, setTotal] = useState(0)
@@ -206,23 +184,9 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
 
     try {
-      // 选了具体端口代理时，用它重新 check 一次拿到携带该代理的 Update，
-      // 后续 downloadAndInstall 会复用这个代理出口。
-      let target: Update | null | undefined = updateInfo
-      const chosen = selectedProxyKey
-        ? enabledPortProxies.find((item) => item.id === selectedProxyKey)
-        : undefined
-      if (chosen) {
-        const proxy = resolveUpdateProxy(
-          verge?.proxy_host,
-          verge?.verge_mixed_port,
-          chosen,
-        )
-        target = (await checkUpdateSafe({ proxy })) ?? undefined
-        if (!target) throw new Error('No update available via selected proxy')
-      }
-      if (!target) throw new Error('Update object is not ready')
-      await target.downloadAndInstall(onDownloadEvent)
+      // 代理由设置里的「更新入口」决定，updateInfo 已按该入口检查
+      if (!updateInfo) throw new Error('Update object is not ready')
+      await updateInfo.downloadAndInstall(onDownloadEvent)
       await relaunch()
     } catch (err: any) {
       showNotice.error(err)
@@ -289,26 +253,6 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
       onCancel={() => setOpen(false)}
       onOk={onUpdate}
     >
-      <FormControl size="small" fullWidth sx={{ mb: 1.5, flexShrink: 0 }}>
-        <InputLabel id="update-via-label">
-          {t('settings.modals.update.updateVia')}
-        </InputLabel>
-        <Select
-          labelId="update-via-label"
-          value={selectedProxyKey}
-          label={t('settings.modals.update.updateVia')}
-          onChange={(e) => setSelectedProxyKey(e.target.value as string)}
-        >
-          <MenuItem value="">
-            {t('settings.modals.update.updateViaDefault')}
-          </MenuItem>
-          {enabledPortProxies.map((item) => (
-            <MenuItem value={item.id ?? ''} key={item.id ?? item.name}>
-              {item.name || `Port ${item.port}`} ({item.port})
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
       <Box
         sx={{
           flex: 1,

@@ -195,7 +195,8 @@
           "backupInfo": "Unterstützt die Sicherung von Konfigurationsdateien über WebDAV",
           "openConfDir": "Wenn die Software fehlerhaft funktioniert, !sichern Sie! alle Dateien in diesem Verzeichnis, löschen Sie sie und starten Sie die Software neu.",
           "liteMode": "GUI-Oberfläche schließen, nur den Kern laufen lassen",
-          "subscriptionUserAgent": "User-Agent für den Abruf von Abonnement-Konfigurationen festlegen. Leer lassen stellt den Standard wieder her."
+          "subscriptionUserAgent": "User-Agent für den Abruf von Abonnement-Konfigurationen festlegen. Leer lassen stellt den Standard wieder her.",
+          "updateSettings": "Update-Einstellungen"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Standard (clash-ultra/vX)",
       "customOption": "Benutzerdefiniert…",
       "customGroup": "Benutzerdefiniert"
+    },
+    "updateSettings": {
+      "title": "Update-Einstellungen",
+      "autoCheckUpdate": "Automatisch nach Updates suchen",
+      "autoCheckUpdateDesc": "Beim Start nach neuen Versionen suchen",
+      "updateEntry": "Update-Eingang",
+      "updateEntryDesc": "Proxy für Updates",
+      "updateEntrySystem": "Systemproxy",
+      "updateEntryTun": "TUN-Proxy",
+      "updateEntryPort": "Port-Proxy",
+      "updateEntryDirect": "Direkte Verbindung"
     }
   },
   "feedback": {

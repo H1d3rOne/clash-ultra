@@ -13,6 +13,7 @@ mod chatgpt;
 mod claude;
 mod disney_plus;
 mod gemini;
+mod google_baidu;
 mod netflix;
 mod prime_video;
 mod spotify;
@@ -29,6 +30,7 @@ use chatgpt::check_chatgpt_combined;
 use claude::check_claude;
 use disney_plus::check_disney_plus;
 use gemini::check_gemini;
+use google_baidu::{check_baidu, check_google};
 use netflix::check_netflix;
 use prime_video::check_prime_video;
 use spotify::check_spotify;
@@ -223,6 +225,12 @@ pub async fn check_media_unlock(
     let mut tasks = JoinSet::new();
     let client_arc = Arc::new(client);
 
+    spawn_unlock_check(&mut tasks, Arc::clone(&client_arc), |client| async move {
+        single_result(check_google(&client).await)
+    });
+    spawn_unlock_check(&mut tasks, Arc::clone(&client_arc), |client| async move {
+        single_result(check_baidu(&client).await)
+    });
     spawn_unlock_check(&mut tasks, Arc::clone(&client_arc), |client| async move {
         single_result(check_bilibili_china_mainland(&client).await)
     });

@@ -195,7 +195,8 @@
           "backupInfo": "설정 파일의 로컬 또는 WebDAV 백업을 지원합니다",
           "openConfDir": "소프트웨어가 비정상 동작할 경우, 이 폴더의 파일을 백업 후 모두 삭제하고 재시작하세요",
           "liteMode": "GUI를 닫고 커널만 실행 상태로 유지합니다",
-          "subscriptionUserAgent": "구독 설정을 가져올 때 사용할 User-Agent를 설정합니다. 비워 두면 기본값으로 돌아갑니다."
+          "subscriptionUserAgent": "구독 설정을 가져올 때 사용할 User-Agent를 설정합니다. 비워 두면 기본값으로 돌아갑니다.",
+          "updateSettings": "업데이트 설정"
         },
         "actions": {
           "copyVersion": "버전 복사"
@@ -473,7 +474,7 @@
     "update": {
       "updateVia": "업데이트 경유",
       "updateViaDefault": "커널 혼합 포트 (기본)",
-"title": "새 버전 v{{version}}",
+      "title": "새 버전 v{{version}}",
       "actions": {
         "goToRelease": "릴리스 페이지로 이동",
         "update": "업데이트"
@@ -684,6 +685,17 @@
       "defaultOption": "기본값 (clash-ultra/v버전)",
       "customOption": "사용자 지정…",
       "customGroup": "사용자 지정"
+    },
+    "updateSettings": {
+      "title": "업데이트 설정",
+      "autoCheckUpdate": "자동 업데이트 확인",
+      "autoCheckUpdateDesc": "앱 시작 시 새 버전 자동 확인",
+      "updateEntry": "업데이트 진입점",
+      "updateEntryDesc": "업데이트에 사용할 프록시",
+      "updateEntrySystem": "시스템 프록시",
+      "updateEntryTun": "가상 NIC 프록시",
+      "updateEntryPort": "포트 프록시",
+      "updateEntryDirect": "직접 연결"
     }
   },
   "feedback": {

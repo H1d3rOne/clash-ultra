@@ -195,7 +195,8 @@
           "backupInfo": "WebDAV yedekleme yapılandırma dosyalarını destekler",
           "openConfDir": "Yazılım anormal çalışıyorsa, bu klasördeki tüm dosyaları YEDEKLEYİN ve silin, ardından yazılımı yeniden başlatın",
           "liteMode": "GUI'yi kapatın ve yalnızca çekirdeği çalışır durumda tutun",
-          "subscriptionUserAgent": "İstemci sürümünü gizlemek için abonelikleri alırken kullanılacak User-Agent değerini ayarlayın. Varsayılana dönmek için boş bırakın."
+          "subscriptionUserAgent": "İstemci sürümünü gizlemek için abonelikleri alırken kullanılacak User-Agent değerini ayarlayın. Varsayılana dönmek için boş bırakın.",
+          "updateSettings": "Güncelleme ayarları"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Varsayılan (clash-ultra/vX)",
       "customOption": "Özel…",
       "customGroup": "Özel"
+    },
+    "updateSettings": {
+      "title": "Güncelleme ayarları",
+      "autoCheckUpdate": "Güncellemeleri otomatik kontrol et",
+      "autoCheckUpdateDesc": "Uygulama başladığında yeni sürümleri kontrol et",
+      "updateEntry": "Güncelleme girişi",
+      "updateEntryDesc": "Güncellemeler için vekil",
+      "updateEntrySystem": "Sistem vekili",
+      "updateEntryTun": "TUN vekili",
+      "updateEntryPort": "Port vekili",
+      "updateEntryDirect": "Doğrudan bağlantı"
     }
   },
   "feedback": {

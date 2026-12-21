@@ -195,7 +195,8 @@
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "إذا عمل البرنامج بشكل غير طبيعي، قم بالنسخ الاحتياطي ثم حذف جميع الملفات في هذا المجلد ثم أعد تشغيل البرنامج",
           "liteMode": "إيقاف الواجهة الرسومية والإبقاء على تشغيل النواة",
-          "subscriptionUserAgent": "عيّن وكيل المستخدم المستخدم عند جلب الاشتراكات لإخفاء إصدار العميل. اتركه فارغًا لاستعادة الافتراضي."
+          "subscriptionUserAgent": "عيّن وكيل المستخدم المستخدم عند جلب الاشتراكات لإخفاء إصدار العميل. اتركه فارغًا لاستعادة الافتراضي.",
+          "updateSettings": "إعدادات التحديث"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "الافتراضي (clash-ultra/vX)",
       "customOption": "مخصص…",
       "customGroup": "مخصص"
+    },
+    "updateSettings": {
+      "title": "إعدادات التحديث",
+      "autoCheckUpdate": "التحقق التلقائي من التحديثات",
+      "autoCheckUpdateDesc": "التحقق من الإصدارات الجديدة عند بدء التشغيل",
+      "updateEntry": "مدخل التحديث",
+      "updateEntryDesc": "الوكيل المستخدم للتحديث",
+      "updateEntrySystem": "وكيل النظام",
+      "updateEntryTun": "وكيل الشبكة الافتراضية",
+      "updateEntryPort": "وكيل المنفذ",
+      "updateEntryDirect": "اتصال مباشر"
     }
   },
   "feedback": {

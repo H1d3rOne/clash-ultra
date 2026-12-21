@@ -137,31 +137,71 @@ const normalizeProxyHost = (listen?: string | null, fallback = '127.0.0.1') => {
   return ['0.0.0.0', '::', '*', '[::]'].includes(host) ? '127.0.0.1' : host
 }
 
-/** 构造更新请求的代理地址。
- *  - 若指定了一个启用的端口代理，用它的 listen/port/type 构造（socks -> socks5://）。
- *  - 否则回退到内核 mixed port。
- *  - 端口缺失时返回 undefined（直连兜底）。 */
+/** 端口代理 -> 代理 URL */
+const portProxyUrl = (
+  item: Pick<IVergePortProxy, 'enabled' | 'listen' | 'port' | 'type'>,
+): string | undefined => {
+  if (!item.enabled || !item.port) return undefined
+  const port = Number(item.port)
+  if (!Number.isFinite(port) || port <= 0 || port > 65535) return undefined
+  const host = normalizeProxyHost(item.listen)
+  const scheme = item.type === 'socks' ? 'socks5' : 'http'
+  return `${scheme}://${host}:${port}`
+}
+
+/** 按「更新入口」配置解析更新代理地址。
+ *  entry 为一个具体选择：
+ *    - "direct"        直连（undefined）
+ *    - "port:<id>"     指定的某个已启用端口代理
+ *    - "kernel"        内核 mixed port（系统代理 / TUN 共用）
+ *    - 空 / 旧值 "current"  按当前模式兜底（端口代理取第一个，其余走内核）
+ */
 export const resolveUpdateProxy = (
   proxyHost?: string | null,
   mixedPort?: number | null,
-  selectedPortProxy?: Pick<
-    IVergePortProxy,
-    'id' | 'enabled' | 'listen' | 'port' | 'type'
-  > | null,
+  options?: {
+    entry?: string | null
+    enableTunMode?: boolean
+    enableSystemProxy?: boolean
+    portProxies?: IVergePortProxy[] | null
+  },
 ): string | undefined => {
-  if (selectedPortProxy?.enabled && selectedPortProxy.port) {
-    const port = Number(selectedPortProxy.port)
-    if (Number.isFinite(port) && port > 0 && port <= 65535) {
-      const host = normalizeProxyHost(selectedPortProxy.listen)
-      const scheme = selectedPortProxy.type === 'socks' ? 'socks5' : 'http'
-      return `${scheme}://${host}:${port}`
-    }
+  const entry = options?.entry?.trim() || ''
+
+  if (entry.toLowerCase() === 'direct') return undefined
+
+  // 指定某个具体端口代理：按 id 精确匹配（必须仍启用）
+  if (entry.toLowerCase().startsWith('port:')) {
+    const id = entry.slice(entry.indexOf(':') + 1)
+    const chosen = options?.portProxies?.find(
+      (item) => item.id === id && item.enabled && item.port,
+    )
+    return chosen ? portProxyUrl(chosen) : undefined
+  }
+
+  // 明确指定内核 mixed port
+  if (
+    entry === 'kernel' ||
+    entry === 'system' ||
+    entry === 'tun' ||
+    entry === 'current'
+  ) {
+    const port = Number(mixedPort)
+    if (!Number.isFinite(port) || port <= 0 || port > 65535) return undefined
+    return `http://${normalizeProxyHost(proxyHost)}:${port}`
+  }
+
+  // 未配置（空）：按当前模式兜底
+  if (!options?.enableTunMode && !options?.enableSystemProxy) {
+    const chosen = options?.portProxies?.find(
+      (item) => item.enabled && item.port,
+    )
+    if (chosen) return portProxyUrl(chosen)
   }
 
   const port = Number(mixedPort)
   if (!Number.isFinite(port) || port <= 0 || port > 65535) return undefined
-  const host = normalizeProxyHost(proxyHost)
-  return `http://${host}:${port}`
+  return `http://${normalizeProxyHost(proxyHost)}:${port}`
 }
 
 export const checkUpdateSafe = async (

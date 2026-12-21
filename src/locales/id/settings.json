@@ -195,7 +195,8 @@
           "backupInfo": "Mendukung file konfigurasi cadangan WebDAV",
           "openConfDir": "Jika perangkat lunak berjalan tidak normal, CADANGKAN dan hapus semua file di folder ini lalu mulai ulang perangkat lunak",
           "liteMode": "Tutup GUI dan biarkan hanya kernel yang berjalan",
-          "subscriptionUserAgent": "Atur User-Agent yang dipakai saat mengambil langganan agar versi klien tersembunyi. Kosongkan untuk mengembalikan ke pengaturan awal."
+          "subscriptionUserAgent": "Atur User-Agent yang dipakai saat mengambil langganan agar versi klien tersembunyi. Kosongkan untuk mengembalikan ke pengaturan awal.",
+          "updateSettings": "Pengaturan pembaruan"
         },
         "actions": {
           "copyVersion": "Copy Version"
@@ -684,6 +685,17 @@
       "defaultOption": "Bawaan (clash-ultra/vX)",
       "customOption": "Kustom…",
       "customGroup": "Kustom"
+    },
+    "updateSettings": {
+      "title": "Pengaturan pembaruan",
+      "autoCheckUpdate": "Periksa pembaruan otomatis",
+      "autoCheckUpdateDesc": "Periksa versi baru saat aplikasi dimulai",
+      "updateEntry": "Entr pembaruan",
+      "updateEntryDesc": "Proxy untuk pembaruan",
+      "updateEntrySystem": "Proxy sistem",
+      "updateEntryTun": "Proxy TUN",
+      "updateEntryPort": "Proxy port",
+      "updateEntryDirect": "Koneksi langsung"
     }
   },
   "feedback": {

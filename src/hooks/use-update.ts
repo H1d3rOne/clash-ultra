@@ -34,12 +34,33 @@ export const updateLastCheckTime = (timestamp?: number): number => {
 
 export const useUpdate = (enabled: boolean = true) => {
   const { verge } = useVerge()
-  const { auto_check_update, proxy_host, verge_mixed_port } = verge || {}
+  const {
+    auto_check_update,
+    proxy_host,
+    verge_mixed_port,
+    update_proxy_entry,
+    enable_tun_mode,
+    enable_system_proxy,
+    port_proxies,
+  } = verge || {}
 
-  // 检查更新走内核 mixed port；实际下载时用户可在弹窗内改选端口代理。
+  // 按设置里的「更新入口」解析代理；current 时跟随当前代理模式。
   const updateProxy = useMemo(
-    () => resolveUpdateProxy(proxy_host, verge_mixed_port),
-    [proxy_host, verge_mixed_port],
+    () =>
+      resolveUpdateProxy(proxy_host, verge_mixed_port, {
+        entry: update_proxy_entry,
+        enableTunMode: enable_tun_mode,
+        enableSystemProxy: enable_system_proxy,
+        portProxies: port_proxies,
+      }),
+    [
+      proxy_host,
+      verge_mixed_port,
+      update_proxy_entry,
+      enable_tun_mode,
+      enable_system_proxy,
+      port_proxies,
+    ],
   )
 
   // Determine if we should check for updates
