@@ -35,11 +35,13 @@ impl HttpResponse {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum ProxyType {
     None,
     Localhost,
     System,
+    /// 显式代理地址（如端口代理 http://127.0.0.1:7891）
+    Custom(std::string::String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -251,6 +253,7 @@ impl NetworkManager {
     ) -> Result<Client> {
         let proxy_url: Option<std::string::String> = match proxy_type {
             ProxyType::None => None,
+            ProxyType::Custom(url) => Some(url),
             ProxyType::Localhost => {
                 let port = {
                     let verge_port = Config::app_config().await.data_arc().verge_mixed_port;
@@ -300,7 +303,7 @@ impl NetworkManager {
         let platform_result = self
             .get_with_tls_mode(
                 url,
-                proxy_type,
+                proxy_type.clone(),
                 timeout_secs,
                 user_agent.clone(),
                 accept_invalid_certs,

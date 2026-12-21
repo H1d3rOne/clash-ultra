@@ -347,6 +347,8 @@ interface IProfileOption {
   user_agent?: string
   with_proxy?: boolean
   self_proxy?: boolean
+  /** 显式指定下载订阅的代理地址（端口代理模式用） */
+  proxy_url?: string
   update_interval?: number
   timeout_seconds?: number
   danger_accept_invalid_certs?: boolean

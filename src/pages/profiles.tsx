@@ -1271,6 +1271,47 @@ const ProfilePage = () => {
   } = useProfiles()
   const { verge, mutateVerge, patchVerge } = useVerge()
 
+  // 根据当前代理模式，生成导入订阅时依次尝试的代理选项。
+  // Clash Ultra 有三种互斥模式：TUN / 系统代理 / 端口代理（否则也是端口代理模式）。
+  // 端口代理模式下逐个尝试已启用的端口代理，任一可连通即可完成下载。
+  const buildImportProxyOptions = (): IProfileOption[] => {
+    const options: IProfileOption[] = []
+
+    if (verge?.enable_tun_mode) {
+      // TUN 模式：走内核 mixed port
+      options.push({ with_proxy: false, self_proxy: true })
+    } else if (verge?.enable_system_proxy) {
+      // 系统代理模式
+      options.push({ with_proxy: true, self_proxy: false })
+    } else {
+      // 端口代理模式：逐个尝试已启用的端口代理
+      const host = verge?.proxy_host?.trim() || '127.0.0.1'
+      const listenHost = ['0.0.0.0', '::', '*', '[::]'].includes(host)
+        ? '127.0.0.1'
+        : host
+      const enabled = (verge?.port_proxies ?? []).filter(
+        (item) => item.enabled && item.port,
+      )
+      for (const item of enabled) {
+        const listen = item.listen?.trim()
+        const h =
+          listen && !['0.0.0.0', '::', '*', '[::]'].includes(listen)
+            ? listen
+            : listenHost
+        const scheme = item.type === 'socks' ? 'socks5' : 'http'
+        options.push({
+          with_proxy: false,
+          self_proxy: false,
+          proxy_url: `${scheme}://${h}:${item.port}`,
+        })
+      }
+    }
+
+    // 最后兜底：直连
+    options.push({ with_proxy: false, self_proxy: false })
+    return options
+  }
+
   useEffect(() => {
     const handleFileDrop = async () => {
       const unlisten = await addListener(
@@ -1406,34 +1447,33 @@ const ProfilePage = () => {
       await performRobustRefresh()
     }
     try {
-      // 尝试正常导入
-      await importProfile(url)
-      await handleImportSuccess('shared.feedback.notifications.importSuccess')
-    } catch (initialErr) {
-      console.warn('[订阅导入] 首次导入失败:', initialErr)
-
-      if (String(initialErr).toLowerCase().includes('legacy tls')) {
-        showNotice.error(String(initialErr))
-        return
+      const options = buildImportProxyOptions()
+      let lastErr: unknown
+      for (const option of options) {
+        try {
+          await importProfile(url, option)
+          const noticeKey = option.proxy_url
+            ? 'shared.feedback.notifications.importWithPortProxy'
+            : option.self_proxy
+              ? 'shared.feedback.notifications.importWithClashProxy'
+              : option.with_proxy
+                ? 'shared.feedback.notifications.importWithSystemProxy'
+                : 'shared.feedback.notifications.importSuccess'
+          await handleImportSuccess(noticeKey)
+          return
+        } catch (err) {
+          lastErr = err
+          console.warn('[订阅导入] 当前代理出口失败:', option, err)
+          if (String(err).toLowerCase().includes('legacy tls')) {
+            showNotice.error(String(err))
+            return
+          }
+        }
       }
-
-      showNotice.info('profiles.page.feedback.notifications.importRetry')
-      try {
-        // 使用自身代理尝试导入
-        await importProfile(url, {
-          with_proxy: false,
-          self_proxy: true,
-        })
-        await handleImportSuccess(
-          'shared.feedback.notifications.importWithClashProxy',
-        )
-      } catch (retryErr) {
-        // 回退导入也失败
-        showNotice.error(
-          'profiles.page.feedback.notifications.importFail',
-          String(retryErr),
-        )
-      }
+      showNotice.error(
+        'profiles.page.feedback.notifications.importFail',
+        String(lastErr ?? ''),
+      )
     } finally {
       setDisabled(false)
       setLoading(false)
@@ -1503,19 +1543,13 @@ const ProfilePage = () => {
       if (subscriptionUrl) {
         let importedUid: string | undefined
         let importError: unknown
-        try {
-          importedUid = await importProfile(subscriptionUrl)
-        } catch (initialErr) {
-          console.warn('[剪贴板订阅导入] 首次导入失败:', initialErr)
-          importError = initialErr
-          showNotice.info('profiles.page.feedback.notifications.importRetry')
+        for (const option of buildImportProxyOptions()) {
           try {
-            importedUid = await importProfile(subscriptionUrl, {
-              with_proxy: false,
-              self_proxy: true,
-            })
-          } catch (retryErr) {
-            importError = retryErr
+            importedUid = await importProfile(subscriptionUrl, option)
+            if (importedUid) break
+          } catch (err) {
+            importError = err
+            console.warn('[剪贴板订阅导入] 当前代理出口失败:', option, err)
           }
         }
 

@@ -85,6 +85,8 @@
       "importSuccess": "导入订阅成功",
       "importSubscriptionSuccess": "导入订阅成功",
       "importWithClashProxy": "使用 Clash 代理导入订阅成功",
+      "importWithSystemProxy": "使用系统代理导入订阅成功",
+      "importWithPortProxy": "使用端口代理导入订阅成功",
       "updateAvailable": "有可用更新",
       "saved": "保存成功",
       "common": {

@@ -85,6 +85,8 @@
       "importSuccess": "Abonnement erfolgreich importiert",
       "importSubscriptionSuccess": "Abonnement erfolgreich importiert",
       "importWithClashProxy": "Abonnement mit Clash-Proxy importiert",
+      "importWithSystemProxy": "Profil mit Systemproxy importiert",
+      "importWithPortProxy": "Profil mit Port-Proxy importiert",
       "updateAvailable": "Update Available",
       "saved": "Saved successfully",
       "common": {

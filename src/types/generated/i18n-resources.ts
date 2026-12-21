@@ -1367,6 +1367,8 @@ export interface TranslationResources {
           importSubscriptionSuccess: string
           importSuccess: string
           importWithClashProxy: string
+          importWithPortProxy: string
+          importWithSystemProxy: string
           saved: string
           updateAvailable: string
         }

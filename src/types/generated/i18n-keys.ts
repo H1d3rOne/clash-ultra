@@ -832,6 +832,8 @@ export const translationKeys = [
   'shared.feedback.notifications.importSuccess',
   'shared.feedback.notifications.importSubscriptionSuccess',
   'shared.feedback.notifications.importWithClashProxy',
+  'shared.feedback.notifications.importWithSystemProxy',
+  'shared.feedback.notifications.importWithPortProxy',
   'shared.feedback.notifications.updateAvailable',
   'shared.feedback.notifications.saved',
   'shared.feedback.notifications.common.copySuccess',

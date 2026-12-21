@@ -107,6 +107,11 @@ pub struct PrfOption {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_proxy: Option<bool>,
 
+    /// 显式指定下载订阅时使用的代理地址（如 http://127.0.0.1:7891）。
+    /// 用于端口代理模式下逐个尝试已启用的端口代理；优先级高于 with_proxy/self_proxy。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_url: Option<String>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_interval: Option<u64>,
 
@@ -391,7 +396,7 @@ impl PrfItem {
             let resp = match NetworkManager::new()
                 .get_with_interrupt(
                     current_url.as_str(),
-                    proxy_type,
+                    proxy_type.clone(),
                     timeout,
                     user_agent.clone(),
                     accept_invalid_certs,
@@ -454,8 +459,14 @@ impl PrfItem {
         let mut proxies = option.and_then(|o| o.proxies.clone());
         let mut groups = option.and_then(|o| o.groups.clone());
 
-        // 选择代理类型
-        let proxy_type = if self_proxy {
+        // 选择代理类型：显式 proxy_url 优先（端口代理模式逐个尝试用）
+        let explicit_proxy = option
+            .and_then(|o| o.proxy_url.as_ref())
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let proxy_type = if let Some(url) = explicit_proxy {
+            ProxyType::Custom(url)
+        } else if self_proxy {
             ProxyType::Localhost
         } else if with_proxy {
             ProxyType::System

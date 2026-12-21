@@ -85,6 +85,8 @@
       "importSuccess": "Профиль успешно импортирован",
       "importSubscriptionSuccess": "Подписка успешно импортирована",
       "importWithClashProxy": "Профиль импортирован через Clash proxy",
+      "importWithSystemProxy": "Профиль импортирован через системный прокси",
+      "importWithPortProxy": "Профиль импортирован через портовый прокси",
       "updateAvailable": "Доступно обновление",
       "saved": "Успешно сохранено",
       "common": {

@@ -85,6 +85,8 @@
       "importSuccess": "Profil Başarıyla İçe Aktarıldı",
       "importSubscriptionSuccess": "Abonelik içe aktarımı başarılı",
       "importWithClashProxy": "Profil Clash vekil ile içe aktarıldı",
+      "importWithSystemProxy": "Profil sistem vekiliyle içe aktarıldı",
+      "importWithPortProxy": "Profil port vekiliyle içe aktarıldı",
       "updateAvailable": "Update Available",
       "saved": "Saved successfully",
       "common": {

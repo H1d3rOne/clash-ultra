@@ -85,6 +85,8 @@
       "importSuccess": "Профиль уңышлы импортланды",
       "importSubscriptionSuccess": "Import subscription successful",
       "importWithClashProxy": "Profile Imported with Clash proxy",
+      "importWithSystemProxy": "Профиль система проксисы аркылы кабул ителде",
+      "importWithPortProxy": "Профиль порт проксисы аркылы кабул ителде",
       "updateAvailable": "Update Available",
       "saved": "Saved successfully",
       "common": {

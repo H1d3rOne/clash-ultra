@@ -85,6 +85,8 @@
       "importSuccess": "プロファイルのインポートに成功しました。",
       "importSubscriptionSuccess": "サブスクリプションのインポートに成功しました。",
       "importWithClashProxy": "Clashプロキシを使用してプロファイルのインポートに成功しました。",
+      "importWithSystemProxy": "システムプロキシで購読をインポートしました",
+      "importWithPortProxy": "ポートプロキシで購読をインポートしました",
       "updateAvailable": "Update Available",
       "saved": "Saved successfully",
       "common": {
