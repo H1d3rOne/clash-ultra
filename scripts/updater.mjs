@@ -86,6 +86,9 @@ async function processRelease(github, options, tag, isAlpha) {
 
     const updateData = {
       name: tag.name,
+      // Tauri updater reads `version` to fill Update.version / notes.
+      // Without it the update dialog shows an empty version and fallback text.
+      version: tag.name.replace(/^v/, ''),
       notes: await resolveUpdateLog(tag.name).catch(() =>
         resolveUpdateLogDefault().catch(() => 'No changelog available'),
       ),

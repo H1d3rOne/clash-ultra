@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Download über",
       "updateViaDefault": "Kernel-Mixed-Port (Standard)",
-      "title": "New Version v{{version}}",
+      "title": "Neue Version v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Zur Veröffentlichungsseite gehen",
         "update": "Aktualisieren"

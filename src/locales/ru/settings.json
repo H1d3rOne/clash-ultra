@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Скачать через",
       "updateViaDefault": "Смешанный порт ядра (по умолчанию)",
-      "title": "Новая версия v{{version}}",
+      "title": "Новая версия v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Перейти на страницу релизов",
         "update": "Обновить"

@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Descargar vía",
       "updateViaDefault": "Puerto mixto del núcleo (predeterminado)",
-      "title": "New Version v{{version}}",
+      "title": "Nueva versión v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Ir a la página de lanzamiento",
         "update": "Actualizar"

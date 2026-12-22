@@ -14,6 +14,7 @@ import { useUpdate } from '@/hooks/use-update'
 import { portableFlag } from '@/pages/_layout'
 import { showNotice } from '@/services/notice-service'
 import { useSetUpdateState, useUpdateState } from '@/services/states'
+import { version as currentVersion } from '@root/package.json'
 
 type MarkdownNode = {
   type: string
@@ -222,7 +223,8 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
             }}
           >
             {t('settings.modals.update.title', {
-              version: updateInfo?.version ?? '',
+              current: currentVersion,
+              latest: updateInfo?.version ?? '',
             })}
           </Box>
           <Button

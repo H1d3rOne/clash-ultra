@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Şu yolla indir",
       "updateViaDefault": "Çekirdek karma port (varsayılan)",
-      "title": "New Version v{{version}}",
+      "title": "Yeni sürüm v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Sürüm Sayfasına Git",
         "update": "Güncelle"

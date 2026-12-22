@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "更新出口",
       "updateViaDefault": "カーネル混合ポート（既定）",
-      "title": "New Version v{{version}}",
+      "title": "新しいバージョン v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "リリースページに移動",
         "update": "更新"

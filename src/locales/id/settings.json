@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Unduh via",
       "updateViaDefault": "Port campuran kernel (default)",
-      "title": "New Version v{{version}}",
+      "title": "Versi baru v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Pergi ke Halaman Rilis",
         "update": "Perbarui"

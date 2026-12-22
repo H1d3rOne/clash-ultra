@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "업데이트 경유",
       "updateViaDefault": "커널 혼합 포트 (기본)",
-      "title": "새 버전 v{{version}}",
+      "title": "새 버전 v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "릴리스 페이지로 이동",
         "update": "업데이트"

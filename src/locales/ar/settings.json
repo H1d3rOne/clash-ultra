@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "التنزيل عبر",
       "updateViaDefault": "المنفذ المختلط للنواة (افتراضي)",
-      "title": "New Version v{{version}}",
+      "title": "إصدار جديد v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "الانتقال إلى صفحة الإصدارات",
         "update": "تحديث"

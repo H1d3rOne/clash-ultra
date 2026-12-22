@@ -474,7 +474,7 @@
     "update": {
       "updateVia": "Шу аркылы йөклә",
       "updateViaDefault": "Төш смешан порты (килә)",
-      "title": "New Version v{{version}}",
+      "title": "Яңа версия v{{current}} → v{{latest}}",
       "actions": {
         "goToRelease": "Релизлар битенә күчү",
         "update": "Яңарту"

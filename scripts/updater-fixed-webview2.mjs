@@ -35,6 +35,8 @@ async function resolveUpdater() {
 
   const updateData = {
     name: tag.name,
+    // Tauri updater reads `version` to fill Update.version / notes.
+    version: tag.name.replace(/^v/, ''),
     notes: await resolveUpdateLog(tag.name), // use Changelog.md
     pub_date: new Date().toISOString(),
     platforms: {
