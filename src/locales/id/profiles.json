@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Ubah Info",
       "editFile": "Ubah Berkas",
+      "editDns": "Edit DNS",
       "editRules": "Ubah Aturan",
       "editProxies": "Ubah Proksi",
       "editGroups": "Ubah Grup Proksi",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Edit DNS Profil",
+      "globalOverrideWarning": "Penimpaan DNS global aktif, sehingga pengaturan DNS profil ini tidak berlaku. Nonaktifkan di Pengaturan → Clash."
+    },
     "profileForm": {
       "title": {
         "create": "Buat Profil",

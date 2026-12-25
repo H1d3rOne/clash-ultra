@@ -27,7 +27,9 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { BaseDialog, DialogRef, MonacoEditor, Switch } from '@/components/base'
+import { useVerge } from '@/hooks/use-app-config'
 import { useClash } from '@/hooks/use-clash'
+import { readProfileFile, saveProfileFile } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
 import type { MonacoEditorInstance } from '@/types/monaco'
@@ -181,12 +183,33 @@ const DEFAULT_DNS_CONFIG = {
   },
 }
 
-export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
+interface DnsViewerProps {
+  ref?: Ref<DialogRef>
+  /** 传入订阅 uid 时，编辑该订阅 YAML 内的 dns/hosts 段，而非全局 dns_config.yaml */
+  profileUid?: string
+  /** 由父组件条件挂载时自动打开并加载 */
+  openExternally?: boolean
+  onClose?: () => void
+  onSave?: (prev?: string, curr?: string) => void
+}
+
+export function DnsViewer({
+  ref,
+  profileUid,
+  openExternally = false,
+  onClose,
+  onSave,
+}: DnsViewerProps) {
   const { t } = useTranslation()
   const { clash, mutateClash } = useClash()
+  const { verge } = useVerge()
   const themeMode = useThemeMode()
 
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(openExternally)
+  const handleClose = useCallback(() => {
+    setOpen(false)
+    onClose?.()
+  }, [onClose])
   const [visualization, setVisualization] = useState(true)
   const skipYamlSyncRef = useRef(false)
   const editorRef = useRef<MonacoEditorInstance | null>(null)
@@ -463,6 +486,29 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
 
   const initDnsConfig = useCallback(async () => {
     try {
+      if (profileUid) {
+        // 订阅模式：从订阅 YAML 提取 dns/hosts 段
+        const profileData = await readProfileFile(profileUid)
+        const config = yaml.load(profileData) as any
+        if (config && typeof config === 'object' && !Array.isArray(config)) {
+          const section: Record<string, any> = {}
+          if (config.dns) section.dns = config.dns
+          if (config.hosts) section.hosts = config.hosts
+          setYamlContent(
+            Object.keys(section).length
+              ? yaml.dump(section, { forceQuotes: true })
+              : '',
+          )
+          // updateValuesFromConfig 总会更新 values 引用从而触发一次自动同步，
+          // 这里跳过该次同步，避免覆盖订阅原始 YAML
+          skipYamlSyncRef.current = true
+          updateValuesFromConfig(config)
+        } else {
+          resetToDefaults()
+        }
+        return
+      }
+
       const dnsConfigExists = await invoke<boolean>(
         'check_dns_config_exists',
         {},
@@ -481,7 +527,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       console.error('Failed to initialize DNS config', err)
       resetToDefaults()
     }
-  }, [resetToDefaults, setYamlContent, updateValuesFromConfig])
+  }, [profileUid, resetToDefaults, setYamlContent, updateValuesFromConfig])
 
   useImperativeHandle(
     ref,
@@ -495,9 +541,18 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     [initDnsConfig],
   )
 
+  const autoOpenedRef = useRef(false)
+  useEffect(() => {
+    if (openExternally && !autoOpenedRef.current) {
+      autoOpenedRef.current = true
+      setOpen(true)
+      void initDnsConfig()
+    }
+  }, [initDnsConfig, openExternally])
+
   // 生成DNS配置对象
   // 处理保存操作
-  const onSave = useLockFn(async () => {
+  const handleSave = useLockFn(async () => {
     try {
       let config: Record<string, any>
 
@@ -523,7 +578,47 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         config = parsedConfig as Record<string, any>
       }
 
-      // 保存配置
+      if (profileUid) {
+        // 订阅模式：仅更新 dns/hosts 段，保留订阅内其余配置
+        const prevData = await readProfileFile(profileUid)
+        const profileObj = (yaml.load(prevData) ?? {}) as Record<string, any>
+        if (
+          typeof profileObj !== 'object' ||
+          profileObj === null ||
+          Array.isArray(profileObj)
+        ) {
+          throw new Error(t('settings.modals.dns.errors.invalid'))
+        }
+
+        if (visualization) {
+          // 可视化模式合并，保留表单未覆盖的 dns 高级字段
+          profileObj.dns = { ...(profileObj.dns || {}), ...(config.dns || {}) }
+          const hosts = config.hosts || {}
+          if (Object.keys(hosts).length > 0) {
+            profileObj.hosts = { ...(profileObj.hosts || {}), ...hosts }
+          } else {
+            delete profileObj.hosts
+          }
+        } else {
+          // YAML 模式以编辑器内容为准，整体替换 dns/hosts
+          if (config.dns) profileObj.dns = config.dns
+          else delete profileObj.dns
+          if (config.hosts) profileObj.hosts = config.hosts
+          else delete profileObj.hosts
+        }
+
+        const currData = yaml.dump(profileObj, {
+          lineWidth: -1,
+          noRefs: true,
+        })
+        if (!(await saveProfileFile(profileUid, currData))) return
+        onSave?.(prevData, currData)
+        handleClose()
+        showNotice.success('settings.modals.dns.messages.saved')
+        return
+      }
+
+      // 保存配置（全局 dns_config.yaml）
       await invoke('save_dns_config', { dnsConfig: config })
 
       // 验证配置
@@ -573,7 +668,7 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
         mutateClash()
       }
 
-      setOpen(false)
+      handleClose()
       showNotice.success('settings.modals.dns.messages.saved')
     } catch (err) {
       showNotice.error(err)
@@ -633,7 +728,9 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
             alignItems: 'center',
           }}
         >
-          {t('settings.modals.dns.dialog.title')}
+          {profileUid
+            ? t('profiles.modals.dnsEditor.title')
+            : t('settings.modals.dns.dialog.title')}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Button
               variant="outlined"
@@ -667,18 +764,30 @@ export function DnsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       }}
       okBtn={t('shared.actions.save')}
       cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
-      onCancel={() => setOpen(false)}
-      onOk={onSave}
+      onClose={handleClose}
+      onCancel={handleClose}
+      onOk={handleSave}
     >
       {/* Warning message */}
-      <Typography
-        variant="body2"
-        color="warning.main"
-        sx={{ mb: 2, mt: 0, fontStyle: 'italic' }}
-      >
-        {t('settings.modals.dns.dialog.warning')}
-      </Typography>
+      {profileUid ? (
+        verge?.enable_dns_settings && (
+          <Typography
+            variant="body2"
+            color="warning.main"
+            sx={{ mb: 2, mt: 0, fontStyle: 'italic' }}
+          >
+            {t('profiles.modals.dnsEditor.globalOverrideWarning')}
+          </Typography>
+        )
+      ) : (
+        <Typography
+          variant="body2"
+          color="warning.main"
+          sx={{ mb: 2, mt: 0, fontStyle: 'italic' }}
+        >
+          {t('settings.modals.dns.dialog.warning')}
+        </Typography>
+      )}
 
       {visualization ? (
         <List>

@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Изменить информацию",
       "editFile": "Изменить файл",
+      "editDns": "Изменить DNS",
       "editRules": "Редактировать правила",
       "editProxies": "Редактировать прокси",
       "editGroups": "Редактировать группы прокси",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Изменить DNS профиля",
+      "globalOverrideWarning": "Глобальное переопределение DNS включено, поэтому DNS этого профиля не применяется. Отключите его в «Настройки → Clash»."
+    },
     "profileForm": {
       "title": {
         "create": "Создать профиль",

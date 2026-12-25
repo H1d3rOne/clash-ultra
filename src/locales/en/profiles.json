@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Edit Info",
       "editFile": "Edit File",
+      "editDns": "Edit DNS",
       "editRules": "Edit Rules",
       "editProxies": "Edit Proxies",
       "editGroups": "Edit Proxy Groups",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Edit Profile DNS",
+      "globalOverrideWarning": "Global DNS override is enabled, so this profile's DNS settings will not take effect. Disable DNS override in Settings → Clash to use per-profile DNS."
+    },
     "profileForm": {
       "title": {
         "create": "Create Profile",

@@ -69,8 +69,6 @@ const FLUX_DOT_DURATION = 3.2
 const PARALLEL_HOST_LEFT = 8
 const PARALLEL_CORE_LEFT = 32
 const PARALLEL_PROXY_CENTER_LEFT = 62
-const PARALLEL_PROXY_BAND_LEFT = 50
-const PARALLEL_PROXY_BAND_RIGHT = 74
 const PARALLEL_INTERNET_LEFT = 90
 
 const orbLeftPercent = (index: number, count: number) =>
@@ -1356,146 +1354,146 @@ export const FluxStage = () => {
             minHeight: '100%',
           }}
         >
-        <Box
-          component="svg"
-          viewBox="0 0 1200 320"
-          preserveAspectRatio="none"
-          sx={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            zIndex: 0,
-            overflow: 'visible',
-            '& .flux-packet': {
-              animation: fluxMotionEnabled
-                ? `${travel} ${FLUX_DOT_DURATION}s linear infinite`
-                : 'none',
-              transformBox: 'fill-box',
-              transformOrigin: 'center',
-              willChange: fluxMotionEnabled ? 'offset-distance' : 'auto',
-              opacity: fluxMotionEnabled ? 1 : 0,
-              '@media (prefers-reduced-motion: reduce)': {
-                animation: 'none',
-                opacity: 0,
+          <Box
+            component="svg"
+            viewBox="0 0 1200 320"
+            preserveAspectRatio="none"
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              zIndex: 0,
+              overflow: 'visible',
+              '& .flux-packet': {
+                animation: fluxMotionEnabled
+                  ? `${travel} ${FLUX_DOT_DURATION}s linear infinite`
+                  : 'none',
+                transformBox: 'fill-box',
+                transformOrigin: 'center',
+                willChange: fluxMotionEnabled ? 'offset-distance' : 'auto',
+                opacity: fluxMotionEnabled ? 1 : 0,
+                '@media (prefers-reduced-motion: reduce)': {
+                  animation: 'none',
+                  opacity: 0,
+                },
               },
-            },
-          }}
-        >
-          <defs>
+            }}
+          >
+            <defs>
+              {segments.map((s) => (
+                <linearGradient
+                  key={`gradient-${s.id}`}
+                  id={`flux-link-gradient-${s.id}`}
+                  x1="0%"
+                  y1="0%"
+                  x2="100%"
+                  y2="0%"
+                >
+                  <stop offset="0%" stopColor={s.c0} />
+                  <stop offset="100%" stopColor={s.c1} />
+                </linearGradient>
+              ))}
+            </defs>
             {segments.map((s) => (
-              <linearGradient
-                key={`gradient-${s.id}`}
-                id={`flux-link-gradient-${s.id}`}
-                x1="0%"
-                y1="0%"
-                x2="100%"
-                y2="0%"
-              >
-                <stop offset="0%" stopColor={s.c0} />
-                <stop offset="100%" stopColor={s.c1} />
-              </linearGradient>
+              <path
+                key={`base-${s.id}`}
+                d={s.d}
+                fill="none"
+                stroke={alpha(theme.palette.text.primary, isDark ? 0.14 : 0.12)}
+                strokeWidth="1.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             ))}
-          </defs>
-          {segments.map((s) => (
-            <path
-              key={`base-${s.id}`}
-              d={s.d}
-              fill="none"
-              stroke={alpha(theme.palette.text.primary, isDark ? 0.14 : 0.12)}
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-          {segments.map((s) => (
-            <path
-              key={`gradient-${s.id}`}
-              d={s.d}
-              fill="none"
-              stroke={`url(#flux-link-gradient-${s.id})`}
-              strokeOpacity={isDark ? 0.42 : 0.3}
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-          {segments.map((s, i) => (
-            <PacketIcon
-              key={`packet-${s.id}`}
-              id={s.id}
-              d={s.d}
-              delay={s.delay ?? -i * 0.8}
-              duration={s.duration ?? FLUX_DOT_DURATION}
-              accent={s.c1}
-            />
-          ))}
-        </Box>
+            {segments.map((s) => (
+              <path
+                key={`gradient-${s.id}`}
+                d={s.d}
+                fill="none"
+                stroke={`url(#flux-link-gradient-${s.id})`}
+                strokeOpacity={isDark ? 0.42 : 0.3}
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+            {segments.map((s, i) => (
+              <PacketIcon
+                key={`packet-${s.id}`}
+                id={s.id}
+                d={s.d}
+                delay={s.delay ?? -i * 0.8}
+                duration={s.duration ?? FLUX_DOT_DURATION}
+                accent={s.c1}
+              />
+            ))}
+          </Box>
 
-        {flowOrbs.map((o, i) => (
-          <Orb
-            key={o.key}
-            left={o.left ?? `${orbLeftPercent(i, orbCount)}%`}
-            top={o.top}
-            size={o.size}
-            badge={o.badge}
-            compact={o.compact}
-            accent={o.accent}
-            active={o.active}
-            onClick={o.onClick}
-            icon={o.icon}
-            title={o.title}
-            caption={o.caption}
-            tooltip={o.tooltip}
-          />
-        ))}
+          {flowOrbs.map((o, i) => (
+            <Orb
+              key={o.key}
+              left={o.left ?? `${orbLeftPercent(i, orbCount)}%`}
+              top={o.top}
+              size={o.size}
+              badge={o.badge}
+              compact={o.compact}
+              accent={o.accent}
+              active={o.active}
+              onClick={o.onClick}
+              icon={o.icon}
+              title={o.title}
+              caption={o.caption}
+              tooltip={o.tooltip}
+            />
+          ))}
 
-        {showDelayBadge && (
-          <Tooltip title="点击重新测试出口节点延迟" arrow>
-            <Box
-              role="button"
-              tabIndex={0}
-              onClick={handleRetestDelay}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  void handleRetestDelay()
-                }
-              }}
-              sx={{
-                position: 'absolute',
-                left: `${exitLeftPercent}%`,
-                top: '16%',
-                transform: 'translate(-50%, -50%)',
-                zIndex: 2,
-                px: 1.1,
-                py: 0.35,
-                borderRadius: 999,
-                cursor: 'pointer',
-                fontSize: 10.5,
-                fontWeight: 600,
-                fontVariantNumeric: 'tabular-nums',
-                color: delayColor,
-                backgroundColor: theme.palette.background.paper,
-                border: `1px solid ${alpha(delayColor, 0.25)}`,
-                boxShadow: `0 2px 8px ${alpha('#000000', isDark ? 0.16 : 0.06)}`,
-                transition:
-                  'border-color .2s ease, box-shadow .2s ease, transform .2s ease',
-                '&:hover': {
-                  transform: 'translate(-50%, calc(-50% - 1px))',
-                  borderColor: alpha(delayColor, 0.45),
-                  boxShadow: `0 4px 12px ${alpha('#000000', isDark ? 0.2 : 0.08)}`,
-                },
-                '&:focus-visible': {
-                  outline: `2px solid ${alpha(delayColor, 0.5)}`,
-                  outlineOffset: '3px',
-                },
-              }}
-            >
-              {delayManager.formatDelay(exitDelay)}
-            </Box>
-          </Tooltip>
-        )}
+          {showDelayBadge && (
+            <Tooltip title="点击重新测试出口节点延迟" arrow>
+              <Box
+                role="button"
+                tabIndex={0}
+                onClick={handleRetestDelay}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    void handleRetestDelay()
+                  }
+                }}
+                sx={{
+                  position: 'absolute',
+                  left: `${exitLeftPercent}%`,
+                  top: '16%',
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: 2,
+                  px: 1.1,
+                  py: 0.35,
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: delayColor,
+                  backgroundColor: theme.palette.background.paper,
+                  border: `1px solid ${alpha(delayColor, 0.25)}`,
+                  boxShadow: `0 2px 8px ${alpha('#000000', isDark ? 0.16 : 0.06)}`,
+                  transition:
+                    'border-color .2s ease, box-shadow .2s ease, transform .2s ease',
+                  '&:hover': {
+                    transform: 'translate(-50%, calc(-50% - 1px))',
+                    borderColor: alpha(delayColor, 0.45),
+                    boxShadow: `0 4px 12px ${alpha('#000000', isDark ? 0.2 : 0.08)}`,
+                  },
+                  '&:focus-visible': {
+                    outline: `2px solid ${alpha(delayColor, 0.5)}`,
+                    outlineOffset: '3px',
+                  },
+                }}
+              >
+                {delayManager.formatDelay(exitDelay)}
+              </Box>
+            </Tooltip>
+          )}
         </Box>
       </Box>
     </Box>

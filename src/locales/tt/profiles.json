@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Мәгълүматны үзгәртү",
       "editFile": "Файлны үзгәртү",
+      "editDns": "DNSны төзәтү",
       "editRules": "Кагыйдәләрне үзгәртү",
       "editProxies": "Проксины үзгәртү",
       "editGroups": "Прокси төркемнәрен үзгәртү",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Профиль DNSны төзәтү",
+      "globalOverrideWarning": "Глобаль DNS каплау кабызылган, шуңа күрә бу профильнең DNS көйләүләре кулланылмый. Көйләүләр → Clash та аны сүндерегез."
+    },
     "profileForm": {
       "title": {
         "create": "Профиль булдыру",

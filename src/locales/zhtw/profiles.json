@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "編輯資訊",
       "editFile": "編輯檔案",
+      "editDns": "編輯 DNS",
       "editRules": "編輯規則",
       "editProxies": "編輯節點",
       "editGroups": "編輯代理組",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "編輯訂閱 DNS",
+      "globalOverrideWarning": "全域 DNS 覆寫已開啟，訂閱內的 DNS 設定不會生效；若要依訂閱生效，請先至「設定 → Clash」關閉 DNS 覆寫。"
+    },
     "profileForm": {
       "title": {
         "create": "新增設定檔",

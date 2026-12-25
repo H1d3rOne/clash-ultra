@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Informationen bearbeiten",
       "editFile": "Datei bearbeiten",
+      "editDns": "DNS bearbeiten",
       "editRules": "Regeln bearbeiten",
       "editProxies": "Knoten bearbeiten",
       "editGroups": "Proxy-Gruppen bearbeiten",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Profil-DNS bearbeiten",
+      "globalOverrideWarning": "Die globale DNS-Überschreibung ist aktiv, daher werden die DNS-Einstellungen dieses Profils nicht angewendet. Deaktivieren Sie sie unter Einstellungen → Clash."
+    },
     "profileForm": {
       "title": {
         "create": "Neue Konfiguration erstellen",

@@ -225,6 +225,7 @@ export interface TranslationResources {
         }
         menu: {
           disableDualMode: string
+          editDns: string
           editFile: string
           editGroups: string
           editInfo: string
@@ -271,6 +272,10 @@ export interface TranslationResources {
       modals: {
         confirmDelete: {
           message: string
+          title: string
+        }
+        dnsEditor: {
+          globalOverrideWarning: string
           title: string
         }
         editor: {

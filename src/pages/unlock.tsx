@@ -65,6 +65,7 @@ const UNLOCK_RESULTS_STORAGE_KEY = 'clash_ultra_unlock_results'
 const UNLOCK_RESULTS_TIME_KEY = 'clash_ultra_unlock_time'
 const UNLOCK_DELETED_STORAGE_KEY = 'clash_ultra_unlock_deleted_items'
 const SYSTEM_TEST_TARGET = '__system__'
+const PINNED_UNLOCK_NAMES = ['Google', '百度']
 const PORT_PROXY_LOCAL_LISTEN = '127.0.0.1'
 const getPortProxyRuntimeListen = (allowLan?: boolean) =>
   allowLan ? '0.0.0.0' : PORT_PROXY_LOCAL_LISTEN
@@ -570,7 +571,6 @@ const UnlockPage = () => {
   }, [portProxyRuntimeListen, selectedPortProxy])
 
   // Google / 百度固定在最前面，其余按名称排序
-  const PINNED_UNLOCK_NAMES = ['Google', '百度']
   const sortItemsByName = useCallback((items: UnlockItem[]) => {
     const pinRank = (name: string) => {
       const idx = PINNED_UNLOCK_NAMES.indexOf(name)

@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Bilgileri Düzenle",
       "editFile": "Dosyayı Düzenle",
+      "editDns": "DNS'i düzenle",
       "editRules": "Kuralları Düzenle",
       "editProxies": "Vekil'leri Düzenle",
       "editGroups": "Vekil Gruplarını Düzenle",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Profil DNS'ini düzenle",
+      "globalOverrideWarning": "Genel DNS geçersiz kılma etkin, bu profilin DNS ayarları uygulanmaz. Ayarlar → Clash bölümünden kapatın."
+    },
     "profileForm": {
       "title": {
         "create": "Profil Oluştur",

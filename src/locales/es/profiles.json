@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "Editar información",
       "editFile": "Editar archivo",
+      "editDns": "Editar DNS",
       "editRules": "Editar reglas",
       "editProxies": "Editar nodos",
       "editGroups": "Editar grupos de proxy",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "Editar DNS del perfil",
+      "globalOverrideWarning": "La anulación global de DNS está activada, por lo que la DNS de este perfil no tendrá efecto. Desactívala en Ajustes → Clash."
+    },
     "profileForm": {
       "title": {
         "create": "Crear configuración",

@@ -30,6 +30,7 @@ import { BaseDialog } from '@/components/base'
 import { EditorViewer } from '@/components/profile/editor-viewer'
 import { GroupsEditorViewer } from '@/components/profile/groups-editor-viewer'
 import { RulesEditorViewer } from '@/components/profile/rules-editor-viewer'
+import { DnsViewer } from '@/components/setting/mods/dns-viewer'
 import { useEditorDocument } from '@/hooks/use-editor-document'
 import {
   convertToDualMode,
@@ -326,6 +327,7 @@ export const ProfileItem = (props: Props) => {
   const [rulesOpen, setRulesOpen] = useState(false)
   const [proxiesOpen, setProxiesOpen] = useState(false)
   const [groupsOpen, setGroupsOpen] = useState(false)
+  const [dnsOpen, setDnsOpen] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [scriptOpen, setScriptOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -387,6 +389,11 @@ export const ProfileItem = (props: Props) => {
   const onEditGroups = () => {
     setAnchorEl(null)
     setGroupsOpen(true)
+  }
+
+  const onEditDns = () => {
+    setAnchorEl(null)
+    setDnsOpen(true)
   }
 
   const onEditMerge = () => {
@@ -491,6 +498,7 @@ export const ProfileItem = (props: Props) => {
     editRules: 'profiles.components.menu.editRules',
     editProxies: 'profiles.components.menu.editProxies',
     editGroups: 'profiles.components.menu.editGroups',
+    editDns: 'profiles.components.menu.editDns',
     extendConfig: 'profiles.components.menu.extendConfig',
     extendScript: 'profiles.components.menu.extendScript',
     openFile: 'profiles.components.menu.openFile',
@@ -558,6 +566,11 @@ export const ProfileItem = (props: Props) => {
     {
       label: menuLabels.editFile,
       handler: onEditFile,
+      disabled: false,
+    },
+    {
+      label: menuLabels.editDns,
+      handler: onEditDns,
       disabled: false,
     },
     {
@@ -631,6 +644,11 @@ export const ProfileItem = (props: Props) => {
     {
       label: menuLabels.editFile,
       handler: onEditFile,
+      disabled: false,
+    },
+    {
+      label: menuLabels.editDns,
+      handler: onEditDns,
       disabled: false,
     },
     {
@@ -1115,6 +1133,14 @@ export const ProfileItem = (props: Props) => {
           onClose={() => {
             setGroupsOpen(false)
           }}
+        />
+      )}
+      {dnsOpen && (
+        <DnsViewer
+          profileUid={uid}
+          openExternally={true}
+          onSave={onSave}
+          onClose={() => setDnsOpen(false)}
         />
       )}
       {mergeOpen && (

@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "تعديل المعلومات",
       "editFile": "تعديل الملف",
+      "editDns": "تعديل DNS",
       "editRules": "تعديل القواعد",
       "editProxies": "تعديل الوكلاء",
       "editGroups": "تعديل مجموعات الوكلاء",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "تعديل DNS الاشتراك",
+      "globalOverrideWarning": "تجاوز DNS العام مفعّل، لذا لن تُطبّق إعدادات DNS لهذا الاشتراك. عطّله من الإعدادات ← Clash."
+    },
     "profileForm": {
       "title": {
         "create": "إنشاء ملف شخصي",

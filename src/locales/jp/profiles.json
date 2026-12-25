@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "情報を編集",
       "editFile": "ファイルを編集",
+      "editDns": "DNS を編集",
       "editRules": "ルールを編集",
       "editProxies": "ノードを編集",
       "editGroups": "プロキシグループを編集",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "サブスクリプション DNS を編集",
+      "globalOverrideWarning": "グローバル DNS 上書きが有効なため、この設定の DNS は適用されません。設定 → Clash で DNS 上書きを無効にしてください。"
+    },
     "profileForm": {
       "title": {
         "create": "新規プロファイルを作成",

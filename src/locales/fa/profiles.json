@@ -62,6 +62,7 @@
       "shareQrCode": "Share QR Code",
       "editInfo": "ویرایش اطلاعات",
       "editFile": "ویرایش فایل",
+      "editDns": "ویرایش DNS",
       "editRules": "ویرایش قوانین",
       "editProxies": "ویرایش پروکسی‌ها",
       "editGroups": "ویرایش گروه‌های پروکسی",
@@ -102,6 +103,10 @@
     }
   },
   "modals": {
+    "dnsEditor": {
+      "title": "ویرایش DNS اشتراک",
+      "globalOverrideWarning": "بازنویسی سراسری DNS فعال است، بنابراین تنظیمات DNS این اشتراک اعمال نمی‌شود. آن را در تنظیمات ← Clash غیرفعال کنید."
+    },
     "profileForm": {
       "title": {
         "create": "ایجاد پروفایل",
