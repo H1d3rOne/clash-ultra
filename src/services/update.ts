@@ -207,7 +207,15 @@ export const resolveUpdateProxy = (
 export const checkUpdateSafe = async (
   options?: CheckOptions,
 ): Promise<Update | null> => {
-  const result = await check({ ...(options ?? {}), allowDowngrades: false })
+  const checkOnce = () => check({ ...(options ?? {}), allowDowngrades: false })
+  let result: Update | null
+  try {
+    result = await checkOnce()
+  } catch {
+    // 网络抖动时自动重试一次，避免偶发失败直接弹错误
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    result = await checkOnce()
+  }
   if (!result) return null
 
   const remoteVersion = resolveRemoteVersion(result)

@@ -86,9 +86,8 @@ async function processRelease(github, options, tag, isAlpha) {
 
     const updateData = {
       name: tag.name,
-      // Tauri updater reads `version` to fill Update.version / notes.
-      // Without it the update dialog shows an empty version and fallback text.
-      version: tag.name.replace(/^v/, ''),
+      // Tauri updater's `version` field has alias `name`; having both causes
+      // serde "duplicate field `version`". Use only `name` (parse_version strips 'v').
       notes: await resolveUpdateLog(tag.name).catch(() =>
         resolveUpdateLogDefault().catch(() => 'No changelog available'),
       ),

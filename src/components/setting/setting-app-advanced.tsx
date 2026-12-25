@@ -1,11 +1,12 @@
 import { ContentCopyRounded, SettingsRounded } from '@mui/icons-material'
 import { Typography } from '@mui/material'
+import type { Update } from '@tauri-apps/plugin-updater'
 import { useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DialogRef, TooltipIcon } from '@/components/base'
 import { useVerge } from '@/hooks/use-app-config'
-import { updateLastCheckTime } from '@/hooks/use-update'
+import { updateLastCheckTime, updateQueryKey } from '@/hooks/use-update'
 import {
   exitApp,
   exportDiagnosticInfo,
@@ -15,6 +16,7 @@ import {
   openLogsDir,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
+import { queryClient } from '@/services/query-client'
 import {
   checkUpdateSafe as checkUpdate,
   resolveUpdateProxy,
@@ -44,16 +46,12 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
   // 更新入口：与 use-update 一致，按当前代理模式解析检查更新用的代理
   const updateProxy = useMemo(
     () =>
-      resolveUpdateProxy(
-        verge?.proxy_host,
-        verge?.verge_mixed_port,
-        {
-          entry: verge?.update_proxy_entry,
-          enableTunMode: verge?.enable_tun_mode,
-          enableSystemProxy: verge?.enable_system_proxy,
-          portProxies: verge?.port_proxies,
-        },
-      ),
+      resolveUpdateProxy(verge?.proxy_host, verge?.verge_mixed_port, {
+        entry: verge?.update_proxy_entry,
+        enableTunMode: verge?.enable_tun_mode,
+        enableSystemProxy: verge?.enable_system_proxy,
+        portProxies: verge?.port_proxies,
+      }),
     [
       verge?.proxy_host,
       verge?.verge_mixed_port,
@@ -79,6 +77,8 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
     try {
       const info = await checkUpdate({ proxy: updateProxy })
       updateLastCheckTime()
+      // 同步到 useUpdate 的查询缓存，确保弹窗展示的是本次检查到的版本与说明
+      queryClient.setQueryData(updateQueryKey(updateProxy), info)
       if (!info?.available) {
         showNotice.success(
           'settings.components.app.advanced.notifications.latestVersion',
@@ -87,6 +87,14 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
         updateRef.current?.open()
       }
     } catch (err: any) {
+      // 网络抖动时若已有缓存的可用更新，直接展示弹窗而不是报错
+      const cached = queryClient.getQueryData<Update | null>(
+        updateQueryKey(updateProxy),
+      )
+      if (cached?.available && cached.version) {
+        updateRef.current?.open()
+        return
+      }
       showNotice.error(err)
     }
   }
@@ -176,7 +184,9 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
         extra={
           <TooltipIcon
             icon={SettingsRounded}
-            title={t('settings.components.app.advanced.tooltips.updateSettings')}
+            title={t(
+              'settings.components.app.advanced.tooltips.updateSettings',
+            )}
             onClick={(e) => {
               e.stopPropagation()
               updateSettingsRef.current?.open()

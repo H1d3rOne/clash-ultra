@@ -14,6 +14,7 @@ import { useUpdate } from '@/hooks/use-update'
 import { portableFlag } from '@/pages/_layout'
 import { showNotice } from '@/services/notice-service'
 import { useSetUpdateState, useUpdateState } from '@/services/states'
+import { resolveRemoteVersion } from '@/services/update'
 import { version as currentVersion } from '@root/package.json'
 
 type MarkdownNode = {
@@ -129,26 +130,32 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     close: () => setOpen(false),
   }))
 
+  const latestVersion = useMemo(
+    () => resolveRemoteVersion(updateInfo as any) ?? '',
+    [updateInfo],
+  )
+
   const markdownContent = useMemo(() => {
-    if (!updateInfo?.body) {
-      return 'New Version is available'
-    }
-    return updateInfo?.body
+    const rawNotes = updateInfo?.rawJson as
+      | { notes?: unknown; body?: unknown }
+      | undefined
+    const body =
+      updateInfo?.body ||
+      (typeof rawNotes?.notes === 'string' ? rawNotes.notes : '') ||
+      (typeof rawNotes?.body === 'string' ? rawNotes.body : '')
+    return body || 'New Version is available'
   }, [updateInfo])
 
-  const breakChangeFlag = useMemo(() => {
-    if (!updateInfo?.body) {
-      return false
-    }
-    return updateInfo?.body.toLowerCase().includes('break change')
-  }, [updateInfo])
+  const breakChangeFlag = useMemo(
+    () => markdownContent.toLowerCase().includes('break change'),
+    [markdownContent],
+  )
 
   const onUpdate = useLockFn(async () => {
     if (portableFlag) {
       showNotice.error('settings.modals.update.messages.portableError')
       return
     }
-    if (!updateInfo?.body) return
     if (breakChangeFlag) {
       showNotice.error('settings.modals.update.messages.breakChangeError')
       return
@@ -224,7 +231,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
           >
             {t('settings.modals.update.title', {
               current: currentVersion,
-              latest: updateInfo?.version ?? '',
+              latest: latestVersion,
             })}
           </Box>
           <Button
@@ -233,7 +240,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
             sx={{ whiteSpace: 'nowrap' }}
             onClick={() => {
               openUrl(
-                `https://github.com/H1d3rOne/clash-ultra/releases/tag/v${updateInfo?.version}`,
+                `https://github.com/H1d3rOne/clash-ultra/releases/tag/v${latestVersion}`,
               )
             }}
           >

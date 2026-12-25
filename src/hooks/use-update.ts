@@ -16,6 +16,9 @@ export interface UpdateInfo {
 
 const LAST_CHECK_KEY = 'last_check_update'
 
+export const updateQueryKey = (proxy?: string) =>
+  ['checkUpdate', proxy ?? 'direct'] as const
+
 export const readLastCheckTime = (): number | null => {
   const stored = localStorage.getItem(LAST_CHECK_KEY)
   if (!stored) return null
@@ -73,7 +76,7 @@ export const useUpdate = (enabled: boolean = true) => {
     refetch: checkUpdate,
     isFetching: isValidating,
   } = useQuery({
-    queryKey: ['checkUpdate', updateProxy ?? 'direct'],
+    queryKey: updateQueryKey(updateProxy),
     queryFn: async () => {
       const result = await checkUpdateSafe({ proxy: updateProxy })
       updateLastCheckTime()

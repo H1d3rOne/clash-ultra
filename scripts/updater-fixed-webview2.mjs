@@ -35,8 +35,8 @@ async function resolveUpdater() {
 
   const updateData = {
     name: tag.name,
-    // Tauri updater reads `version` to fill Update.version / notes.
-    version: tag.name.replace(/^v/, ''),
+    // Tauri updater's `version` field has alias `name`; having both causes
+    // serde "duplicate field `version`". Use only `name`.
     notes: await resolveUpdateLog(tag.name), // use Changelog.md
     pub_date: new Date().toISOString(),
     platforms: {
