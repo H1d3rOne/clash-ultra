@@ -695,7 +695,11 @@
       "updateEntrySystem": "وكيل النظام",
       "updateEntryTun": "وكيل الشبكة الافتراضية",
       "updateEntryPort": "وكيل المنفذ",
-      "updateEntryDirect": "اتصال مباشر"
+      "updateEntryDirect": "اتصال مباشر",
+      "updateEntryAccel": "بادئة التسريع",
+      "accelPrefix": "رابط بادئة التسريع",
+      "accelPrefixDesc": "تُضاف قبل روابط التحديث لتسريع التحقق والتنزيل، وتُطبّق فقط عند اختيار «بادئة التسريع» كمدخل للتحديث",
+      "accelPrefixInvalid": "أدخل عنوانًا صالحًا يبدأ بـ https:// أو http://"
     }
   },
   "feedback": {

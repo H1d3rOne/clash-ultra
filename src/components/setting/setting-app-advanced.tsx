@@ -62,6 +62,11 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
     ],
   )
 
+  const accelPrefix =
+    verge?.update_proxy_entry === 'accel'
+      ? verge?.update_accel_prefix
+      : undefined
+
   const configRef = useRef<DialogRef>(null)
   const hotkeyRef = useRef<DialogRef>(null)
   const miscRef = useRef<DialogRef>(null)
@@ -75,10 +80,10 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
 
   const onCheckUpdate = async () => {
     try {
-      const info = await checkUpdate({ proxy: updateProxy })
+      const info = await checkUpdate({ proxy: updateProxy, accelPrefix })
       updateLastCheckTime()
       // 同步到 useUpdate 的查询缓存，确保弹窗展示的是本次检查到的版本与说明
-      queryClient.setQueryData(updateQueryKey(updateProxy), info)
+      queryClient.setQueryData(updateQueryKey(updateProxy, accelPrefix), info)
       if (!info?.available) {
         showNotice.success(
           'settings.components.app.advanced.notifications.latestVersion',
@@ -89,7 +94,7 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
     } catch (err: any) {
       // 网络抖动时若已有缓存的可用更新，直接展示弹窗而不是报错
       const cached = queryClient.getQueryData<Update | null>(
-        updateQueryKey(updateProxy),
+        updateQueryKey(updateProxy, accelPrefix),
       )
       if (cached?.available && cached.version) {
         updateRef.current?.open()

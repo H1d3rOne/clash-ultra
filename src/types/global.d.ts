@@ -1041,8 +1041,10 @@ interface IVergeConfig {
   }
   auto_close_connection?: boolean
   auto_check_update?: boolean
-  /** 更新入口：current = 使用当前代理模式（默认），direct = 直连 */
+  /** 更新入口：current = 使用当前代理模式（默认），direct = 直连，accel = 加速前缀 */
   update_proxy_entry?: string
+  /** 更新加速前缀，如 https://edgeone.gh-proxy.com/ */
+  update_accel_prefix?: string
   auto_check_mihomo_update?: boolean
   default_latency_test?: string
   default_latency_timeout?: number

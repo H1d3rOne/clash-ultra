@@ -695,7 +695,11 @@
       "updateEntrySystem": "Proxy del sistema",
       "updateEntryTun": "Proxy TUN",
       "updateEntryPort": "Proxy de puerto",
-      "updateEntryDirect": "Conexión directa"
+      "updateEntryDirect": "Conexión directa",
+      "updateEntryAccel": "Prefijo de aceleración",
+      "accelPrefix": "URL del prefijo de aceleración",
+      "accelPrefixDesc": "Se antepone a las URL de actualización para acelerar la comprobación y la descarga. Solo se aplica si el acceso de actualización es «Prefijo de aceleración»",
+      "accelPrefixInvalid": "Introduzca una dirección válida que empiece por https:// o http://"
     }
   },
   "feedback": {

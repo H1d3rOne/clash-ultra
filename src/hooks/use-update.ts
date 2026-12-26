@@ -16,8 +16,8 @@ export interface UpdateInfo {
 
 const LAST_CHECK_KEY = 'last_check_update'
 
-export const updateQueryKey = (proxy?: string) =>
-  ['checkUpdate', proxy ?? 'direct'] as const
+export const updateQueryKey = (proxy?: string, accelPrefix?: string | null) =>
+  ['checkUpdate', proxy ?? 'direct', accelPrefix?.trim() || ''] as const
 
 export const readLastCheckTime = (): number | null => {
   const stored = localStorage.getItem(LAST_CHECK_KEY)
@@ -42,6 +42,7 @@ export const useUpdate = (enabled: boolean = true) => {
     proxy_host,
     verge_mixed_port,
     update_proxy_entry,
+    update_accel_prefix,
     enable_tun_mode,
     enable_system_proxy,
     port_proxies,
@@ -66,6 +67,9 @@ export const useUpdate = (enabled: boolean = true) => {
     ],
   )
 
+  const accelPrefix =
+    update_proxy_entry === 'accel' ? update_accel_prefix : undefined
+
   // Determine if we should check for updates
   // If enabled is explicitly false, don't check
   // Otherwise, respect the auto_check_update setting (or default to true if null/undefined for manual triggers)
@@ -76,9 +80,9 @@ export const useUpdate = (enabled: boolean = true) => {
     refetch: checkUpdate,
     isFetching: isValidating,
   } = useQuery({
-    queryKey: updateQueryKey(updateProxy),
+    queryKey: updateQueryKey(updateProxy, accelPrefix),
     queryFn: async () => {
-      const result = await checkUpdateSafe({ proxy: updateProxy })
+      const result = await checkUpdateSafe({ proxy: updateProxy, accelPrefix })
       updateLastCheckTime()
       return result
     },

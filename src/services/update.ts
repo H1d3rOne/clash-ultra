@@ -1,8 +1,5 @@
-import {
-  check,
-  type CheckOptions,
-  type Update,
-} from '@tauri-apps/plugin-updater'
+import { invoke } from '@tauri-apps/api/core'
+import { type CheckOptions, Update } from '@tauri-apps/plugin-updater'
 
 import { version as appVersion } from '@root/package.json'
 
@@ -103,14 +100,21 @@ export const compareVersions = (
   return compareVersionParts(partsA, partsB)
 }
 
-export const resolveRemoteVersion = (update: Update): string | null => {
-  const primary = ensureSemver(update.version)
+export const resolveRemoteVersion = (
+  update: Update | null | undefined,
+): string | null => {
+  if (!update) return null
+
+  const versionText = typeof update.version === 'string' ? update.version : ''
+  const primary = ensureSemver(versionText)
   if (primary) return primary
 
-  const fallbackPrimary = extractSemver(update.version)
+  const fallbackPrimary = extractSemver(versionText)
   if (fallbackPrimary) return fallbackPrimary
 
-  const raw = update.rawJson ?? {}
+  const raw = update.rawJson
+  if (!raw || typeof raw !== 'object') return null
+
   const rawVersion = ensureSemver(
     typeof raw.version === 'string' ? raw.version : null,
   )
@@ -152,6 +156,7 @@ const portProxyUrl = (
 /** 按「更新入口」配置解析更新代理地址。
  *  entry 为一个具体选择：
  *    - "direct"        直连（undefined）
+ *    - "accel"         加速前缀（不走本地代理，改用配置的 URL 前缀）
  *    - "port:<id>"     指定的某个已启用端口代理
  *    - "kernel"        内核 mixed port（系统代理 / TUN 共用）
  *    - 空 / 旧值 "current"  按当前模式兜底（端口代理取第一个，其余走内核）
@@ -168,7 +173,9 @@ export const resolveUpdateProxy = (
 ): string | undefined => {
   const entry = options?.entry?.trim() || ''
 
-  if (entry.toLowerCase() === 'direct') return undefined
+  if (entry.toLowerCase() === 'direct' || entry.toLowerCase() === 'accel') {
+    return undefined
+  }
 
   // 指定某个具体端口代理：按 id 精确匹配（必须仍启用）
   if (entry.toLowerCase().startsWith('port:')) {
@@ -204,10 +211,33 @@ export const resolveUpdateProxy = (
   return `http://${normalizeProxyHost(proxyHost)}:${port}`
 }
 
+interface UpdateCheckMetadata {
+  rid: number
+  currentVersion: string
+  version: string
+  date?: string
+  body?: string
+  rawJson: Record<string, unknown>
+}
+
+export type UpdateCheckOptions = CheckOptions & {
+  /** 更新加速前缀，如 https://edgeone.gh-proxy.com/ */
+  accelPrefix?: string | null
+}
+
 export const checkUpdateSafe = async (
-  options?: CheckOptions,
+  options?: UpdateCheckOptions,
 ): Promise<Update | null> => {
-  const checkOnce = () => check({ ...(options ?? {}), allowDowngrades: false })
+  const checkOnce = async () => {
+    const metadata = await invoke<UpdateCheckMetadata | null>(
+      'check_update_with_options',
+      {
+        proxy: options?.proxy,
+        accelPrefix: options?.accelPrefix?.trim() || null,
+      },
+    )
+    return metadata ? new Update(metadata) : null
+  }
   let result: Update | null
   try {
     result = await checkOnce()

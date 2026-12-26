@@ -695,7 +695,11 @@
       "updateEntrySystem": "Системный прокси",
       "updateEntryTun": "TUN-прокси",
       "updateEntryPort": "Портовый прокси",
-      "updateEntryDirect": "Прямое соединение"
+      "updateEntryDirect": "Прямое соединение",
+      "updateEntryAccel": "Префикс ускорения",
+      "accelPrefix": "URL префикса ускорения",
+      "accelPrefixDesc": "Добавляется перед URL обновлений для ускорения проверки и загрузки. Действует только при выборе «Префикс ускорения» в качестве входа обновления",
+      "accelPrefixInvalid": "Введите корректный адрес, начинающийся с https:// или http://"
     }
   },
   "feedback": {

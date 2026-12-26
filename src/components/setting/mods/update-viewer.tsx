@@ -131,7 +131,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }))
 
   const latestVersion = useMemo(
-    () => resolveRemoteVersion(updateInfo as any) ?? '',
+    () => resolveRemoteVersion(updateInfo) ?? '',
     [updateInfo],
   )
 

@@ -695,7 +695,11 @@
       "updateEntrySystem": "Systemproxy",
       "updateEntryTun": "TUN-Proxy",
       "updateEntryPort": "Port-Proxy",
-      "updateEntryDirect": "Direkte Verbindung"
+      "updateEntryDirect": "Direkte Verbindung",
+      "updateEntryAccel": "Beschleunigungs-Präfix",
+      "accelPrefix": "Beschleunigungs-Präfix-URL",
+      "accelPrefixDesc": "Wird Update-URLs vorangestellt, um Prüfung und Download zu beschleunigen. Nur aktiv, wenn als Update-Eingang „Beschleunigungs-Präfix“ gewählt ist",
+      "accelPrefixInvalid": "Geben Sie eine gültige Adresse ein, die mit https:// oder http:// beginnt"
     }
   },
   "feedback": {

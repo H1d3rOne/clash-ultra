@@ -695,7 +695,11 @@
       "updateEntrySystem": "Proxy sistem",
       "updateEntryTun": "Proxy TUN",
       "updateEntryPort": "Proxy port",
-      "updateEntryDirect": "Koneksi langsung"
+      "updateEntryDirect": "Koneksi langsung",
+      "updateEntryAccel": "Prefiks Akselerasi",
+      "accelPrefix": "URL Prefiks Akselerasi",
+      "accelPrefixDesc": "Ditambahkan di depan URL pembaruan untuk mempercepat pengecekan dan unduhan. Hanya berlaku jika Entrypoint Pembaruan diatur ke Prefiks Akselerasi",
+      "accelPrefixInvalid": "Masukkan alamat valid yang diawali https:// atau http://"
     }
   },
   "feedback": {

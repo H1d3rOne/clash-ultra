@@ -178,9 +178,13 @@ pub struct IVerge {
     /// 是否自动检查更新
     pub auto_check_update: Option<bool>,
 
-    /// 更新入口：current = 使用当前代理模式（默认），direct = 直连
+    /// 更新入口：current = 使用当前代理模式（默认），direct = 直连，accel = 加速前缀
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_proxy_entry: Option<String>,
+
+    /// 更新加速前缀，如 https://edgeone.gh-proxy.com/，仅在更新入口选择 accel 时生效
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_accel_prefix: Option<String>,
 
     /// 是否自动检测 Mihomo 内核更新；只提示，不自动下载
     pub auto_check_mihomo_update: Option<bool>,
@@ -621,6 +625,7 @@ impl IVerge {
             auto_close_connection: Some(true),
             auto_check_update: Some(true),
             update_proxy_entry: Some("current".into()),
+            update_accel_prefix: None,
             auto_check_mihomo_update: Some(true),
             enable_builtin_enhanced: Some(true),
             auto_log_clean: Some(2), // 1: 1天, 2: 7天, 3: 30天, 4: 90天
@@ -733,6 +738,7 @@ impl IVerge {
         patch!(auto_close_connection);
         patch!(auto_check_update);
         patch!(update_proxy_entry);
+        patch!(update_accel_prefix);
         patch!(auto_check_mihomo_update);
         patch!(default_latency_test);
         patch!(default_latency_timeout);

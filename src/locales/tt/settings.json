@@ -695,7 +695,11 @@
       "updateEntrySystem": "Система проксисы",
       "updateEntryTun": "TUN проксисы",
       "updateEntryPort": "Порт проксисы",
-      "updateEntryDirect": "Туры тоташу"
+      "updateEntryDirect": "Туры тоташу",
+      "updateEntryAccel": "Тизләтү префиксы",
+      "accelPrefix": "Тизләтү префиксы URL'ы",
+      "accelPrefixDesc": "Яңарту адреслары алдына өстәлеп, тикшерүне һәм йөкләүне тизләтә. «Тизләтү префиксы» яңарту керүе сайланганда гына эшли",
+      "accelPrefixInvalid": "https:// яки http:// белән башлана торган дөрес адрес кертегез"
     }
   },
   "feedback": {

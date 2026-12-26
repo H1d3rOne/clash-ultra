@@ -134,8 +134,8 @@ async fn resolve_update_proxy() -> Option<reqwest::Url> {
     let verge = config.latest_arc();
 
     let entry = verge.update_proxy_entry.as_deref().unwrap_or("").trim();
-    if entry.eq_ignore_ascii_case("direct") {
-        logging!(info, Type::System, "Update entry is direct, no proxy");
+    if entry.eq_ignore_ascii_case("direct") || entry.eq_ignore_ascii_case("accel") {
+        logging!(info, Type::System, "Update entry is {entry}, no local proxy");
         return None;
     }
 
@@ -233,6 +233,89 @@ async fn resolve_update_proxy() -> Option<reqwest::Url> {
             None
         }
     }
+}
+
+// ─── Acceleration Prefix ──────────────────────────────────────────────────────
+
+/// 规范化更新加速前缀：仅允许 http(s) 地址，并统一以 `/` 结尾。
+pub fn normalize_update_accel_prefix(prefix: Option<&str>) -> Option<String> {
+    let trimmed = prefix?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    Some(format!("{}/", trimmed.trim_end_matches('/')))
+}
+
+/// 给更新地址加上加速前缀（gh-proxy 风格：`前缀 + 完整原地址`）。
+pub fn accelerate_update_url(url: &str, prefix: &str) -> Option<String> {
+    let normalized = normalize_update_accel_prefix(Some(prefix))?;
+    if url.starts_with(&normalized) {
+        return Some(url.to_string());
+    }
+    Some(format!("{normalized}{url}"))
+}
+
+/// 读取当前生效的加速前缀（仅更新入口为 `accel` 时生效）。
+pub fn current_update_accel_prefix(verge: &crate::config::IVerge) -> Option<String> {
+    if verge.update_proxy_entry.as_deref().map(str::trim) != Some("accel") {
+        return None;
+    }
+    normalize_update_accel_prefix(verge.update_accel_prefix.as_deref())
+}
+
+/// 从 tauri.conf.json 读取默认的更新清单端点。
+pub fn default_update_endpoint(app_handle: &tauri::AppHandle) -> Option<reqwest::Url> {
+    app_handle
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|v| v.get("endpoints"))
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str())
+        .and_then(|s| reqwest::Url::parse(s).ok())
+}
+
+/// 按加速前缀构造检查端点，失败时回退到默认端点。
+pub fn accelerated_endpoints(app_handle: &tauri::AppHandle, prefix: &str) -> Vec<reqwest::Url> {
+    match default_update_endpoint(app_handle)
+        .and_then(|endpoint| accelerate_update_url(endpoint.as_str(), prefix))
+        .and_then(|url| reqwest::Url::parse(&url).ok())
+    {
+        Some(url) => vec![url],
+        None => default_update_endpoint(app_handle).into_iter().collect(),
+    }
+}
+
+/// 若配置了加速前缀，则改写 Update 的安装包下载地址。
+pub fn accelerate_update(update: &mut Update, prefix: Option<&str>) {
+    if let Some(prefix) = prefix
+        && let Some(url) =
+            accelerate_update_url(update.download_url.as_str(), prefix).and_then(|s| reqwest::Url::parse(&s).ok())
+    {
+        logging!(info, Type::System, "Update download via accel prefix: {url}");
+        update.download_url = url;
+    }
+}
+
+/// 构造更新检查器：加速前缀与本地代理互斥，加速入口优先使用前缀。
+pub async fn build_update_checker(
+    app_handle: &tauri::AppHandle,
+    use_proxy: bool,
+    prefix: Option<&str>,
+) -> Result<tauri_plugin_updater::Updater> {
+    let mut builder = app_handle.updater_builder();
+    if let Some(prefix) = prefix {
+        builder = builder.endpoints(accelerated_endpoints(app_handle, prefix))?;
+    } else if use_proxy && let Some(proxy) = resolve_update_proxy().await {
+        builder = builder.proxy(proxy);
+    }
+    Ok(builder.build()?)
 }
 
 // ─── Version Comparison ───────────────────────────────────────────────────────
@@ -430,14 +513,15 @@ impl SilentUpdater {
 // ─── User Confirmation Dialog ────────────────────────────────────────────────
 
 impl SilentUpdater {
-    /// Build an updater (optionally via the clash proxy) and check the server.
+    /// Build an updater (optionally via the clash proxy or accel prefix) and check the server.
     async fn check_update(app_handle: &tauri::AppHandle, use_proxy: bool) -> Result<Option<Update>> {
-        let mut builder = app_handle.updater_builder();
-        if use_proxy && let Some(proxy) = resolve_update_proxy().await {
-            builder = builder.proxy(proxy);
+        let prefix = current_update_accel_prefix(&Config::app_config().await.latest_arc());
+        let updater = build_update_checker(app_handle, use_proxy, prefix.as_deref()).await?;
+        let mut update = updater.check().await?;
+        if let Some(ref mut update) = update {
+            accelerate_update(update, prefix.as_deref());
         }
-        let updater = builder.build()?;
-        Ok(updater.check().await?)
+        Ok(update)
     }
 }
 
@@ -580,12 +664,9 @@ impl SilentUpdater {
 
         logging!(info, Type::System, "Silent updater: checking for updates...");
 
-        let mut updater_builder = app_handle.updater_builder();
-        if use_proxy && let Some(proxy) = resolve_update_proxy().await {
-            updater_builder = updater_builder.proxy(proxy);
-        }
-        let updater = updater_builder.build()?;
-        let update = match updater.check().await {
+        let prefix = current_update_accel_prefix(&Config::app_config().await.latest_arc());
+        let updater = build_update_checker(app_handle, use_proxy, prefix.as_deref()).await?;
+        let mut update = match updater.check().await {
             Ok(Some(update)) => update,
             Ok(None) => {
                 logging!(info, Type::System, "Silent updater: no update available");
@@ -596,6 +677,7 @@ impl SilentUpdater {
                 return Err(e.into());
             }
         };
+        accelerate_update(&mut update, prefix.as_deref());
 
         let version = update.version.clone();
         logging!(info, Type::System, "Silent updater: update available: v{version}");

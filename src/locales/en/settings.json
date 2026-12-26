@@ -695,7 +695,11 @@
       "updateEntrySystem": "System proxy",
       "updateEntryTun": "TUN proxy",
       "updateEntryPort": "Port proxy",
-      "updateEntryDirect": "Direct connection"
+      "updateEntryDirect": "Direct connection",
+      "updateEntryAccel": "Acceleration Prefix",
+      "accelPrefix": "Acceleration Prefix URL",
+      "accelPrefixDesc": "Prepended to update URLs to speed up checking and downloading. Only applies when Update Entry is set to Acceleration Prefix.",
+      "accelPrefixInvalid": "Enter a valid URL starting with https:// or http://"
     }
   },
   "feedback": {

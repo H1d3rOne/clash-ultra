@@ -1,4 +1,11 @@
-import { List, ListItem, ListItemText, MenuItem, Select } from '@mui/material'
+import {
+  List,
+  ListItem,
+  ListItemText,
+  MenuItem,
+  Select,
+  TextField,
+} from '@mui/material'
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useImperativeHandle, useState } from 'react'
@@ -10,6 +17,20 @@ import { showNotice } from '@/services/notice-service'
 
 type EntryOption = { value: string; label: string }
 
+/** 规范化加速前缀：仅接受 http(s) 地址，统一以 `/` 结尾 */
+const normalizeAccelPrefix = (raw: string): string | null => {
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed) return null
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (!url.hostname) return null
+    return `${trimmed}/`
+  } catch {
+    return null
+  }
+}
+
 export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { t } = useTranslation()
   const { verge, patchVerge } = useVerge()
@@ -18,6 +39,7 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const [values, setValues] = useState({
     autoCheckUpdate: true,
     updateProxyEntry: 'direct',
+    accelPrefix: '',
   })
 
   // 三种代理模式互斥，只列出当前启用的那一种；外加固定「直连」。
@@ -43,6 +65,10 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
     }
   }
   entryOptions.push({
+    value: 'accel',
+    label: t('settings.modals.updateSettings.updateEntryAccel'),
+  })
+  entryOptions.push({
     value: 'direct',
     label: t('settings.modals.updateSettings.updateEntryDirect'),
   })
@@ -64,6 +90,7 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
       setValues({
         autoCheckUpdate: verge?.auto_check_update ?? true,
         updateProxyEntry: normalizeEntry(verge?.update_proxy_entry),
+        accelPrefix: verge?.update_accel_prefix ?? '',
       })
       setOpen(true)
     },
@@ -71,10 +98,17 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   }))
 
   const onSave = useLockFn(async () => {
+    const normalizedPrefix = normalizeAccelPrefix(values.accelPrefix)
+    if (values.updateProxyEntry === 'accel' && !normalizedPrefix) {
+      showNotice.error('settings.modals.updateSettings.accelPrefixInvalid')
+      return
+    }
     try {
       await patchVerge({
         auto_check_update: values.autoCheckUpdate,
         update_proxy_entry: values.updateProxyEntry,
+        // 空字符串表示清空（patch_config 仅在 Some 时覆盖字段）
+        update_accel_prefix: normalizedPrefix ?? '',
       })
       setOpen(false)
     } catch (err) {
@@ -130,6 +164,23 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
               </MenuItem>
             ))}
           </Select>
+        </ListItem>
+
+        <ListItem sx={{ padding: '5px 2px 12px', display: 'block' }}>
+          <ListItemText
+            primary={t('settings.modals.updateSettings.accelPrefix')}
+            secondary={t('settings.modals.updateSettings.accelPrefixDesc')}
+            sx={{ mb: 1 }}
+          />
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="https://edgeone.gh-proxy.com/"
+            value={values.accelPrefix}
+            onChange={(e) =>
+              setValues((v) => ({ ...v, accelPrefix: e.target.value }))
+            }
+          />
         </ListItem>
       </List>
     </BaseDialog>

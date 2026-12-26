@@ -1133,10 +1133,14 @@ export interface TranslationResources {
           updateViaDefault: string
         }
         updateSettings: {
+          accelPrefix: string
+          accelPrefixDesc: string
+          accelPrefixInvalid: string
           autoCheckUpdate: string
           autoCheckUpdateDesc: string
           title: string
           updateEntry: string
+          updateEntryAccel: string
           updateEntryDesc: string
           updateEntryDirect: string
           updateEntryPort: string
