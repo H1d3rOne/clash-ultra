@@ -3,8 +3,9 @@ use tauri::Manager as _;
 use tauri_plugin_updater::UpdaterExt as _;
 
 use crate::core::updater::{
-    accelerate_update, accelerated_endpoints, build_update_checker, normalize_update_accel_prefix,
+    UPDATE_CHECK_TIMEOUT, accelerate_update, accelerated_endpoints, build_update_checker, normalize_update_accel_prefix,
 };
+use clash_ultra_logging::{Type, logging};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +37,7 @@ pub async fn check_update_with_options(
         }
         webview
             .updater_builder()
+            .timeout(UPDATE_CHECK_TIMEOUT)
             .endpoints(endpoints)
             .map_err(|e| e.to_string())?
             .build()
@@ -44,6 +46,7 @@ pub async fn check_update_with_options(
         let url = reqwest::Url::parse(&proxy).map_err(|e| e.to_string())?;
         webview
             .updater_builder()
+            .timeout(UPDATE_CHECK_TIMEOUT)
             .proxy(url)
             .build()
             .map_err(|e| e.to_string())?
@@ -53,12 +56,32 @@ pub async fn check_update_with_options(
             .map_err(|e| e.to_string())?
     };
 
-    let mut update = match updater.check().await {
-        Ok(Some(update)) => update,
+    let (mut update, used_accel) = match updater.check().await {
+        Ok(Some(update)) => (update, prefix.is_some()),
         Ok(None) => return Ok(None),
+        Err(e) if prefix.is_some() => {
+            logging!(
+                warn,
+                Type::System,
+                "Accelerated update check failed: {e}, falling back to default endpoint"
+            );
+            let fallback = webview
+                .updater_builder()
+                .timeout(UPDATE_CHECK_TIMEOUT)
+                .build()
+                .map_err(|e| e.to_string())?;
+            match fallback.check().await {
+                Ok(Some(update)) => (update, false),
+                Ok(None) => return Ok(None),
+                Err(e2) => {
+                    return Err(format!("加速前缀请求失败（{e}），默认端点也失败（{e2}）"));
+                }
+            }
+        }
         Err(e) => return Err(e.to_string()),
     };
-    accelerate_update(&mut update, prefix.as_deref());
+
+    accelerate_update(&mut update, if used_accel { prefix.as_deref() } else { None });
 
     let current_version = update.current_version.clone();
     let version = update.version.clone();

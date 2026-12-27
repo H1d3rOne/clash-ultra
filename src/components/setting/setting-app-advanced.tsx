@@ -1,7 +1,7 @@
 import { ContentCopyRounded, SettingsRounded } from '@mui/icons-material'
 import { Typography } from '@mui/material'
 import type { Update } from '@tauri-apps/plugin-updater'
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DialogRef, TooltipIcon } from '@/components/base'
@@ -19,6 +19,10 @@ import { showNotice } from '@/services/notice-service'
 import { queryClient } from '@/services/query-client'
 import {
   checkUpdateSafe as checkUpdate,
+  compareVersions,
+  normalizeAccelPrefix,
+  normalizeVersion,
+  resolveRemoteVersion,
   resolveUpdateProxy,
 } from '@/services/update'
 import { version } from '@root/package.json'
@@ -64,8 +68,11 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
 
   const accelPrefix =
     verge?.update_proxy_entry === 'accel'
-      ? verge?.update_accel_prefix
+      ? normalizeAccelPrefix(verge?.update_accel_prefix)
       : undefined
+
+  // 弹窗直接使用本次检查返回的 Update 对象，避免依赖独立查询缓存导致版本号/说明为空
+  const [checkedUpdate, setCheckedUpdate] = useState<Update | null>(null)
 
   const configRef = useRef<DialogRef>(null)
   const hotkeyRef = useRef<DialogRef>(null)
@@ -82,8 +89,17 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
     try {
       const info = await checkUpdate({ proxy: updateProxy, accelPrefix })
       updateLastCheckTime()
-      // 同步到 useUpdate 的查询缓存，确保弹窗展示的是本次检查到的版本与说明
-      queryClient.setQueryData(updateQueryKey(updateProxy, accelPrefix), info)
+      // 同步到 useUpdate 的查询缓存（供其他入口的「New」按钮使用），并释放旧的 Update 资源
+      const key = updateQueryKey(updateProxy, accelPrefix)
+      const previous = queryClient.getQueryData<Update | null>(key)
+      queryClient.setQueryData(key, info)
+      if (previous && previous !== info) {
+        void previous.close().catch(() => {})
+      }
+      setCheckedUpdate((old) => {
+        if (old && old !== info) void old.close().catch(() => {})
+        return info
+      })
       if (!info?.available) {
         showNotice.success(
           'settings.components.app.advanced.notifications.latestVersion',
@@ -92,11 +108,20 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
         updateRef.current?.open()
       }
     } catch (err: any) {
-      // 网络抖动时若已有缓存的可用更新，直接展示弹窗而不是报错
+      // 网络抖动时仅当缓存里存在「确实比当前版本更新」的结果才回退展示
       const cached = queryClient.getQueryData<Update | null>(
         updateQueryKey(updateProxy, accelPrefix),
       )
-      if (cached?.available && cached.version) {
+      const remote = resolveRemoteVersion(cached)
+      if (
+        cached?.available &&
+        remote &&
+        (compareVersions(remote, normalizeVersion(version)) ?? 0) > 0
+      ) {
+        setCheckedUpdate((old) => {
+          if (old && old !== cached) void old.close().catch(() => {})
+          return cached
+        })
         updateRef.current?.open()
         return
       }
@@ -125,7 +150,7 @@ const SettingAppAdvanced = ({ onError: _ }: Props) => {
       <HotkeyViewer ref={hotkeyRef} />
       <MiscViewer ref={miscRef} />
       <LayoutViewer ref={layoutRef} />
-      <UpdateViewer ref={updateRef} />
+      <UpdateViewer ref={updateRef} updateInfo={checkedUpdate ?? undefined} />
       <UpdateSettingsViewer ref={updateSettingsRef} />
       <BackupViewer ref={backupRef} />
       <LiteModeViewer ref={liteModeRef} />

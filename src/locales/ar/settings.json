@@ -699,7 +699,7 @@
       "updateEntryAccel": "بادئة التسريع",
       "accelPrefix": "رابط بادئة التسريع",
       "accelPrefixDesc": "تُضاف قبل روابط التحديث لتسريع التحقق والتنزيل، وتُطبّق فقط عند اختيار «بادئة التسريع» كمدخل للتحديث",
-      "accelPrefixInvalid": "أدخل عنوانًا صالحًا يبدأ بـ https:// أو http://"
+      "accelPrefixInvalid": "أدخل عنوانًا صالحًا يبدأ بـ https://"
     }
   },
   "feedback": {

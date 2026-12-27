@@ -17,13 +17,13 @@ import { showNotice } from '@/services/notice-service'
 
 type EntryOption = { value: string; label: string }
 
-/** 规范化加速前缀：仅接受 http(s) 地址，统一以 `/` 结尾 */
+/** 规范化加速前缀：仅接受 https 地址（Tauri updater 强制 https endpoints），统一以 `/` 结尾 */
 const normalizeAccelPrefix = (raw: string): string | null => {
   const trimmed = raw.trim().replace(/\/+$/, '')
   if (!trimmed) return null
   try {
     const url = new URL(trimmed)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.protocol !== 'https:') return null
     if (!url.hostname) return null
     return `${trimmed}/`
   } catch {
@@ -77,9 +77,11 @@ export function UpdateSettingsViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const normalizeEntry = (saved?: string | null): string => {
     const valid = new Set(entryOptions.map((o) => o.value))
     if (saved && valid.has(saved)) return saved
-    // 旧值 current / kernel 或失效值：优先选当前模式的第一个代理，否则直连
+    // 旧值 current / kernel 或失效值：优先选当前模式的第一个代理（不能误选 accel），否则直连
     if (saved === 'current' || saved === 'kernel') {
-      const firstProxy = entryOptions.find((o) => o.value !== 'direct')
+      const firstProxy = entryOptions.find(
+        (o) => o.value !== 'direct' && o.value !== 'accel',
+      )
       return firstProxy?.value ?? 'direct'
     }
     return 'direct'

@@ -699,7 +699,7 @@
       "updateEntryAccel": "Hızlandırma Öneki",
       "accelPrefix": "Hızlandırma Öneki URL'si",
       "accelPrefixDesc": "Güncelleme adreslerinin başına eklenerek kontrol ve indirmeyi hızlandırır. Yalnızca Güncelleme Girişi \"Hızlandırma Öneki\" seçildiğinde geçerlidir",
-      "accelPrefixInvalid": "https:// veya http:// ile başlayan geçerli bir adres girin"
+      "accelPrefixInvalid": "https:// ile başlayan geçerli bir adres girin"
     }
   },
   "feedback": {

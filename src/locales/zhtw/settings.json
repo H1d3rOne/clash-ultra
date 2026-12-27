@@ -699,7 +699,7 @@
       "updateEntryAccel": "加速前綴",
       "accelPrefix": "加速前綴網址",
       "accelPrefixDesc": "在更新網址前加上此前綴以加速檢查與下載，僅在更新入口選擇「加速前綴」時生效",
-      "accelPrefixInvalid": "請輸入以 https:// 或 http:// 開頭的有效網址"
+      "accelPrefixInvalid": "請輸入以 https:// 開頭的有效網址"
     }
   },
   "feedback": {

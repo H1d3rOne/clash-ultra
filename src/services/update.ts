@@ -211,6 +211,21 @@ export const resolveUpdateProxy = (
   return `http://${normalizeProxyHost(proxyHost)}:${port}`
 }
 
+/** 规范化加速前缀：仅 https，统一以 `/` 结尾，与后端校验保持一致 */
+export const normalizeAccelPrefix = (
+  raw: string | null | undefined,
+): string | undefined => {
+  const trimmed = raw?.trim().replace(/\/+$/, '')
+  if (!trimmed) return undefined
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'https:' || !url.hostname) return undefined
+    return `${trimmed}/`
+  } catch {
+    return undefined
+  }
+}
+
 interface UpdateCheckMetadata {
   rid: number
   currentVersion: string

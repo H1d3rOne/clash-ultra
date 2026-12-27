@@ -699,7 +699,7 @@
       "updateEntryAccel": "加速前缀",
       "accelPrefix": "加速前缀地址",
       "accelPrefixDesc": "在更新地址前拼接该前缀以加速检查与下载，仅在更新入口选择「加速前缀」时生效",
-      "accelPrefixInvalid": "请输入以 https:// 或 http:// 开头的有效地址"
+      "accelPrefixInvalid": "请输入以 https:// 开头的有效地址"
     }
   },
   "feedback": {

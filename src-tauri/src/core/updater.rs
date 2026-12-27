@@ -8,8 +8,13 @@ use std::{
     path::PathBuf,
     sync::Arc,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    time::Duration,
 };
 use tauri_plugin_updater::{Update, UpdaterExt as _};
+
+/// 更新清单检查超时；下载安装包单独使用更长的超时。
+pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+pub const UPDATE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 pub struct SilentUpdater {
     update_ready: AtomicBool,
@@ -237,14 +242,16 @@ async fn resolve_update_proxy() -> Option<reqwest::Url> {
 
 // ─── Acceleration Prefix ──────────────────────────────────────────────────────
 
-/// 规范化更新加速前缀：仅允许 http(s) 地址，并统一以 `/` 结尾。
+/// 规范化更新加速前缀：仅允许 https 地址，并统一以 `/` 结尾。
+/// Tauri updater 在 release 构建中强制要求 endpoints 使用 https，
+/// 允许 http 前缀会导致 `InsecureTransportProtocol` 错误。
 pub fn normalize_update_accel_prefix(prefix: Option<&str>) -> Option<String> {
     let trimmed = prefix?.trim();
     if trimmed.is_empty() {
         return None;
     }
     let parsed = reqwest::Url::parse(trimmed).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+    if parsed.scheme() != "https" || parsed.host_str().is_none() {
         return None;
     }
     Some(format!("{}/", trimmed.trim_end_matches('/')))
@@ -292,7 +299,8 @@ pub fn accelerated_endpoints(app_handle: &tauri::AppHandle, prefix: &str) -> Vec
     }
 }
 
-/// 若配置了加速前缀，则改写 Update 的安装包下载地址。
+/// 若配置了加速前缀，则改写 Update 的安装包下载地址；同时为下载设置超时，
+/// 防止节点卡住时下载与更新弹窗无限挂起。
 pub fn accelerate_update(update: &mut Update, prefix: Option<&str>) {
     if let Some(prefix) = prefix
         && let Some(url) =
@@ -301,6 +309,8 @@ pub fn accelerate_update(update: &mut Update, prefix: Option<&str>) {
         logging!(info, Type::System, "Update download via accel prefix: {url}");
         update.download_url = url;
     }
+    // builder 上的短超时用于检查清单；下载大包需要更长的独立超时。
+    update.timeout = Some(UPDATE_DOWNLOAD_TIMEOUT);
 }
 
 /// 构造更新检查器：加速前缀与本地代理互斥，加速入口优先使用前缀。
@@ -309,7 +319,7 @@ pub async fn build_update_checker(
     use_proxy: bool,
     prefix: Option<&str>,
 ) -> Result<tauri_plugin_updater::Updater> {
-    let mut builder = app_handle.updater_builder();
+    let mut builder = app_handle.updater_builder().timeout(UPDATE_CHECK_TIMEOUT);
     if let Some(prefix) = prefix {
         builder = builder.endpoints(accelerated_endpoints(app_handle, prefix))?;
     } else if use_proxy && let Some(proxy) = resolve_update_proxy().await {
@@ -514,10 +524,24 @@ impl SilentUpdater {
 
 impl SilentUpdater {
     /// Build an updater (optionally via the clash proxy or accel prefix) and check the server.
+    /// When the acceleration prefix is unreachable, fall back to the default endpoint directly.
     async fn check_update(app_handle: &tauri::AppHandle, use_proxy: bool) -> Result<Option<Update>> {
         let prefix = current_update_accel_prefix(&Config::app_config().await.latest_arc());
         let updater = build_update_checker(app_handle, use_proxy, prefix.as_deref()).await?;
-        let mut update = updater.check().await?;
+        let result = match updater.check().await {
+            Ok(update) => update,
+            Err(e) if prefix.is_some() => {
+                logging!(
+                    warn,
+                    Type::System,
+                    "Accelerated update check failed: {e}, falling back to default endpoint"
+                );
+                let fallback = build_update_checker(app_handle, false, None).await?;
+                fallback.check().await?
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let mut update = result;
         if let Some(ref mut update) = update {
             accelerate_update(update, prefix.as_deref());
         }
@@ -664,9 +688,7 @@ impl SilentUpdater {
 
         logging!(info, Type::System, "Silent updater: checking for updates...");
 
-        let prefix = current_update_accel_prefix(&Config::app_config().await.latest_arc());
-        let updater = build_update_checker(app_handle, use_proxy, prefix.as_deref()).await?;
-        let mut update = match updater.check().await {
+        let mut update = match Self::check_update(app_handle, use_proxy).await {
             Ok(Some(update)) => update,
             Ok(None) => {
                 logging!(info, Type::System, "Silent updater: no update available");
@@ -674,10 +696,9 @@ impl SilentUpdater {
             }
             Err(e) => {
                 logging!(warn, Type::System, "Silent updater: check failed: {e}");
-                return Err(e.into());
+                return Err(e);
             }
         };
-        accelerate_update(&mut update, prefix.as_deref());
 
         let version = update.version.clone();
         logging!(info, Type::System, "Silent updater: update available: v{version}");
@@ -833,6 +854,42 @@ mod tests {
         assert!(version_lte("2.4", "2.4.1"));
         assert!(!version_lte("2.4.1", "2.4"));
         assert!(version_lte("2.4.0", "2.4"));
+    }
+
+    // ─── Accel prefix tests ─────────────────────────────────────────────────
+
+    #[test]
+    fn test_normalize_accel_prefix() {
+        assert_eq!(
+            normalize_update_accel_prefix(Some(" https://edgeone.gh-proxy.com ")),
+            Some("https://edgeone.gh-proxy.com/".into())
+        );
+        assert_eq!(
+            normalize_update_accel_prefix(Some("https://edgeone.gh-proxy.com///")),
+            Some("https://edgeone.gh-proxy.com/".into())
+        );
+        // Tauri updater 在 release 构建中拒绝非 https endpoints
+        assert_eq!(normalize_update_accel_prefix(Some("http://edgeone.gh-proxy.com")), None);
+        assert_eq!(normalize_update_accel_prefix(Some("ftp://example.com")), None);
+        assert_eq!(normalize_update_accel_prefix(Some("")), None);
+        assert_eq!(normalize_update_accel_prefix(None), None);
+    }
+
+    #[test]
+    fn test_accelerate_update_url() {
+        let base = "https://github.com/H1d3rOne/clash-ultra/releases/download/updater/update.json";
+        assert_eq!(
+            accelerate_update_url(base, "https://edgeone.gh-proxy.com/").as_deref(),
+            Some(
+                "https://edgeone.gh-proxy.com/https://github.com/H1d3rOne/clash-ultra/releases/download/updater/update.json"
+            )
+        );
+        let accelerated = "https://edgeone.gh-proxy.com/https://github.com/H1d3rOne/clash-ultra/releases/download/updater/update.json";
+        assert_eq!(
+            accelerate_update_url(accelerated, "https://edgeone.gh-proxy.com/").as_deref(),
+            Some(accelerated)
+        );
+        assert_eq!(accelerate_update_url(base, "http://bad.example/"), None);
     }
 
     // ─── Cache metadata tests ───────────────────────────────────────────────

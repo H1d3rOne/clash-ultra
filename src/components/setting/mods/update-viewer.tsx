@@ -1,7 +1,7 @@
 import { alpha, Box, Button, LinearProgress } from '@mui/material'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import type { DownloadEvent } from '@tauri-apps/plugin-updater'
+import type { DownloadEvent, Update } from '@tauri-apps/plugin-updater'
 import { useLockFn } from 'ahooks'
 import type { Ref } from 'react'
 import { useImperativeHandle, useMemo, useRef, useState } from 'react'
@@ -106,14 +106,23 @@ const remarkGitHubAlerts = () => {
   return visit
 }
 
-export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
+export function UpdateViewer({
+  ref,
+  updateInfo: providedUpdateInfo,
+}: {
+  ref?: Ref<DialogRef>
+  /** 由「检查更新」直接传入本次结果；未传时回退到自动检查缓存 */
+  updateInfo?: Update | null
+}) {
   const { t } = useTranslation()
 
   const [open, setOpen] = useState(false)
   const updateState = useUpdateState()
   const setUpdateState = useSetUpdateState()
 
-  const { updateInfo } = useUpdate()
+  const { updateInfo: queriedUpdateInfo } = useUpdate()
+  const updateInfo =
+    providedUpdateInfo !== undefined ? providedUpdateInfo : queriedUpdateInfo
 
   const [downloaded, setDownloaded] = useState(0)
   const [total, setTotal] = useState(0)
@@ -195,6 +204,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
       // 代理由设置里的「更新入口」决定，updateInfo 已按该入口检查
       if (!updateInfo) throw new Error('Update object is not ready')
       await updateInfo.downloadAndInstall(onDownloadEvent)
+      await updateInfo.close().catch(() => {})
       await relaunch()
     } catch (err: any) {
       showNotice.error(err)

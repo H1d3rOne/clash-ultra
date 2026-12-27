@@ -699,7 +699,7 @@
       "updateEntryAccel": "アクセラレーション接頭辞",
       "accelPrefix": "アクセラレーション接頭辞 URL",
       "accelPrefixDesc": "更新 URL の先頭に付与して確認・ダウンロードを高速化します。「アクセラレーション接頭辞」を更新入口に選んだ場合のみ有効です",
-      "accelPrefixInvalid": "https:// または http:// で始まる有効な URL を入力してください"
+      "accelPrefixInvalid": "https:// で始まる有効な URL を入力してください"
     }
   },
   "feedback": {

@@ -2,7 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import { queryClient } from '@/services/query-client'
-import { checkUpdateSafe, resolveUpdateProxy } from '@/services/update'
+import {
+  checkUpdateSafe,
+  normalizeAccelPrefix,
+  resolveUpdateProxy,
+} from '@/services/update'
 
 import { useVerge } from './use-app-config'
 
@@ -68,7 +72,9 @@ export const useUpdate = (enabled: boolean = true) => {
   )
 
   const accelPrefix =
-    update_proxy_entry === 'accel' ? update_accel_prefix : undefined
+    update_proxy_entry === 'accel'
+      ? normalizeAccelPrefix(update_accel_prefix)
+      : undefined
 
   // Determine if we should check for updates
   // If enabled is explicitly false, don't check
